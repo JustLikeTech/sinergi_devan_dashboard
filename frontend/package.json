@@ -1,0 +1,14 @@
+{
+  "name": "sawah-dashboard-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Frontend dashboard peta sawah (Leaflet + vanilla JS)",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  },
+  "devDependencies": {
+    "eslint": "^9.13.0",
+    "globals": "^15.11.0"
+  }
+}

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masuk — Peta Sawah</title>
+  <link rel="stylesheet" href="login.css" />
+</head>
+<body>
+
+<div id="login-app">
+
+  <!-- Left: branding panel -->
+  <div id="brand-panel">
+    <div class="brand-content">
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 2a9 9 0 0 1 9 9c0 5-9 13-9 13S3 16 3 11a9 9 0 0 1 9-9z"/>
+        <circle cx="12" cy="11" r="3"/>
+      </svg>
+      <h1>Peta Sawah</h1>
+      <p>Sistem Monitoring Lahan<br/>Sawah &amp; Edamame</p>
+      <div class="brand-features">
+        <div class="brand-feature">
+          <span class="bf-icon">📡</span>
+          <span>Pemantauan NDVI real-time</span>
+        </div>
+        <div class="brand-feature">
+          <span class="bf-icon">🗺️</span>
+          <span>Peta interaktif multi-lahan</span>
+        </div>
+        <div class="brand-feature">
+          <span class="bf-icon">📊</span>
+          <span>Insight produktivitas lahan</span>
+        </div>
+      </div>
+    </div>
+    <p class="brand-footer">Jawa Timur — Indonesia</p>
+  </div>
+
+  <!-- Right: auth forms -->
+  <div id="auth-panel">
+
+    <!-- Tab toggle (Masuk / Daftar) -->
+    <div id="tab-toggle">
+      <button type="button" class="tab-btn active" data-tab="login" onclick="setTab('login')">Masuk</button>
+      <button type="button" class="tab-btn" data-tab="register" onclick="setTab('register')">Daftar</button>
+    </div>
+
+    <!-- Login form -->
+    <div id="form-login" class="auth-form active">
+      <div class="form-group">
+        <label for="l-username">Username</label>
+        <input type="text" id="l-username" placeholder="cth. pak_suwito" autocomplete="username" />
+      </div>
+      <div class="form-group">
+        <label for="l-password">Password</label>
+        <input type="password" id="l-password" placeholder="Minimal 6 karakter" autocomplete="current-password" />
+      </div>
+      <button type="button" id="btn-login" class="btn-primary" onclick="doLogin()">
+        <span class="btn-text">Masuk</span>
+        <span class="btn-loading" style="display:none">Memproses...</span>
+      </button>
+      <div id="login-error" class="error-msg"></div>
+    </div>
+
+    <!-- Register form -->
+    <div id="form-register" class="auth-form">
+      <div class="form-group">
+        <label>Daftar Sebagai</label>
+        <div id="role-toggle">
+          <button type="button" class="role-btn active" data-role="user" onclick="setRole('user')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            Petani
+          </button>
+          <button type="button" class="role-btn" data-role="admin" onclick="setRole('admin')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Admin
+          </button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label for="r-fullname">Nama Lengkap</label>
+        <input type="text" id="r-fullname" placeholder="cth. Pak Suwito" />
+      </div>
+      <div class="form-group">
+        <label for="r-username">Username</label>
+        <input type="text" id="r-username" placeholder="Huruf, angka, underscore (3-50)" autocomplete="username" />
+      </div>
+      <div class="form-group">
+        <label for="r-email">Email</label>
+        <input type="email" id="r-email" placeholder="cth. suwito@email.com" autocomplete="email" />
+      </div>
+      <div class="form-group">
+        <label for="r-password">Password</label>
+        <input type="password" id="r-password" placeholder="Minimal 6 karakter" autocomplete="new-password" />
+      </div>
+      <div class="form-group">
+        <label for="r-password2">Konfirmasi Password</label>
+        <input type="password" id="r-password2" placeholder="Ulangi password" autocomplete="new-password" />
+      </div>
+      <button type="button" id="btn-register" class="btn-primary" onclick="doRegister()">
+        <span class="btn-text">Daftar Akun</span>
+        <span class="btn-loading" style="display:none">Memproses...</span>
+      </button>
+      <div id="register-error" class="error-msg"></div>
+      <div id="register-success" class="success-msg"></div>
+    </div>
+
+  </div>
+
+</div>
+
+<script src="auth.js"></script>
+</body>
+</html>

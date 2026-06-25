@@ -1,0 +1,248 @@
+/* =========================================
+   Login / Register — login.css
+   ========================================= */
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  background: #f4f4f0;
+  color: #111;
+}
+
+/* ---- App shell: two-panel layout ---- */
+#login-app {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ---- Left: brand panel ---- */
+#brand-panel {
+  flex: 0 0 420px;
+  background: linear-gradient(145deg, #0F6E56 0%, #1D9E75 50%, #25b889 100%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 48px 40px;
+}
+
+.brand-content h1 {
+  font-size: 28px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+  letter-spacing: -0.02em;
+}
+.brand-content p {
+  font-size: 15px;
+  opacity: 0.85;
+  line-height: 1.5;
+}
+.brand-features {
+  margin-top: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.brand-feature {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  opacity: 0.9;
+}
+.bf-icon {
+  font-size: 20px;
+  width: 28px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.brand-footer {
+  font-size: 12px;
+  opacity: 0.5;
+}
+
+/* ---- Right: auth panel ---- */
+#auth-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  background: #fff;
+  overflow-y: auto;
+}
+
+/* ---- Role toggle (Petani / Admin) — inside register form ---- */
+#role-toggle {
+  display: flex;
+  gap: 8px;
+}
+.role-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  background: #f4f4f0;
+  color: #555;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.role-btn:hover {
+  background: #eaeae6;
+  color: #111;
+}
+.role-btn.active {
+  background: #E1F5EE;
+  color: #0F6E56;
+  border-color: #1D9E75;
+}
+.role-btn.active svg { stroke: #1D9E75; }
+
+/* ---- Tab toggle (Masuk / Daftar) ---- */
+#tab-toggle {
+  display: flex;
+  background: #f4f4f0;
+  border-radius: 10px;
+  padding: 4px;
+  margin-bottom: 28px;
+  width: 340px;
+}
+.tab-btn {
+  flex: 1;
+  padding: 9px 0;
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  background: transparent;
+  color: #888;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.tab-btn:hover { color: #555; }
+.tab-btn.active {
+  background: #fff;
+  color: #111;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+}
+
+/* ---- Auth forms ---- */
+.auth-form {
+  display: none;
+  width: 340px;
+}
+.auth-form.active { display: block; }
+
+.form-group {
+  margin-bottom: 16px;
+}
+.form-group label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 6px;
+}
+.form-group input {
+  width: 100%;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  border: 1px solid #e0e0dc;
+  border-radius: 8px;
+  background: #fff;
+  color: #111;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.form-group input:focus {
+  border-color: #1D9E75;
+  box-shadow: 0 0 0 3px rgba(29,158,117,0.10);
+}
+.form-group input::placeholder {
+  color: #bbb;
+}
+
+/* ---- Primary button ---- */
+.btn-primary {
+  width: 100%;
+  padding: 11px 0;
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  font-family: inherit;
+  background: #1D9E75;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.btn-primary:hover { background: #0F6E56; }
+.btn-primary:active { transform: scale(0.98); }
+.btn-primary:disabled {
+  background: #97C459;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* ---- Error / success messages ---- */
+.error-msg {
+  margin-top: 12px;
+  padding: 0;
+  font-size: 13px;
+  color: #E24B4A;
+  line-height: 1.5;
+  min-height: 0;
+  transition: all 0.15s;
+}
+.error-msg:empty { display: none; }
+.error-msg.visible {
+  padding: 10px 12px;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 8px;
+}
+
+.success-msg {
+  margin-top: 12px;
+  padding: 0;
+  font-size: 13px;
+  color: #0F6E56;
+  line-height: 1.5;
+  min-height: 0;
+}
+.success-msg:empty { display: none; }
+.success-msg.visible {
+  padding: 10px 12px;
+  background: #E8F5EE;
+  border: 1px solid #A7E8C9;
+  border-radius: 8px;
+}
+
+/* ---- Responsive ---- */
+@media (max-width: 800px) {
+  #login-app { flex-direction: column; }
+  #brand-panel {
+    flex: 0 0 auto;
+    padding: 24px;
+  }
+  .brand-features { display: none; }
+  .brand-content h1 { font-size: 22px; margin: 8px 0 4px; }
+  .brand-content p { font-size: 13px; }
+  #auth-panel { padding: 24px; }
+  #tab-toggle, .auth-form { width: 100%; max-width: 360px; }
+}

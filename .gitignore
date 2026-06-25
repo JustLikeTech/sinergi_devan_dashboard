@@ -1,0 +1,49 @@
+# ---- Node (frontend tooling) ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# ---- Python (backend) ----
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+*.egg-info/
+
+# ---- Local dev data (regenerable / user data) ----
+backend/data.db
+backend/uploads/
+
+# ---- Drone image database (large binaries + embedded GPS) ----
+citra_database/
+
+# ---- AI session/progress logs (internal dev notes) ----
+SESSION_LOG.md
+SESSION_LOG.html
+SESSION_LOG.docx
+SESSION_LOG.pdf
+PROGRESS.md
+PROGRESS.html
+PROGRESS.docx
+PROGRESS.pdf
+export_docs.py
+
+# ---- Claude Code internals ----
+.agents/
+skills-lock.json
+~/
+
+# ---- Accidental garbage files ----
+backend/bool
+backend/cd
+backend/del
+backend/dict
+backend/py
+backend/python
+backend/str
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
