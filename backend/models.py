@@ -36,6 +36,8 @@ class User(Base):
     fields = relationship("Field", back_populates="owner")
     # Relasi: satu user bisa punya banyak image
     images = relationship("Image", back_populates="uploader")
+    # Relasi: satu user bisa punya banyak orthomosaic
+    orthomosaics = relationship("OrthoMosaic", back_populates="owner")
 
 
 class Field(Base):
@@ -67,14 +69,25 @@ class Field(Base):
     yield_per_ha = Column(Float, nullable=True, default=6.0)
 
     # NDVI & kondisi lahan
-    avg_ndvi = Column(Float, nullable=True, default=0.70)
-    damage_percent = Column(Float, nullable=True, default=0.0)
+    # NOTE: no Column-level `default=` here on purpose. SQLAlchemy applies a
+    # Python-side default whenever the value is None at flush time — it
+    # cannot distinguish "explicitly set to None" from "never set". Pen
+    # Tool's geometry-only masks (no NDVI source) rely on avg_ndvi/
+    # damage_percent genuinely storing NULL, not silently reverting to
+    # 0.70/0.0 and masquerading as a real (and misleadingly poor) reading.
+    # All real field-creation paths already set these explicitly (via
+    # Pydantic schema defaults or computed values), so nothing relies on an
+    # ORM-level default here.
+    avg_ndvi = Column(Float, nullable=True)
+    damage_percent = Column(Float, nullable=True)
     last_monitoring = Column(String(20), nullable=True)
 
     # Kompleks data (disimpan sebagai JSON string di SQLite)
     coords_json = Column(Text, nullable=False)           # [[lat,lng], ...]
     damage_causes_json = Column(Text, nullable=True)      # ["flood","pest", ...]
     weather_json = Column(Text, nullable=True)            # {temp, humidity, ...}
+    ndvi_class_json = Column(Text, nullable=True)         # {non_veg:{pct,ha}, sparse:{...}, ...}
+    damage_hotspots_json = Column(Text, nullable=True)    # [{west,south,east,north,pixel_count}, ...] — real "Rusak" clusters
 
     # Timestamps
     created_at = Column(
@@ -92,6 +105,9 @@ class Field(Base):
     # Relasi
     owner = relationship("User", back_populates="fields")
     images = relationship("Image", back_populates="field")
+    # foreign_keys wajib eksplisit — SubPlot punya 2 FK ke fields (field_id
+    # sumber & derived_field_id hasil masking), jadi join-nya ambigu tanpa ini
+    subplots = relationship("SubPlot", back_populates="field", foreign_keys="SubPlot.field_id")
 
 
 class Image(Base):
@@ -134,3 +150,54 @@ class Image(Base):
     # Relasi
     uploader = relationship("User", back_populates="images")
     field = relationship("Field", back_populates="images")
+
+
+class OrthoMosaic(Base):
+    __tablename__ = "orthomosaics"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    field_id = Column(Integer, ForeignKey("fields.id"), nullable=True, index=True)
+
+    name = Column(String(200), nullable=False)
+    mosaic_type = Column(String(10), nullable=False)          # 'rgb' | 'ndvi'
+    stored_filename = Column(String(300), nullable=False, unique=True)
+    preview_filename = Column(String(300), nullable=True)
+    bounds_json = Column(Text, nullable=True)                 # {west,south,east,north}
+    width = Column(Integer, nullable=True)
+    height = Column(Integer, nullable=True)
+
+    created_at = Column(
+        DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    owner = relationship("User", back_populates="orthomosaics")
+
+
+class SubPlot(Base):
+    """Pen-tool masking: a hand-drawn sub-region inside a Field, clipped
+    against that field's NDVI orthomosaic for detailed local inspection."""
+    __tablename__ = "subplots"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    field_id = Column(Integer, ForeignKey("fields.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    derived_field_id = Column(Integer, ForeignKey("fields.id"), nullable=True, index=True)
+
+    plot_id = Column(String(100), nullable=False)             # user label, e.g. "A1"
+    coords_json = Column(Text, nullable=False)                # [[lat,lng], ...] drawn polygon
+
+    area_ha = Column(Float, nullable=True)
+    avg_ndvi = Column(Float, nullable=True)
+    damage_percent = Column(Float, nullable=True)             # non-vegetated % within this mask
+    ndvi_class_json = Column(Text, nullable=True)              # {non_veg:{pct,ha}, ...}
+
+    created_at = Column(
+        DateTime,
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    field = relationship("Field", back_populates="subplots", foreign_keys=[field_id])

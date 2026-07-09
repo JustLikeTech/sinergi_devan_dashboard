@@ -32,7 +32,8 @@ var HEALTH_LABEL = {
   very_healthy: 'Sangat Sehat',
   healthy:      'Sehat',
   less_healthy: 'Kurang Sehat',
-  broken:       'Rusak'
+  broken:       'Rusak',
+  no_data:      'Tanpa Data'
 };
 var CAUSE_LABEL = {
   flood:                  'Banjir',
@@ -105,9 +106,13 @@ function apiFieldToJS(f) {
     coords:          f.coords || [],
     weather:         f.weather || null,
     // Computed fields dari API
-    areaHa:          f.area_ha,
-    totalYield:      f.total_yield,
-    healthCategory:  f.health_category
+    areaHa:              f.area_ha,
+    totalYield:          f.total_yield,
+    healthCategory:      f.health_category,
+    damagedAreaHa:       f.damaged_area_ha,
+    effectiveAreaHa:     f.effective_area_ha,
+    ndviClassification:  f.ndvi_classification || null,
+    damageHotspots:      f.damage_hotspots || null
   };
 }
 
@@ -138,6 +143,8 @@ function renderAllFields() {
   if (listEl) listEl.innerHTML = '';
   activeId = null;
   document.getElementById('popup-panel').style.display = 'none';
+  if (typeof clearSubplotLayers === 'function') clearSubplotLayers();
+  if (typeof clearDamageHotspots === 'function') clearDamageHotspots();
 
   // Render setiap field ke peta + sidebar
   FIELDS.forEach(function(field) {
@@ -154,6 +161,15 @@ function initApp() {
     .then(function(fields) {
       FIELDS = fields;
       console.log('[initApp] Loaded', FIELDS.length, 'fields from API');
+      // Semua petak mulai dalam keadaan "hide" saat dashboard pertama dibuka
+      // — datanya tetap dimuat (ortho/citra tetap di-fetch di background),
+      // cuma tidak ditampilkan sampai user klik "unhide" satu per satu.
+      // Hanya berlaku untuk petak yang sudah ada sebelum sesi ini; petak
+      // baru yang dibuat dalam sesi ini (upload/pen tool) tetap default
+      // langsung terlihat.
+      FIELDS.forEach(function(f) {
+        if (!(f.id in _hiddenFieldIds)) _hiddenFieldIds[f.id] = true;
+      });
       renderAllFields();
       // Setelah fields ter-render, load images
       return loadImagesFromAPI();
@@ -163,9 +179,20 @@ function initApp() {
       console.log('[initApp] Loaded', IMAGES.length, 'images from API');
       renderImageMarkers();
       renderFieldImageOverlays();
+      loadOrthoMosaics();
     })
     .catch(function(err) {
       console.warn('[initApp] API fetch failed:', err);
+
+      // Sesi habis (token expired/invalid) — jangan tampilkan dashboard kosong
+      // yang menyesatkan, langsung minta login ulang.
+      var msg = (err && err.message) || String(err);
+      if (msg.indexOf('401') !== -1 || msg.indexOf('403') !== -1) {
+        clearAuth();
+        window.location.href = 'login.html';
+        return;
+      }
+
       // Fallback: gunakan FIELDS dari fields.js jika tersedia
       if (typeof window.FIELDS_FALLBACK !== 'undefined') {
         FIELDS = window.FIELDS_FALLBACK;
@@ -179,6 +206,7 @@ function initApp() {
         renderAllFields();
       } else {
         console.log('[initApp] No fallback data. Dashboard kosong.');
+        showToast('Gagal memuat daftar petak: ' + msg);
         updateHeaderStats();
         rebuildFieldJump();
         setLayer('rgb');
@@ -190,13 +218,15 @@ function initApp() {
 // ---- Init Leaflet Map with dual basemaps ----
 var map = L.map('map', {
   zoomControl: true,
-  attributionControl: true
+  attributionControl: true,
+  maxZoom: 23
 }).setView([-7.258, 112.713], 14);
 
 // Basemap: ESRI Satellite (satu-satunya basemap aktif untuk saat ini)
 var satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
   attribution: '© Esri, Maxar, Earthstar Geographics',
-  maxZoom: 19
+  maxNativeZoom: 19,
+  maxZoom: 23
 });
 
 // Basemap registry
@@ -253,14 +283,13 @@ var currentLayer = 'rgb'; // 'rgb' | 'ndvi' | 'classified'
 });
 
 // ---- Color helpers ----
-// Continuous NDVI ramp: red (damaged) → orange → yellow → light green → dark green
-// Stops match the legend gradient stops.
+// Continuous NDVI ramp aligned with standard index breakpoints (0, 0.33, 0.66)
 function ndviToColor(v) {
-  if (v < 0)    return '#A32D2D'; // broken
-  if (v < 0.25) return '#D85A30'; // very poor
-  if (v < 0.50) return '#EF9F27'; // poor / less healthy
-  if (v < 0.75) return '#97C459'; // healthy
-  return '#1D9E75';               // very healthy
+  if (v == null) return '#B5B5AE'; // no NDVI data (e.g. geometry-only Pen Tool mask) — neutral gray, not a fake reading
+  if (v < 0)    return '#A32D2D'; // broken        (-1 – 0)
+  if (v < 0.33) return '#EF9F27'; // less_healthy  (0 – 0.33)
+  if (v < 0.66) return '#97C459'; // healthy       (0.33 – 0.66)
+  return '#1D9E75';               // very_healthy  (0.66 – 1)
 }
 
 // Discrete classified colors (sesuai 4 kategori system brief)
@@ -287,8 +316,12 @@ function darken(hex) {
 
 // ---- Polygon styles (layer-aware) ----
 function getStyle(field, active) {
-  // Jika field punya image overlay, polygon hanya outline (tidak ada fill)
-  var hasImage = fieldsWithImages[field.id];
+  // Jika field punya image overlay DAN sedang tidak di-eye-hide, polygon
+  // hanya outline (tidak ada fill). Kalau di-eye-hide, overlay-nya opacity 0
+  // jadi harus fallback ke fill normal — kalau tidak, petak akan terlihat
+  // kosong/blank (bukan fill, bukan juga gambar).
+  var eyeHidden = !!_hiddenFieldIds[field.id];
+  var hasImage  = fieldsWithImages[field.id] && !eyeHidden;
 
   let fill, stroke;
   if (currentLayer === 'ndvi') {
@@ -300,26 +333,22 @@ function getStyle(field, active) {
     stroke = field.color;
   }
 
-  var hasNdviOverlay = !!fieldNdviOverlays[field.id];
-  // Jika ada image overlay yang aktif → polygon hanya outline tipis
-  if (hasImage && currentLayer === 'rgb') {
+  var hasNdviOverlay = !!fieldNdviOverlays[field.id] && !eyeHidden;
+  // Outline-only when THIS field's own ortho overlay is visible — scoped
+  // per-field (not a map-wide flag), so one field's image showing doesn't
+  // force every other field's polygon into outline-only too.
+  var orthoCoversMap = typeof _fieldOrthoIsActive === 'function' && _fieldOrthoIsActive(field.id);
+  var outlineOnly = (hasImage && currentLayer === 'rgb')
+                 || (hasNdviOverlay && currentLayer === 'ndvi')
+                 || orthoCoversMap;
+  if (outlineOnly) {
     return {
-      color:       'rgba(255,255,255,0.4)',
+      color:       'rgba(255,255,255,0.5)',
       weight:      active ? 2 : 0.5,
-      opacity:     0.6,
+      opacity:     active ? 0.9 : 0.5,
       fillColor:   'transparent',
       fillOpacity: 0,
-      dashArray:   active ? null : '2 4'
-    };
-  }
-  if (hasNdviOverlay && currentLayer === 'ndvi') {
-    return {
-      color:       'rgba(255,255,255,0.4)',
-      weight:      active ? 2 : 0.5,
-      opacity:     0.6,
-      fillColor:   'transparent',
-      fillOpacity: 0,
-      dashArray:   active ? null : '2 4'
+      dashArray:   active ? null : '3 5'
     };
   }
 
@@ -346,6 +375,9 @@ var STATUS_LABEL = {
 };
 
 // ---- Helper: HTML innerHTML untuk satu sidebar item ----
+var EYE_OPEN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+var EYE_CLOSED_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
 function buildFieldItemHTML(field) {
   const statusClass = (field.status === 'ready' || field.status === 'pematangan')
     ? 'status-ready'
@@ -354,18 +386,86 @@ function buildFieldItemHTML(field) {
       : 'status-growing';
   const shortName = field.name.replace('Petak ', '');
   const health    = field.healthCategory || 'healthy';
+  const hidden    = !!_hiddenFieldIds[field.id];
 
   return '' +
-    '<div class="field-name">' +
-      '<span class="field-dot" style="background:' + field.color + '"></span>' +
-      '<span class="health-dot health-' + health + '" title="' + (HEALTH_LABEL[health] || '') + '"></span>' +
-      shortName +
+    '<div class="field-item-body">' +
+      '<div class="field-name">' +
+        '<span class="field-dot" style="background:' + field.color + '"></span>' +
+        '<span class="health-dot health-' + health + '" title="' + (HEALTH_LABEL[health] || '') + '"></span>' +
+        shortName +
+      '</div>' +
+      '<div class="field-meta">' +
+        '<span>' + field.areaHa.toFixed(2) + ' ha</span>' +
+        '<span>NDVI ' + (field.avgNDVI != null ? field.avgNDVI.toFixed(2) : '–') + '</span>' +
+      '</div>' +
+      '<span class="field-status ' + statusClass + '">' + STATUS_LABEL[field.status] + '</span>' +
     '</div>' +
-    '<div class="field-meta">' +
-      '<span>' + field.areaHa.toFixed(2) + ' ha</span>' +
-      '<span>NDVI ' + field.avgNDVI.toFixed(2) + '</span>' +
-    '</div>' +
-    '<span class="field-status ' + statusClass + '">' + STATUS_LABEL[field.status] + '</span>';
+    '<button class="field-eye-btn' + (hidden ? ' is-hidden' : '') + '" onclick="toggleFieldVisibility(' + field.id + ', event)" title="' +
+      (hidden ? 'Tampilkan petak di peta' : 'Sembunyikan petak dari peta') + '">' +
+      (hidden ? EYE_CLOSED_SVG : EYE_OPEN_SVG) +
+    '</button>';
+}
+
+// Show/hide a single petak's polygon on the map without affecting its data —
+// lets the user isolate one masked plot by hiding the others, or hide the
+// clutter of many overlapping plots drawn from the same big orthomosaic.
+var _hiddenFieldIds = {};
+
+function toggleFieldVisibility(fieldId, event) {
+  if (event) event.stopPropagation(); // jangan trigger klik item (activateField)
+
+  var poly = polygons[fieldId];
+  if (!poly) return;
+
+  var nowHidden = !_hiddenFieldIds[fieldId];
+  _hiddenFieldIds[fieldId] = nowHidden;
+
+  if (nowHidden) {
+    map.removeLayer(poly);
+  } else {
+    poly.addTo(map);
+  }
+
+  // Petak yang dibuat dari upload foto drone individual (bukan ortomosaik
+  // TIF) punya citra sendiri di fieldImageOverlays/fieldNdviOverlays — ini
+  // sistem overlay terpisah dari _orthoSlots, jadi harus ditangani di sini
+  // juga, bukan cuma lewat _syncOrthoOpacity().
+  if (fieldImageOverlays[fieldId]) {
+    fieldImageOverlays[fieldId].setOpacity((currentLayer === 'rgb' && !nowHidden) ? 0.92 : 0);
+  }
+  if (fieldNdviOverlays[fieldId]) {
+    fieldNdviOverlays[fieldId].setOpacity((currentLayer === 'ndvi' && !nowHidden) ? 0.88 : 0);
+  }
+
+  // Kalau petak ini yang sedang aktif (detail panel terbuka), sembunyikan
+  // juga area masking (Pen Tool) dan kotak "damage hotspot" miliknya —
+  // "hide" harus benar-benar menyembunyikan semuanya, bukan cuma citra.
+  if (activeId === fieldId) {
+    Object.keys(_subplotLayers).forEach(function(sid) {
+      var layer = _subplotLayers[sid];
+      if (nowHidden) map.removeLayer(layer); else layer.addTo(map);
+    });
+    _hotspotLayers.forEach(function(layer) {
+      if (nowHidden) map.removeLayer(layer); else layer.addTo(map);
+    });
+  }
+
+  var item = document.querySelector('.field-item[data-id="' + fieldId + '"]');
+  if (item) {
+    item.classList.toggle('is-hidden', nowHidden);
+    var btn = item.querySelector('.field-eye-btn');
+    if (btn) {
+      btn.classList.toggle('is-hidden', nowHidden);
+      btn.innerHTML = nowHidden ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
+      btn.title = nowHidden ? 'Tampilkan petak di peta' : 'Sembunyikan petak dari peta';
+    }
+  }
+
+  // Kalau petak ini juga sedang tampil sebagai ortomosaik RGB/NDVI di peta,
+  // sembunyikan/tampilkan gambar itu juga — bukan cuma outline poligonnya.
+  if (typeof _syncOrthoOpacity === 'function') _syncOrthoOpacity();
+  if (typeof _repaintPolygons === 'function') _repaintPolygons();
 }
 
 // ---- Aktifkan & tampilkan detail satu field (Wireframe Desain 2) ----
@@ -385,6 +485,9 @@ function activateField(id) {
   const listItem = document.querySelector('.field-item[data-id="' + id + '"]');
   if (listItem) listItem.classList.add('active');
 
+  loadSubplotsForField(id); // Pen Tool: tampilkan area masking milik petak ini
+  renderDamageHotspots(field); // kotak kecil di lokasi piksel "Rusak" (nyata, hasil analisis pixel-by-pixel)
+
   // ---- Tampilkan popup-panel ----
   document.getElementById('popup-panel').style.display = 'block';
   document.getElementById('detail-name').textContent = field.name;
@@ -392,7 +495,19 @@ function activateField(id) {
   // Info read-only
   var areaM2 = field.areaHa * 10000;
   document.getElementById('d-area').textContent =
-    areaM2.toFixed(0) + ' m² (' + field.areaHa.toFixed(3) + ' ha)';
+    areaM2.toFixed(0) + ' m² (' + field.areaHa.toFixed(4) + ' ha)';
+
+  // Luasan Rusak & Efektif
+  // Luasan Rusak (%) = (Area_Rusak / Area_Total) × 100  → = damagePercent
+  // Luasan Efektif (ha) = Area_Total - Area_Rusak
+  var dmgPct    = field.damagePercent != null ? field.damagePercent : 0;
+  var areaRusak = field.damagedAreaHa   != null ? field.damagedAreaHa   : field.areaHa * (dmgPct / 100);
+  var areaEfektif = field.effectiveAreaHa != null ? field.effectiveAreaHa : field.areaHa - areaRusak;
+  document.getElementById('d-area-rusak').textContent =
+    dmgPct.toFixed(2) + '% (' + areaRusak.toFixed(4) + ' ha)';
+  document.getElementById('d-area-efektif').textContent =
+    areaEfektif.toFixed(4) + ' ha';
+
   document.getElementById('d-farmer').textContent  = field.farmer || '–';
 
   // Lokasi: gabungkan jadi satu baris ringkas
@@ -413,19 +528,38 @@ function activateField(id) {
   document.getElementById('d-yield').textContent = field.yieldPerHa != null
     ? field.yieldPerHa + ' ton/ha' : '–';
 
-  // NDVI Classification — selalu tampil, isi dengan data jika tersedia
-  var fieldImg = IMAGES.find(function(im) { return im.fieldId === id && im.ndviClasses; });
-  if (fieldImg && fieldImg.ndviClasses) {
-    var nc = fieldImg.ndviClasses;
-    document.getElementById('nc-non-veg').textContent  = nc.non_veg  != null ? nc.non_veg.toFixed(2)  + '%' : '–';
-    document.getElementById('nc-sparse').textContent   = nc.sparse   != null ? nc.sparse.toFixed(2)   + '%' : '–';
-    document.getElementById('nc-moderate').textContent = nc.moderate != null ? nc.moderate.toFixed(2) + '%' : '–';
-    document.getElementById('nc-dense').textContent    = nc.dense    != null ? nc.dense.toFixed(2)    + '%' : '–';
+  // NDVI Classification — persentase (%) dan luasan per kelas (ha)
+  // Prioritas: field.ndviClassification (auto-clip ortho, backend) → fallback ke
+  // Image.ndviClasses (workflow foto drone lama)
+  var areaHa   = field.areaHa || 0;
+  var classes  = ['non_veg', 'sparse', 'moderate', 'dense'];
+  var elIds    = ['nc-non-veg', 'nc-sparse', 'nc-moderate', 'nc-dense'];
+  var ncSource = null; // { key: {pct, ha} } normalized
+
+  if (field.ndviClassification) {
+    ncSource = field.ndviClassification;
   } else {
-    ['nc-non-veg','nc-sparse','nc-moderate','nc-dense'].forEach(function(elId) {
-      document.getElementById(elId).textContent = '–';
-    });
+    var fieldImg = IMAGES.find(function(im) { return im.fieldId === id && im.ndviClasses; });
+    if (fieldImg && fieldImg.ndviClasses) {
+      var nc = fieldImg.ndviClasses;
+      ncSource = {};
+      classes.forEach(function(key) {
+        var pct = nc[key];
+        ncSource[key] = {
+          pct: pct,
+          ha: nc[key + '_ha'] != null ? nc[key + '_ha'] : (pct != null ? pct / 100 * areaHa : null)
+        };
+      });
+    }
   }
+
+  classes.forEach(function(key, i) {
+    var entry = ncSource ? ncSource[key] : null;
+    var pct   = entry ? entry.pct : null;
+    var haVal = entry ? entry.ha  : null;
+    document.getElementById(elIds[i]).textContent         = pct   != null ? pct.toFixed(2)   + '%'  : '–';
+    document.getElementById(elIds[i] + '-ha').textContent = haVal != null ? haVal.toFixed(4) + ' ha' : '–';
+  });
 
   // Form Detail Lahan — mulai dalam keadaan tertutup setiap kali panel diaktifkan
   var formWrap = document.getElementById('pp-form-wrap');
@@ -458,6 +592,7 @@ function activateField(id) {
 
   var ppNote = document.getElementById('pp-note');
   if (ppNote) ppNote.value = field.specialNote || '';
+
 }
 
 // ---- Toggle form Detail Lahan ----
@@ -592,12 +727,18 @@ function makePopupHTML(field) {
   return '<div style="min-width:190px">' +
     '<div style="font-weight:600;font-size:13px;margin-bottom:8px;color:#111">' + field.name + '</div>' +
     '<table style="width:100%;font-size:12px;border-collapse:collapse">' +
-    '<tr><td style="color:#888;padding:2px 0">Luas</td><td style="text-align:right;font-weight:500;color:#111">' + field.areaHa.toFixed(2) + ' ha</td></tr>' +
+    '<tr><td style="color:#888;padding:2px 0">Luas Total</td><td style="text-align:right;font-weight:500;color:#111">' + field.areaHa.toFixed(4) + ' ha</td></tr>' +
+    (function() {
+      var dmg = field.damagePercent != null ? field.damagePercent : 0;
+      var rusak   = field.areaHa * (dmg / 100);
+      var efektif = field.areaHa - rusak;
+      return '<tr><td style="color:#888;padding:2px 0">Luas Rusak</td><td style="text-align:right;font-weight:500;color:#c0392b">' + dmg.toFixed(2) + '% (' + rusak.toFixed(4) + ' ha)</td></tr>' +
+             '<tr><td style="color:#888;padding:2px 0">Luas Efektif</td><td style="text-align:right;font-weight:500;color:#1565c0">' + efektif.toFixed(4) + ' ha</td></tr>';
+    })() +
     '<tr><td style="color:#888;padding:2px 0">Tanaman</td><td style="text-align:right;font-weight:500;color:#111">' + (CROP_LABEL[field.cropType] || field.cropType) + '</td></tr>' +
     '<tr><td style="color:#888;padding:2px 0">Varietas</td><td style="text-align:right;font-weight:500;color:#111">' + field.variety + '</td></tr>' +
-    '<tr><td style="color:#888;padding:2px 0">NDVI</td><td style="text-align:right;font-weight:500;color:#111">' + field.avgNDVI.toFixed(2) + '</td></tr>' +
-    '<tr><td style="color:#888;padding:2px 0">Klasifikasi</td><td style="text-align:right"><span class="' + healthCls + '">' + healthLabel + '</span></td></tr>' +
-    '<tr><td style="color:#888;padding:2px 0">Kerusakan</td><td style="text-align:right;font-weight:500;color:#111">' + field.damagePercent + ' %</td></tr>' +
+    '<tr><td style="color:#888;padding:2px 0">Rata-rata NDVI</td><td style="text-align:right;font-weight:500;color:#111">' + (field.avgNDVI != null ? field.avgNDVI.toFixed(2) : '–') + '</td></tr>' +
+    '<tr><td style="color:#888;padding:2px 0">Klasifikasi Lahan</td><td style="text-align:right"><span class="' + healthCls + '">' + healthLabel + '</span></td></tr>' +
     '<tr><td style="color:#888;padding:2px 0">Est. Panen</td><td style="text-align:right;font-weight:500;color:#1D9E75">' + field.totalYield.toFixed(1) + ' ton</td></tr>' +
     '</table>' +
     '</div>';
@@ -683,7 +824,7 @@ function jumpToField(idStr) {
   activateField(id);
   // flyToBounds memberi animasi smooth saat berpindah ke lokasi jauh
   map.flyToBounds(poly.getBounds(), { padding: [40, 40], duration: 0.8 });
-  poly.openPopup();
+  if (!_orthoIsActive()) poly.openPopup();
 
   // reset selector kembali ke placeholder agar bisa dipakai ulang
   const sel = document.getElementById('field-jump');
@@ -700,12 +841,15 @@ function setLayer(layer) {
     btn.classList.toggle('active', btn.dataset.layer === layer);
   });
 
-  // Tampilkan/sembunyikan image overlays sesuai layer
+  // Tampilkan/sembunyikan image overlays sesuai layer (kecuali petak yang
+  // sedang di-eye-hide — itu harus tetap tersembunyi walau layer di-toggle)
   Object.keys(fieldImageOverlays).forEach(function(id) {
-    fieldImageOverlays[id].setOpacity(layer === 'rgb' ? 0.92 : 0);
+    var hidden = !!_hiddenFieldIds[id];
+    fieldImageOverlays[id].setOpacity((layer === 'rgb' && !hidden) ? 0.92 : 0);
   });
   Object.keys(fieldNdviOverlays).forEach(function(id) {
-    fieldNdviOverlays[id].setOpacity(layer === 'ndvi' ? 0.88 : 0);
+    var hidden = !!_hiddenFieldIds[id];
+    fieldNdviOverlays[id].setOpacity((layer === 'ndvi' && !hidden) ? 0.88 : 0);
   });
 
   // repaint semua polygon dengan style baru
@@ -713,6 +857,9 @@ function setLayer(layer) {
     const poly = polygons[f.id];
     if (poly) poly.setStyle(getStyle(f, f.id === activeId));
   });
+
+  // sync ortho overlay opacity to match the new layer
+  _syncOrthoOpacity();
 
   // update legend
   rebuildLegend();
@@ -783,6 +930,8 @@ var drawMode = 'corner4';     // 'corner4' (default) | 'free'
 var drawClicks = [];          // [[lat,lng], ...]  4 for corner4, N (≥3) for free
 var drawMarkers = [];         // L.marker untuk setiap titik
 var drawPreview = null;       // L.polygon preview saat ada >=3 titik
+var drawTarget = 'field';     // 'field' (Data Petak Baru modal) | 'subplot' (Pen Tool)
+var _penFieldId = null;       // field id being masked when drawTarget === 'subplot'
 
 function setDrawBarText(t) {
   const el = document.getElementById('draw-bar-text');
@@ -811,9 +960,13 @@ function updateDrawBarUI() {
     // Mode 4 sudut
     if (finishBtn) finishBtn.classList.remove('visible');
     if (n < 4) {
-      setDrawBarText('Klik titik ' + (n + 1) + ' dari 4 sudut sawah');
+      setDrawBarText('Klik titik ' + (n + 1) + ' dari 4 sudut ' + (drawTarget === 'field' ? 'sawah' : 'area'));
     } else {
-      setDrawBarText('4 titik selesai — silakan isi data petak');
+      setDrawBarText(
+        drawTarget === 'subplot' ? '4 titik selesai — beri nama area' :
+        drawTarget === 'measure' ? '4 titik selesai — menghitung luas...' :
+        '4 titik selesai — silakan isi data petak'
+      );
     }
   } else {
     // Mode bebas
@@ -829,9 +982,30 @@ function updateDrawBarUI() {
   }
 }
 
-function startDrawing() {
+// Make every field polygon + subplot overlay click-through (or restore it).
+// Without this, a click meant to place a draw point instead hits the
+// polygon underneath — since polygons/subplots render in the same Leaflet
+// pane as the ortho image, an SVG path with fillOpacity 0 still intercepts
+// pointer events unless pointer-events is explicitly disabled — and the
+// polygon's own click handler then opens its info popup instead of the
+// click reaching the draw handler.
+function _setPolygonsInteractive(enabled) {
+  var pe = enabled ? '' : 'none';
+  Object.keys(polygons).forEach(function(id) {
+    var poly = polygons[id];
+    if (poly && poly._path) poly._path.style.pointerEvents = pe;
+  });
+  Object.keys(_subplotLayers).forEach(function(id) {
+    var poly = _subplotLayers[id];
+    if (poly && poly._path) poly._path.style.pointerEvents = pe;
+  });
+}
+
+function startDrawing(target, penFieldId) {
   if (drawing) return;
   drawing = true;
+  drawTarget = target || 'field';
+  _penFieldId = penFieldId || null;
   drawClicks = [];
   drawMarkers = [];
   drawPreview = null;
@@ -844,20 +1018,188 @@ function startDrawing() {
 
   document.body.classList.add('drawing');
   document.getElementById('draw-bar').classList.add('active');
+  _setPolygonsInteractive(false); // biarkan klik tembus ke peta, bukan ke popup petak
   updateDrawBarUI();
-  showToast('Mode gambar: klik 4 sudut, atau ganti ke "Bebas" untuk bentuk tidak beraturan');
+  showToast(drawTarget === 'subplot'
+    ? 'Pen Tool: klik titik-titik area yang ingin di-mask, atau ganti ke "Bebas"'
+    : drawTarget === 'measure'
+      ? 'Ukur Luas: klik titik-titik area yang ingin diukur, atau ganti ke "Bebas"'
+      : 'Mode gambar: klik 4 sudut, atau ganti ke "Bebas" untuk bentuk tidak beraturan');
+}
+
+// ---- Ukur Luas (standalone, Google-Maps-style area measurement) ----
+// Fully client-side: no field, no backend call, no persistence — draw a
+// shape anywhere on the map and see its real area/perimeter, distinct from
+// Area Masking (Pen Tool) which is field-scoped and NDVI-aware.
+var _measureLayer = null;
+
+function toggleMeasureTool() {
+  if (drawing && drawTarget === 'measure') {
+    cancelDrawing();
+    return;
+  }
+  if (drawing) return; // another draw session (field/pen tool) already active
+  clearMeasurement();
+  startDrawing('measure');
+  var btn = document.getElementById('measure-tool-btn');
+  if (btn) btn.classList.add('active');
+}
+
+function clearMeasurement() {
+  if (_measureLayer) {
+    map.removeLayer(_measureLayer);
+    _measureLayer = null;
+  }
+  var card = document.getElementById('measure-result');
+  if (card) card.classList.remove('visible');
+}
+
+function _haversineMeters(a, b) {
+  var R = 6371000;
+  var lat1 = a[0] * Math.PI / 180, lat2 = b[0] * Math.PI / 180;
+  var dLat = (b[0] - a[0]) * Math.PI / 180;
+  var dLng = (b[1] - a[1]) * Math.PI / 180;
+  var h = Math.sin(dLat/2)*Math.sin(dLat/2) + Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLng/2)*Math.sin(dLng/2);
+  return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1-h));
+}
+
+function finishMeasurement(coords) {
+  clearMeasurement();
+
+  var areaHa = calcAreaHa(coords);
+  var areaM2 = areaHa * 10000;
+  var perimeterM = 0;
+  for (var i = 0; i < coords.length; i++) {
+    perimeterM += _haversineMeters(coords[i], coords[(i + 1) % coords.length]);
+  }
+
+  _measureLayer = L.polygon(coords, {
+    color: '#1565c0', weight: 2, fillColor: '#1565c0', fillOpacity: 0.22, dashArray: '5 4', zIndex: 600
+  }).addTo(map);
+
+  var areaText = areaHa < 1
+    ? areaM2.toFixed(0) + ' m² (' + areaHa.toFixed(4) + ' ha)'
+    : areaHa.toFixed(2) + ' ha';
+  var perimeterText = perimeterM < 1000
+    ? perimeterM.toFixed(0) + ' m'
+    : (perimeterM / 1000).toFixed(2) + ' km';
+
+  var textEl = document.getElementById('measure-result-text');
+  if (textEl) textEl.textContent = 'Luas ' + areaText + ' · Keliling ' + perimeterText;
+  var card = document.getElementById('measure-result');
+  if (card) card.classList.add('visible');
+
+  cancelDrawing();
+}
+
+// Pen Tool — draw a sub-region inside `fieldId`, clipped against its NDVI ortho.
+// Step 1: ask for a name FIRST (dedicated modal), then enter draw mode.
+var _pendingPenFieldId = null;
+var _pendingSubplotName = '';
+
+function startPenTool(fieldId) {
+  if (!fieldId) return;
+  _pendingPenFieldId = fieldId;
+  var input = document.getElementById('subplot-name-input');
+  if (input) input.value = '';
+  var errEl = document.getElementById('subplot-name-error');
+  if (errEl) errEl.classList.remove('visible');
+  var confirmBtn = document.getElementById('subplot-name-confirm');
+  if (confirmBtn) confirmBtn.disabled = true;
+  var overlay = document.getElementById('subplot-name-modal-overlay');
+  if (overlay) overlay.classList.add('open');
+  if (input) setTimeout(function() { input.focus(); }, 50);
+}
+
+// Live-enable/disable "Lanjut Menggambar" as the user types
+function _onSubplotNameInput() {
+  var input = document.getElementById('subplot-name-input');
+  var confirmBtn = document.getElementById('subplot-name-confirm');
+  var errEl = document.getElementById('subplot-name-error');
+  var hasValue = !!(input && input.value.trim());
+  if (confirmBtn) confirmBtn.disabled = !hasValue;
+  if (hasValue && errEl) errEl.classList.remove('visible');
+}
+
+function cancelSubplotNamePrompt() {
+  var overlay = document.getElementById('subplot-name-modal-overlay');
+  if (overlay) overlay.classList.remove('open');
+  _pendingPenFieldId = null;
+}
+
+function confirmSubplotNamePrompt() {
+  var input = document.getElementById('subplot-name-input');
+  var name  = input ? input.value.trim() : '';
+
+  // Hard guard even though the button is disabled when empty — never let an
+  // accidental/leftover click start a drawing session with no name set.
+  if (!name) {
+    var errEl = document.getElementById('subplot-name-error');
+    if (errEl) errEl.classList.add('visible');
+    if (input) input.focus();
+    return;
+  }
+
+  _pendingSubplotName = name;
+  var fieldId = _pendingPenFieldId;
+  var overlay = document.getElementById('subplot-name-modal-overlay');
+  if (overlay) overlay.classList.remove('open');
+  if (!fieldId) return;
+
+  // If this field has an NDVI ortho, drawing should happen on top of it (the
+  // raster the mask will actually be clipped against) — not the bare
+  // satellite basemap. If it doesn't (no orthomosaic, no single-capture NDVI,
+  // or masking directly on the base map), Pen Tool still works: it just
+  // measures the drawn shape's real area, like Google Maps' "ukur luas",
+  // with no NDVI stats attached.
+  var ndviSlot = _orthoSlots[fieldId + ':ndvi'];
+  if (ndviSlot) {
+    if (currentLayer !== 'ndvi') setLayer('ndvi');
+    // Images default to hidden — force this field visible so the user is
+    // actually looking at the image they're about to draw on top of.
+    if (_hiddenFieldIds[fieldId]) {
+      _hiddenFieldIds[fieldId] = false;
+      _syncOrthoOpacity();
+      _repaintPolygons();
+      var item = document.querySelector('.field-item[data-id="' + fieldId + '"]');
+      if (item) {
+        item.classList.remove('is-hidden');
+        var btn = item.querySelector('.field-eye-btn');
+        if (btn) { btn.classList.remove('is-hidden'); btn.innerHTML = EYE_OPEN_SVG; btn.title = 'Sembunyikan petak dari peta'; }
+      }
+    }
+    // Re-center on the actual NDVI raster's bounds so the user is guaranteed
+    // to be looking at (and drawing on) the real image, not wherever the map
+    // happened to be scrolled to.
+    try {
+      map.flyToBounds(ndviSlot.overlay.getBounds(), { padding: [40, 40], duration: 0.6 });
+    } catch(e) {}
+  } else {
+    showToast('Petak ini belum punya citra NDVI — hanya mengukur luas area (tanpa data NDVI)');
+    var poly = polygons[fieldId];
+    if (poly) {
+      try { map.flyToBounds(poly.getBounds(), { padding: [40, 40], duration: 0.6 }); } catch(e) {}
+    }
+  }
+
+  startDrawing('subplot', fieldId);
 }
 
 function cancelDrawing() {
   drawing = false;
+  drawTarget = 'field';
+  _penFieldId = null;
   drawClicks = [];
   drawMarkers.forEach(function(m) { map.removeLayer(m); });
   drawMarkers = [];
   if (drawPreview) { map.removeLayer(drawPreview); drawPreview = null; }
   document.body.classList.remove('drawing');
   document.getElementById('draw-bar').classList.remove('active');
+  _setPolygonsInteractive(true); // kembalikan popup/klik petak seperti semula
   const finishBtn = document.getElementById('btn-finish-draw');
   if (finishBtn) finishBtn.classList.remove('visible');
+  var measureBtn = document.getElementById('measure-tool-btn');
+  if (measureBtn) measureBtn.classList.remove('active');
 }
 
 // Selesai gambar bebas (dipanggil dari tombol "Selesai")
@@ -867,8 +1209,14 @@ function finishFreeDraw() {
     showToast('Butuh minimal 3 titik untuk menyelesaikan');
     return;
   }
-  setDrawBarText(drawClicks.length + ' titik selesai — silakan isi data petak');
-  openModalWithCoords(drawClicks);
+  if (drawTarget === 'subplot') {
+    finishSubplotDraw(drawClicks);
+  } else if (drawTarget === 'measure') {
+    finishMeasurement(drawClicks);
+  } else {
+    setDrawBarText(drawClicks.length + ' titik selesai — silakan isi data petak');
+    openModalWithCoords(drawClicks);
+  }
 }
 
 // Klik peta saat mode gambar aktif
@@ -877,6 +1225,18 @@ map.on('click', function(e) {
 
   // corner4: hard limit 4 klik
   if (drawMode === 'corner4' && drawClicks.length >= 4) return;
+
+  // free mode: klik dekat titik pertama → tutup & selesaikan polygon
+  // (dibandingkan dalam screen-space pixel, bukan jarak geografis, supaya
+  // toleransinya konsisten di semua level zoom)
+  if (drawMode === 'free' && drawClicks.length >= 3) {
+    var firstPt = map.latLngToContainerPoint(L.latLng(drawClicks[0][0], drawClicks[0][1]));
+    var clickPt = map.latLngToContainerPoint(e.latlng);
+    if (firstPt.distanceTo(clickPt) <= 14) {
+      finishFreeDraw();
+      return;
+    }
+  }
 
   const latlng = [e.latlng.lat, e.latlng.lng];
   drawClicks.push(latlng);
@@ -894,10 +1254,11 @@ map.on('click', function(e) {
   // preview polygon mulai dari titik ke-3
   if (drawClicks.length >= 3) {
     if (drawPreview) map.removeLayer(drawPreview);
+    var previewColor = drawTarget === 'subplot' ? '#00BFFF' : drawTarget === 'measure' ? '#1565c0' : selectedColor;
     drawPreview = L.polygon(drawClicks, {
-      color: selectedColor,
+      color: previewColor,
       weight: 2,
-      fillColor: selectedColor,
+      fillColor: previewColor,
       fillOpacity: 0.3,
       dashArray: '4 4'
     }).addTo(map);
@@ -907,9 +1268,215 @@ map.on('click', function(e) {
 
   // corner4: auto-finish saat titik ke-4
   if (drawMode === 'corner4' && drawClicks.length === 4) {
-    openModalWithCoords(drawClicks);
+    if (drawTarget === 'subplot') {
+      finishSubplotDraw(drawClicks);
+    } else if (drawTarget === 'measure') {
+      finishMeasurement(drawClicks);
+    } else {
+      openModalWithCoords(drawClicks);
+    }
   }
 });
+
+// ====================================================
+// PEN TOOL — sub-plot masking (clip drawn area against field's NDVI ortho)
+// ====================================================
+
+var _subplotsByField = {}; // fieldId -> [subplot, ...]
+var _subplotLayers   = {}; // subplotId -> L.polygon
+
+// Nama area sudah diambil di awal (sebelum menggambar) lewat modal
+// "Nama Area Masking" — di sini tinggal simpan hasilnya.
+function finishSubplotDraw(coords) {
+  var fieldId = _penFieldId;
+  var label   = _pendingSubplotName;
+  cancelDrawing();
+  submitSubplot(fieldId, label, coords);
+}
+
+function submitSubplot(fieldId, plotLabel, coords) {
+  var token = getToken();
+  if (!token) { showToast('Sesi habis, silakan login ulang'); return; }
+
+  showToast('Menghitung NDVI area masking…');
+  fetch(FIELDS_API_BASE + '/api/fields/' + fieldId + '/subplots', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plot_id: plotLabel || null, coords: coords })
+  })
+  .then(function(r) {
+    if (!r.ok) return r.text().then(function(t) { throw new Error(t); });
+    return r.json();
+  })
+  .then(function(subplot) {
+    showToast('Area "' + subplot.plot_id + '" tersimpan & ditambahkan ke Daftar Petak');
+    _subplotsByField[fieldId] = _subplotsByField[fieldId] || [];
+    _subplotsByField[fieldId].push(subplot);
+    renderSubplotLayer(subplot);
+    if (activeId === fieldId) renderSubplotList(fieldId);
+
+    // Setiap area masking otomatis jadi entri "Daftar Petak" tersendiri —
+    // refresh daftar supaya langsung muncul di sidebar tanpa reload halaman.
+    if (subplot.derived_field_id) {
+      loadFieldsFromAPI().then(function(fields) {
+        FIELDS = fields;
+        renderAllFields();
+        // renderAllFields() mereset panel detail — buka lagi petak sumbernya
+        // supaya konteks pen tool yang sedang dikerjakan user tidak hilang.
+        if (polygons[fieldId]) activateField(fieldId);
+      });
+    }
+  })
+  .catch(function(e) {
+    var msg = 'Gagal menyimpan area masking';
+    try { msg = JSON.parse(e.message).detail || msg; } catch(_) {}
+    showToast(msg);
+  });
+}
+
+function renderSubplotLayer(subplot) {
+  if (_subplotLayers[subplot.id]) {
+    map.removeLayer(_subplotLayers[subplot.id]);
+  }
+  var poly = L.polygon(subplot.coords, {
+    color: '#00BFFF',
+    weight: 2,
+    fillColor: '#00BFFF',
+    fillOpacity: 0.28,
+    dashArray: '4 4'
+  }).addTo(map);
+  poly.bindTooltip(subplot.plot_id, { direction: 'center' });
+  _subplotLayers[subplot.id] = poly;
+}
+
+function clearSubplotLayers() {
+  Object.keys(_subplotLayers).forEach(function(id) {
+    map.removeLayer(_subplotLayers[id]);
+  });
+  _subplotLayers = {};
+}
+
+// ---- Damage hotspots: real connected-component "Rusak" clusters ----
+// Small red boxes marking where NDVI <= 0.00 pixels actually form contiguous
+// patches inside a petak — computed server-side from real pixel data
+// (scipy connected-component labeling), not simulated.
+var _hotspotLayers = [];
+
+function clearDamageHotspots() {
+  _hotspotLayers.forEach(function(layer) { map.removeLayer(layer); });
+  _hotspotLayers = [];
+}
+
+var _hotspotIcon = L.divIcon({
+  className: '',
+  html: '<div class="damage-hotspot-box"></div>',
+  iconSize: [16, 16],
+  iconAnchor: [8, 8]
+});
+
+function renderDamageHotspots(field) {
+  clearDamageHotspots();
+  var hotspots = field && field.damageHotspots;
+  if (!hotspots || hotspots.length === 0) return;
+
+  hotspots.forEach(function(h) {
+    // Real clusters are often only a few pixels — a few centimeters on the
+    // ground — so a true-to-scale rectangle would be sub-pixel and
+    // invisible at any normal map zoom. Draw the real footprint (visible
+    // once zoomed in close) PLUS a fixed-size marker at its centroid
+    // (always visible regardless of zoom) so the location is never hidden.
+    var rect = L.rectangle(
+      [[h.south, h.west], [h.north, h.east]],
+      { color: '#d7191c', weight: 1, fillColor: '#d7191c', fillOpacity: 0.7, zIndex: 500 }
+    ).addTo(map);
+    _hotspotLayers.push(rect);
+
+    var centerLat = (h.south + h.north) / 2;
+    var centerLng = (h.west + h.east) / 2;
+    var marker = L.marker([centerLat, centerLng], { icon: _hotspotIcon, zIndexOffset: 1000 }).addTo(map);
+    marker.bindTooltip(h.pixel_count + ' piksel rusak', { direction: 'top' });
+    _hotspotLayers.push(marker);
+  });
+}
+
+// Load + render sub-plots for one field (called when its detail panel opens)
+function loadSubplotsForField(fieldId) {
+  var token = getToken();
+  if (!token) return;
+  clearSubplotLayers();
+
+  fetch(FIELDS_API_BASE + '/api/fields/' + fieldId + '/subplots', {
+    headers: { 'Authorization': 'Bearer ' + token }
+  })
+  .then(function(r) { return r.ok ? r.json() : []; })
+  .then(function(subplots) {
+    _subplotsByField[fieldId] = subplots;
+    subplots.forEach(renderSubplotLayer);
+    renderSubplotList(fieldId);
+  })
+  .catch(function(err) { console.warn('[subplot] load failed:', err); });
+}
+
+function renderSubplotList(fieldId) {
+  var listEl = document.getElementById('subplot-list');
+  if (!listEl) return;
+  var subplots = _subplotsByField[fieldId] || [];
+
+  if (subplots.length === 0) {
+    listEl.innerHTML = '<div class="subplot-empty">Belum ada area masking</div>';
+    return;
+  }
+
+  listEl.innerHTML = subplots.map(function(s) {
+    var ndvi = s.avg_ndvi != null ? s.avg_ndvi.toFixed(2) : '–';
+    var dmg  = s.damage_percent != null ? s.damage_percent.toFixed(1) + '%' : '–';
+    var jumpLink = s.derived_field_id
+      ? '<span class="subplot-jump" onclick="activateField(' + s.derived_field_id + ')" title="Buka sebagai petak">→ Daftar Petak</span>'
+      : '';
+    return '<div class="subplot-row" data-id="' + s.id + '">' +
+      '<div class="subplot-row-main">' +
+        '<span class="subplot-name">' + s.plot_id + '</span>' +
+        '<span class="subplot-meta">' + s.area_ha.toFixed(4) + ' ha · NDVI ' + ndvi + ' · Rusak ' + dmg + '</span>' +
+        jumpLink +
+      '</div>' +
+      '<button class="subplot-del-btn" onclick="deleteSubplot(' + s.id + ',' + fieldId + ')" title="Hapus area">✕</button>' +
+    '</div>';
+  }).join('');
+}
+
+function deleteSubplot(subplotId, fieldId) {
+  var token = getToken();
+  if (!token) return;
+  fetch(FIELDS_API_BASE + '/api/subplots/' + subplotId, {
+    method: 'DELETE',
+    headers: { 'Authorization': 'Bearer ' + token }
+  })
+  .then(function(r) {
+    if (!r.ok && r.status !== 204) throw new Error('delete failed');
+    if (_subplotLayers[subplotId]) {
+      map.removeLayer(_subplotLayers[subplotId]);
+      delete _subplotLayers[subplotId];
+    }
+    var removed = (_subplotsByField[fieldId] || []).find(function(s) { return s.id === subplotId; });
+    _subplotsByField[fieldId] = (_subplotsByField[fieldId] || []).filter(function(s) { return s.id !== subplotId; });
+    renderSubplotList(fieldId);
+    showToast('Area masking dihapus');
+
+    // Menghapus subplot juga menghapus petak turunannya di backend — refresh
+    // daftar petak supaya entri itu ikut hilang dari sidebar.
+    if (removed && removed.derived_field_id) {
+      loadFieldsFromAPI().then(function(fields) {
+        FIELDS = fields;
+        renderAllFields();
+        if (polygons[fieldId]) activateField(fieldId);
+      });
+    }
+  })
+  .catch(function(err) {
+    console.warn('[subplot] delete failed:', err);
+    showToast('Gagal menghapus area masking');
+  });
+}
 
 // ---- Modal handling ----
 function openModalWithCoords(coords) {
@@ -1227,14 +1794,15 @@ function saveNewField() {
 
 // ---- Helper: render satu field ke map+sidebar (dipakai saveNewField) ----
 function addFieldToMapAndSidebar(field) {
-  const poly = L.polygon(field.coords, getStyle(field, false)).addTo(map);
+  const poly = L.polygon(field.coords, getStyle(field, false));
   polygons[field.id] = poly;
+  if (!_hiddenFieldIds[field.id]) poly.addTo(map); // hormati state sembunyikan dari sesi sebelumnya
   poly.bindPopup(makePopupHTML(field), { offset: [0, -4] });
 
   poly.on('click', function() {
     if (drawing) return; // saat menggambar, jangan aktifkan petak lain
     activateField(field.id);
-    poly.openPopup();
+    if (!_orthoIsActive()) poly.openPopup();
   });
   poly.on('mouseover', function() {
     if (activeId !== field.id) poly.setStyle({ fillOpacity: 0.44 });
@@ -1244,14 +1812,14 @@ function addFieldToMapAndSidebar(field) {
   });
 
   const item = document.createElement('div');
-  item.className  = 'field-item';
+  item.className  = 'field-item' + (_hiddenFieldIds[field.id] ? ' is-hidden' : '');
   item.dataset.id = field.id;
   item.innerHTML  = buildFieldItemHTML(field);
 
   item.addEventListener('click', function() {
     activateField(field.id);
     map.fitBounds(poly.getBounds(), { padding: [40, 40] });
-    poly.openPopup();
+    if (!_orthoIsActive()) poly.openPopup();
   });
 
   document.getElementById('field-list').appendChild(item);
@@ -1319,6 +1887,7 @@ function deleteActiveField() {
 
     updateHeaderStats();
     rebuildFieldJump();
+    loadOrthoMosaics(); // petak ini mungkin punya ortomosaik — refresh biar overlay lama hilang
     showToast('Petak "' + field.name + '" dihapus');
   })
   .catch(function(err) {
@@ -1435,8 +2004,8 @@ function makeImageInfoHTML(img, label) {
     html += row('Luas', (field.areaHa != null ? field.areaHa.toFixed(2) : '–') + ' ha');
     html += row('Tanaman', (CROP_LABEL[field.cropType] || field.cropType || '–') +
       (field.variety ? ' · ' + field.variety : ''));
-    html += row('NDVI', field.avgNDVI != null ? field.avgNDVI.toFixed(2) : '–');
-    html += row('Kesehatan', HEALTH_LABEL[field.healthCategory] || '–');
+    html += row('Rata-rata NDVI', field.avgNDVI != null ? field.avgNDVI.toFixed(2) : '–');
+    html += row('Klasifikasi Lahan', HEALTH_LABEL[field.healthCategory] || '–');
     html += '</table>';
   } else if (img.fieldName) {
     html += '<span class="img-info-detail">' + img.fieldName + ' (memuat data…)</span><br/>';
@@ -1545,7 +2114,8 @@ function preRotateAndOverlay(imageUrl, bounds, yawDeg, fieldId, store) {
   // tidak diblokir CORS (display-only, tidak butuh canvas access).
   function addPlainOverlay(reason) {
     // Baca currentLayer SEKARANG (saat onload, bukan saat fungsi dipanggil)
-    var opacity = isNdvi ? (currentLayer === 'ndvi' ? 0.88 : 0) : (currentLayer === 'rgb' ? 0.92 : 0);
+    var eyeHidden = !!_hiddenFieldIds[fieldId];
+    var opacity = isNdvi ? (currentLayer === 'ndvi' && !eyeHidden ? 0.88 : 0) : (currentLayer === 'rgb' && !eyeHidden ? 0.92 : 0);
     var overlay = L.imageOverlay(imageUrl, bounds, {
       opacity: opacity,
       interactive: false,
@@ -1590,7 +2160,8 @@ function preRotateAndOverlay(imageUrl, bounds, yawDeg, fieldId, store) {
       var rotatedUrl = canvas.toDataURL('image/png');
 
       // Baca currentLayer SEKARANG (saat onload, bukan saat fungsi dipanggil)
-      var opacity = isNdvi ? (currentLayer === 'ndvi' ? 0.88 : 0) : (currentLayer === 'rgb' ? 0.92 : 0);
+      var eyeHidden = !!_hiddenFieldIds[fieldId];
+      var opacity = isNdvi ? (currentLayer === 'ndvi' && !eyeHidden ? 0.88 : 0) : (currentLayer === 'rgb' && !eyeHidden ? 0.92 : 0);
       var overlay = L.imageOverlay(rotatedUrl, bounds, {
         opacity: opacity,
         interactive: false,
@@ -1920,18 +2491,26 @@ var _umRGBFile     = null;
 var _umNDVIFile    = null;
 var _umUploadDone  = false;   // true once backend confirms 100%
 var _umLastImg     = null;    // image response from last successful upload
+var _umLastFieldId = null;    // id of field created/linked during this upload session
+var _ufpMinimized  = false;   // floating panel minimized state
+var _ufpHideTimer  = null;    // timeout ID for auto-hiding the float panel
 
 function openUploadModal() {
   document.getElementById('um-name').value   = '';
   document.getElementById('um-farmer').value = '';
   document.getElementById('um-rgb-file').value  = '';
   document.getElementById('um-ndvi-file').value = '';
-  _umRGBFile    = null;
-  _umNDVIFile   = null;
-  _umUploadDone = false;
-  _umLastImg    = null;
-  _setUMBoxState('rgb', false, null);
+  _umRGBFile     = null;
+  _umNDVIFile    = null;
+  _umUploadDone  = false;
+  _umLastImg     = null;
+  _umLastFieldId = null;
+  _setUMBoxState('rgb',  false, null);
   _setUMBoxState('ndvi', false, null);
+  _resetBoxProgress('rgb');
+  _resetBoxProgress('ndvi');
+  var selesaiBtn = document.getElementById('um-selesai');
+  if (selesaiBtn) { selesaiBtn.disabled = true; selesaiBtn.textContent = 'Selesai'; }
   _setUMProgress(null, 0);
   document.getElementById('um-selesai').disabled = true;
   document.getElementById('upload-modal-overlay').classList.add('open');
@@ -1947,6 +2526,34 @@ function closeUploadModal() {
 // Close on backdrop click
 document.getElementById('upload-modal-overlay').addEventListener('click', function(e) {
   if (e.target.id === 'upload-modal-overlay') closeUploadModal();
+});
+
+document.getElementById('subplot-name-modal-overlay').addEventListener('click', function(e) {
+  if (e.target.id === 'subplot-name-modal-overlay') cancelSubplotNamePrompt();
+});
+document.getElementById('subplot-name-input').addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') confirmSubplotNamePrompt();
+});
+
+// Drag-and-drop for RGB and NDVI boxes
+['rgb', 'ndvi'].forEach(function(type) {
+  var box = document.getElementById('um-' + type + '-box');
+  if (!box) return;
+  box.addEventListener('dragover', function(e) {
+    e.preventDefault(); e.stopPropagation();
+    box.classList.add('drag-over');
+  });
+  box.addEventListener('dragleave', function(e) {
+    if (!box.contains(e.relatedTarget)) box.classList.remove('drag-over');
+  });
+  box.addEventListener('drop', function(e) {
+    e.preventDefault(); e.stopPropagation();
+    box.classList.remove('drag-over');
+    var file = e.dataTransfer && e.dataTransfer.files[0];
+    if (!file) return;
+    if (type === 'rgb') _handleRGBFile(file);
+    else                _handleNDVIFile(file);
+  });
 });
 
 function _setUMBoxState(type, hasFile, filename) {
@@ -1977,98 +2584,462 @@ function _setUMProgress(filename, pct) {
   }
 }
 
-function onRGBSelected(input) {
-  var file = input.files[0];
+// Per-box progress (RGB and NDVI boxes each track their own real upload
+// progress independently, visible simultaneously — see .um-box-progress).
+function _setBoxProgress(type, pct) {
+  var wrap  = document.getElementById('um-' + type + '-box-progress');
+  var bar   = document.getElementById('um-' + type + '-box-bar');
+  var pctEl = document.getElementById('um-' + type + '-box-pct');
+  if (wrap) wrap.classList.add('visible');
+  if (bar)  bar.style.width = pct + '%';
+  if (pctEl) pctEl.textContent = pct + '%';
+}
+
+function _resetBoxProgress(type) {
+  var wrap = document.getElementById('um-' + type + '-box-progress');
+  var bar  = document.getElementById('um-' + type + '-box-bar');
+  var pctEl = document.getElementById('um-' + type + '-box-pct');
+  if (wrap) wrap.classList.remove('visible');
+  if (bar)  bar.style.width = '0%';
+  if (pctEl) pctEl.textContent = '0%';
+}
+
+// Shared handler for RGB file pick (input change or drag-drop) — order-independent
+function _handleRGBFile(file) {
   if (!file) return;
   _umRGBFile    = file;
   _umUploadDone = false;
   _umLastImg    = null;
   _setUMBoxState('rgb', true, file.name);
   _setUMProgress(file.name, 0);
-  document.getElementById('um-selesai').disabled = true;  // disabled until 100%
-  _startUpload();   // auto-upload on file select
+  if (_isRgbOrtho()) {
+    // TIF orthomosaic — wait for user to click "Mulai Upload"
+    var btn = document.getElementById('um-selesai');
+    if (btn) { btn.disabled = false; btn.textContent = 'Mulai Upload'; }
+  } else if (_isNdviOrtho()) {
+    // RGB is a plain patch but NDVI box already holds an ortho TIF — still
+    // require explicit "Mulai Upload" click rather than silently starting.
+    var btn2 = document.getElementById('um-selesai');
+    if (btn2) { btn2.disabled = false; btn2.textContent = 'Mulai Upload'; }
+  } else {
+    document.getElementById('um-selesai').disabled = true;
+    _startUpload();   // regular drone JPG, no ortho involved: auto-upload
+  }
 }
 
-function onNDVISelected(input) {
-  var file = input.files[0];
+// Shared handler for NDVI file pick (input change or drag-drop) — order-independent
+function _handleNDVIFile(file) {
   if (!file) return;
   _umNDVIFile = file;
   _setUMBoxState('ndvi', true, file.name);
+  // Case 1: RGB ortho already finished uploading — chain NDVI ortho upload now
+  if (_isNdviOrtho() && _umUploadDone && _umRGBFile && _isRgbOrtho()) {
+    var baseName = (document.getElementById('um-name').value || '').trim() || _umRGBFile.name;
+    _uploadNdviOrtho(file, baseName, 1, _umLastFieldId);
+    return;
+  }
+  // Case 2: NDVI dropped/selected as ortho TIF before RGB — still enable the
+  // button so the user isn't stuck waiting on an upload that never starts.
+  if (_isNdviOrtho() && !_umUploadDone) {
+    var btn = document.getElementById('um-selesai');
+    if (btn) { btn.disabled = false; btn.textContent = 'Mulai Upload'; }
+  }
 }
 
-// Called automatically when RGB file is selected
+function onRGBSelected(input) {
+  _handleRGBFile(input.files[0]);
+}
+
+function onNDVISelected(input) {
+  _handleNDVIFile(input.files[0]);
+}
+
+// Returns true if the selected NDVI file is a TIF → treat as orthomosaic
+function _isNdviOrtho() {
+  if (!_umNDVIFile) return false;
+  var ext = _umNDVIFile.name.split('.').pop().toLowerCase();
+  return ext === 'tif' || ext === 'tiff';
+}
+
+// Returns true if the selected RGB file is a TIF → treat as RGB orthomosaic
+function _isRgbOrtho() {
+  if (!_umRGBFile) return false;
+  var ext = _umRGBFile.name.split('.').pop().toLowerCase();
+  return ext === 'tif' || ext === 'tiff';
+}
+
+// Called automatically when RGB file is selected — uses XHR for real progress
 function _startUpload() {
   if (!_umRGBFile) return;
+  // RGB is an orthomosaic TIF → single atomic plot upload (RGB + optional NDVI together)
+  if (_isRgbOrtho()) { _startOrthoPlotUpload(); return; }
 
   var fieldName  = (document.getElementById('um-name').value || '').trim();
   var farmerName = (document.getElementById('um-farmer').value || '').trim();
   var token = getToken();
   if (!token) { showToast('Sesi habis, silakan login ulang'); return; }
 
-  // Show pulsing animation — upload in progress
-  _setUMProgress(_umRGBFile.name, 0);
-  var fillEl = document.getElementById('um-bar-fill');
-  if (fillEl) fillEl.classList.add('uploading');
+  // NDVI is either bundled into THIS same request (plain image/patch NDVI)
+  // or, if it's a TIF (recognized as an ortho), uploaded separately via its
+  // own XHR right after RGB finishes — each case needs its own box-progress
+  // handling so the NDVI box always reflects what's actually happening to it.
+  var ndviIsBundled = !!(_umNDVIFile && !_isNdviOrtho());
+  var ndviIsChained = !!(_umNDVIFile && _isNdviOrtho());
 
   var formData = new FormData();
   formData.append('file', _umRGBFile);
-  if (_umNDVIFile) formData.append('ndvi_file', _umNDVIFile);
+  if (ndviIsBundled) formData.append('ndvi_file', _umNDVIFile);
   if (fieldName)   formData.append('field_name', fieldName);
   if (farmerName)  formData.append('farmer_name', farmerName);
 
-  fetch(FIELDS_API_BASE + '/api/images/upload', {
-    method: 'POST',
-    headers: { 'Authorization': 'Bearer ' + token },
-    body: formData
-  })
-  .then(function(res) {
-    if (!res.ok) return res.json().then(function(d) { throw new Error(d.detail || 'Upload gagal'); });
-    return res.json();
-  })
-  .then(function(data) {
-    if (fillEl) fillEl.classList.remove('uploading');
-    _umLastImg    = apiImageToJS(data);
-    _umUploadDone = true;
-    _setUMProgress(_umRGBFile.name, 100);
-    // Start rendering the overlay immediately — don't wait for Selesai click
-    overlayImageInstant(_umLastImg);
-    var btn = document.getElementById('um-selesai');
-    if (btn) btn.disabled = false;
-  })
-  .catch(function(err) {
-    if (fillEl) fillEl.classList.remove('uploading');
-    _setUMProgress(null, 0);  // hide progress row on error
-    _umUploadDone = false;
-    showToast('Upload gagal: ' + err.message);
-    console.error('[upload modal]', err);
-  });
+  _setUMProgress(_umRGBFile.name, 0);
+  _setBoxProgress('rgb', 0);
+  if (ndviIsBundled) _setBoxProgress('ndvi', 0);
+  showUploadFloat(_umRGBFile.name);
+
+  var xhr = new XMLHttpRequest();
+  var _uploadStart = Date.now();
+
+  xhr.open('POST', FIELDS_API_BASE + '/api/images/upload');
+  xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+
+  xhr.upload.onprogress = function(e) {
+    if (!e.lengthComputable) return;
+    var pct    = Math.round(e.loaded / e.total * 100);
+    var elapsed = (Date.now() - _uploadStart) / 1000;
+    var rate   = elapsed > 0 ? e.loaded / elapsed : 0;
+    var remSec = rate > 0 ? (e.total - e.loaded) / rate : null;
+    _setUMProgress(_umRGBFile.name, pct);
+    _setBoxProgress('rgb', pct);
+    // Bundled in the same multipart body → its bytes move together with RGB's.
+    if (ndviIsBundled) _setBoxProgress('ndvi', pct);
+    updateUploadFloat(pct, _umRGBFile.name, remSec);
+  };
+
+  xhr.onload = function() {
+    if (xhr.status >= 200 && xhr.status < 300) {
+      var data = JSON.parse(xhr.responseText);
+      _umLastImg     = apiImageToJS(data);
+      _umLastFieldId = _umLastImg.fieldId || null;
+      _umUploadDone  = true;
+      _setUMProgress(_umRGBFile.name, 100);
+      _setBoxProgress('rgb', 100);
+      if (ndviIsBundled) _setBoxProgress('ndvi', 100);
+      doneUploadFloat(_umRGBFile.name);
+      overlayImageInstant(_umLastImg);
+      document.getElementById('um-selesai').disabled = false;
+      if (ndviIsChained) {
+        _uploadNdviOrtho(_umNDVIFile, fieldName || _umNDVIFile.name, 1, _umLastFieldId);
+      }
+    } else {
+      _setUMProgress(null, 0);
+      _umUploadDone = false;
+      hideUploadFloat();
+      var msg = 'Upload gagal';
+      try { msg = JSON.parse(xhr.responseText).detail || msg; } catch(e) {}
+      showToast('Upload gagal: ' + msg);
+    }
+  };
+
+  xhr.onerror = function() {
+    _setUMProgress(null, 0);
+    hideUploadFloat();
+    showToast('Koneksi gagal saat mengunggah');
+  };
+
+  xhr.send(formData);
 }
 
-// Called when user clicks Selesai — only reachable at 100%
-function submitUploadModal() {
-  if (!_umUploadDone || !_umLastImg) return;
+// Upload RGB (+ optional NDVI) orthomosaic as ONE atomic request. Backend
+// creates the Field, auto-clips NDVI, and returns the fully computed Field —
+// single request, single progress bar, no partial/orphaned state possible.
+function _startOrthoPlotUpload() {
+  var token      = getToken();
+  var name       = (document.getElementById('um-name').value || '').trim() || _umRGBFile.name;
+  var farmerName = (document.getElementById('um-farmer').value || '').trim();
+  if (!token) { showToast('Sesi habis, silakan login ulang'); return; }
 
-  var img = _umLastImg;
-  closeUploadModal();
-  showToast('Citra berhasil diupload');
+  var hasNdvi = !!(_umNDVIFile && _isNdviOrtho());
 
-  loadFieldsFromAPI()
-    .then(function(fields) {
-      FIELDS = fields;
-      return loadImagesFromAPI();
-    })
-    .then(function(images) {
-      IMAGES = images;
-      renderAllFields();
-      renderImageMarkers();
-      renderFieldImageOverlays();
-      if (img.fieldId) {
-        activateField(img.fieldId);
+  var fd = new FormData();
+  fd.append('name', name);
+  if (farmerName) fd.append('farmer', farmerName);
+  fd.append('rgb_file', _umRGBFile);
+  if (hasNdvi) fd.append('ndvi_file', _umNDVIFile);
+
+  _setUMProgress(_umRGBFile.name, 0);
+  _setBoxProgress('rgb', 0);
+  if (hasNdvi) _setBoxProgress('ndvi', 0);
+  showUploadFloat(hasNdvi ? (_umRGBFile.name + ' + ' + _umNDVIFile.name) : _umRGBFile.name, 1);
+
+  var xhr   = new XMLHttpRequest();
+  var start = Date.now();
+
+  xhr.open('POST', FIELDS_API_BASE + '/api/orthomosaic/upload-plot');
+  xhr.setRequestHeader('Authorization', 'Bearer ' + token);
+
+  xhr.upload.onprogress = function(e) {
+    if (!e.lengthComputable) return;
+    var pct     = Math.round(e.loaded / e.total * 100);
+    var elapsed = (Date.now() - start) / 1000;
+    var rate    = elapsed > 0 ? e.loaded / elapsed : 0;
+    var remSec  = rate > 0 ? (e.total - e.loaded) / rate : null;
+    _setUMProgress(_umRGBFile.name, pct);
+    // Sent as one combined multipart body, so both files' bytes move
+    // together — both boxes reflect the same real combined progress.
+    _setBoxProgress('rgb', pct);
+    if (hasNdvi) _setBoxProgress('ndvi', pct);
+    updateUploadFloat(pct, _umRGBFile.name, remSec);
+  };
+
+  xhr.onload = function() {
+    if (xhr.status === 201) {
+      _umUploadDone = true;
+      _setUMProgress(_umRGBFile.name, 100);
+      _setBoxProgress('rgb', 100);
+      if (hasNdvi) _setBoxProgress('ndvi', 100);
+      doneUploadFloat(_umRGBFile.name);
+
+      var selesaiBtn = document.getElementById('um-selesai');
+      if (selesaiBtn) { selesaiBtn.disabled = false; selesaiBtn.textContent = 'Selesai'; }
+
+      var newField = JSON.parse(xhr.responseText);
+      _umLastFieldId = newField.id;
+
+      // Sequenced, not parallel: activateField() below looks up this field's
+      // ortho from the _orthoMosaics cache, so that cache must already
+      // contain the just-uploaded mosaic before activateField runs.
+      loadOrthoMosaics().then(function() {
+        return loadFieldsFromAPI();
+      }).then(function(fields) {
+        FIELDS = fields;
+        renderAllFields();
+        // Pan/zoom to the new plot and open its detail panel with full stats
+        var poly = polygons[newField.id];
+        if (poly) map.flyToBounds(poly.getBounds(), { padding: [40, 40], duration: 0.8 });
+        activateField(newField.id);
+      });
+    } else {
+      _setUMProgress(null, 0);
+      _umUploadDone = false;
+      hideUploadFloat();
+      var selesaiBtn = document.getElementById('um-selesai');
+      if (selesaiBtn) { selesaiBtn.disabled = false; selesaiBtn.textContent = 'Mulai Upload'; }
+      var msg = 'Upload petak gagal';
+      try { msg = JSON.parse(xhr.responseText).detail || msg; } catch(e) {}
+      showToast(msg);
+    }
+  };
+
+  xhr.onerror = function() {
+    _setUMProgress(null, 0);
+    hideUploadFloat();
+    var selesaiBtn = document.getElementById('um-selesai');
+    if (selesaiBtn) { selesaiBtn.disabled = false; selesaiBtn.textContent = 'Mulai Upload'; }
+    showToast('Koneksi gagal saat mengunggah');
+  };
+
+  xhr.send(fd);
+}
+
+// Upload an NDVI TIF as an orthomosaic — updates the existing floating panel in-place
+function _uploadNdviOrtho(file, name, totalItems, fieldId) {
+  var token = getToken();
+  if (!token) return;
+
+  var fd = new FormData();
+  fd.append('name', name + ' (NDVI)');
+  fd.append('mosaic_type', 'ndvi');
+  fd.append('file', file);
+  if (fieldId != null) fd.append('field_id', fieldId);
+
+  // Update panel in-place: keep/reset title, switch filename + reset bar
+  if (_ufpHideTimer) { clearTimeout(_ufpHideTimer); _ufpHideTimer = null; }
+  var _titleEl = document.getElementById('ufp-title');
+  if (_titleEl && _titleEl.textContent === 'Upload selesai') {
+    _titleEl.textContent = 'Mengupload ' + (totalItems || 1) + ' item';
+  }
+  var _fnEl    = document.getElementById('ufp-filename');
+  var _stEl    = document.getElementById('ufp-status');
+  var _pctEl   = document.getElementById('ufp-pct');
+  var _fillEl  = document.getElementById('ufp-bar-fill');
+  var _spinner = document.getElementById('ufp-spinner');
+  var _check   = document.getElementById('ufp-check');
+  if (_fnEl)    _fnEl.textContent    = file.name;
+  if (_stEl)    _stEl.textContent    = 'Menyiapkan upload…';
+  if (_pctEl)   _pctEl.textContent   = '0%';
+  if (_fillEl)  _fillEl.style.width  = '0%';
+  if (_spinner) _spinner.style.display = '';
+  if (_check)   _check.style.display  = 'none';
+  var _panel = document.getElementById('upload-float-panel');
+  if (_panel) _panel.style.display = 'block';
+  _setBoxProgress('ndvi', 0);
+
+  var xhr2  = new XMLHttpRequest();
+  var start = Date.now();
+
+  xhr2.open('POST', FIELDS_API_BASE + '/api/orthomosaic/upload');
+  xhr2.setRequestHeader('Authorization', 'Bearer ' + token);
+
+  xhr2.upload.onprogress = function(e) {
+    if (!e.lengthComputable) return;
+    var pct    = Math.round(e.loaded / e.total * 100);
+    var elapsed = (Date.now() - start) / 1000;
+    var rate   = elapsed > 0 ? e.loaded / elapsed : 0;
+    var remSec = rate > 0 ? (e.total - e.loaded) / rate : null;
+    _setBoxProgress('ndvi', pct);
+    updateUploadFloat(pct, file.name, remSec);
+  };
+
+  xhr2.onload = function() {
+    if (xhr2.status === 201) {
+      _setBoxProgress('ndvi', 100);
+      doneUploadFloat(file.name);
+      if (fieldId != null) {
+        try {
+          var resp = JSON.parse(xhr2.responseText);
+          if (resp.field_stats_error) {
+            console.warn('[ortho] field stats not computed:', resp.field_stats_error);
+          }
+        } catch(e) {}
+        // Sequenced: activateField() needs the fresh mosaic already cached.
+        loadOrthoMosaics().then(function() {
+          return loadFieldsFromAPI();
+        }).then(function(fields) {
+          FIELDS = fields;
+          renderAllFields();
+          activateField(fieldId);
+        });
+      } else {
+        loadOrthoMosaics();
       }
-    })
-    .catch(function(err) {
-      console.error('[upload] Refresh failed:', err);
-    });
+    } else {
+      hideUploadFloat();
+      var msg = 'Ortomosaik gagal disimpan';
+      try { msg = JSON.parse(xhr2.responseText).detail || msg; } catch(e) {}
+      showToast(msg);
+    }
+  };
+
+  xhr2.onerror = function() {
+    hideUploadFloat();
+    showToast('Koneksi gagal untuk ortomosaik');
+  };
+
+  xhr2.send(fd);
+}
+
+// ---- Floating upload panel ----
+function showUploadFloat(filename, totalItems) {
+  if (_ufpHideTimer) { clearTimeout(_ufpHideTimer); _ufpHideTimer = null; }
+  var panel = document.getElementById('upload-float-panel');
+  if (!panel) return;
+  var n = (totalItems && totalItems > 1) ? totalItems : 1;
+  document.getElementById('ufp-title').textContent    = 'Mengupload ' + n + ' item';
+  document.getElementById('ufp-filename').textContent  = filename;
+  document.getElementById('ufp-status').textContent    = 'Menyiapkan upload…';
+  document.getElementById('ufp-pct').textContent       = '0%';
+  document.getElementById('ufp-bar-fill').style.width  = '0%';
+  document.getElementById('ufp-spinner').style.display = '';
+  document.getElementById('ufp-check').style.display   = 'none';
+  panel.style.display = 'block';
+  if (_ufpMinimized) document.getElementById('ufp-body').style.display = 'none';
+}
+
+function updateUploadFloat(pct, filename, remainingSec) {
+  var fnEl   = document.getElementById('ufp-filename');
+  var stEl   = document.getElementById('ufp-status');
+  var pctEl  = document.getElementById('ufp-pct');
+  var fillEl = document.getElementById('ufp-bar-fill');
+  if (fnEl)   fnEl.textContent  = filename;
+  if (pctEl)  pctEl.textContent = pct + '%';
+  if (fillEl) fillEl.style.width = pct + '%';
+  if (stEl) {
+    if (remainingSec === null || remainingSec <= 0) {
+      stEl.textContent = 'Mengunggah…';
+    } else if (remainingSec < 60) {
+      stEl.textContent = 'Sebentar lagi…';
+    } else if (remainingSec < 3600) {
+      stEl.textContent = Math.ceil(remainingSec / 60) + ' menit lagi…';
+    } else {
+      stEl.textContent = Math.ceil(remainingSec / 3600) + ' jam lagi…';
+    }
+  }
+}
+
+function doneUploadFloat(filename) {
+  var titleEl  = document.getElementById('ufp-title');
+  var fnEl     = document.getElementById('ufp-filename');
+  var stEl     = document.getElementById('ufp-status');
+  var pctEl    = document.getElementById('ufp-pct');
+  var fillEl   = document.getElementById('ufp-bar-fill');
+  var spinner  = document.getElementById('ufp-spinner');
+  var check    = document.getElementById('ufp-check');
+  if (titleEl) titleEl.textContent  = 'Upload selesai';
+  if (fnEl)    fnEl.textContent     = filename;
+  if (stEl)    stEl.textContent     = '';
+  if (pctEl)   pctEl.textContent    = '100%';
+  if (fillEl)  fillEl.style.width   = '100%';
+  if (spinner) spinner.style.display = 'none';
+  if (check)   check.style.display   = '';
+  _ufpHideTimer = setTimeout(hideUploadFloat, 5000);
+}
+
+function hideUploadFloat() {
+  if (_ufpHideTimer) { clearTimeout(_ufpHideTimer); _ufpHideTimer = null; }
+  var panel = document.getElementById('upload-float-panel');
+  if (panel) panel.style.display = 'none';
+}
+
+function toggleUfpMinimize() {
+  _ufpMinimized = !_ufpMinimized;
+  var body = document.getElementById('ufp-body');
+  var btn  = document.getElementById('ufp-minimize-btn');
+  if (body) body.style.display = _ufpMinimized ? 'none' : 'block';
+  if (btn)  btn.textContent    = _ufpMinimized ? '▲' : '▼';
+}
+
+// Called when user clicks "Mulai Upload" (TIF ortho) or "Selesai" (after upload)
+function submitUploadModal() {
+  // NDVI ortho selected but no RGB file at all — can't start, tell user why
+  if (!_umRGBFile && _umNDVIFile && _isNdviOrtho() && !_umUploadDone) {
+    showToast('Upload juga citra RGB sebelum memulai');
+    return;
+  }
+  // Either side is an ortho TIF and not yet uploaded → start the upload now
+  if (_umRGBFile && !_umUploadDone && (_isRgbOrtho() || _isNdviOrtho())) {
+    var btn = document.getElementById('um-selesai');
+    if (btn) { btn.disabled = true; btn.textContent = 'Mengupload…'; }
+    _startUpload();
+    return;
+  }
+  if (!_umUploadDone) return;
+
+  var img = _umLastImg;   // null when only orthomosaics were uploaded (no drone JPG)
+  closeUploadModal();
+  showToast('Upload berhasil');
+
+  if (img) {
+    // Normal drone image flow — refresh fields, images, activate field
+    loadFieldsFromAPI()
+      .then(function(fields) {
+        FIELDS = fields;
+        return loadImagesFromAPI();
+      })
+      .then(function(images) {
+        IMAGES = images;
+        renderAllFields();
+        renderImageMarkers();
+        renderFieldImageOverlays();
+        if (img.fieldId) activateField(img.fieldId);
+      })
+      .catch(function(err) {
+        console.error('[upload] Refresh failed:', err);
+      });
+  } else {
+    // Ortho-only mode — just refresh ortho mosaics list
+    loadOrthoMosaics();
+  }
 }
 
 initApp();
@@ -2093,3 +3064,142 @@ initApp();
     badgeEl.className = 'role-badge role-' + user.role;
   }
 })();
+
+// ====================================================
+// ORTHOMOSAIC — Auto-overlay + Clip section
+// ====================================================
+
+var _orthoMosaics = [];   // ALL mosaics cached from server
+var _orthoSlots    = {};  // key "fieldId:type" -> { mosaicId, previewUrl, fieldId, type, overlay, blobUrl }
+                          // One persistent overlay PER FIELD PER TYPE, created
+                          // once and kept on the map forever — visibility is
+                          // controlled purely via opacity (layer + eye-hide
+                          // state), so unhiding a petak is instant, no fetch
+                          // delay, and multiple fields' images can be shown
+                          // at once if the user unhides more than one.
+
+// Fetch auth-gated image → Blob URL (async, calls cb(url))
+function _authBlobUrl(path, cb) {
+  var token = getToken();
+  fetch(FIELDS_API_BASE + path, { headers: { 'Authorization': 'Bearer ' + token } })
+    .then(function(r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+    .then(function(blob) { cb(URL.createObjectURL(blob)); })
+    .catch(function(err) { console.error('[ortho] blob fetch failed:', err); });
+}
+
+// Load ALL mosaics, then ensure every field's RGB/NDVI overlay slot exists.
+// Returns the promise so callers that need the cache fresh (e.g. right after
+// uploading a new mosaic) can chain off it instead of racing two fetches.
+function loadOrthoMosaics() {
+  var token = getToken();
+  if (!token) return Promise.resolve();
+  return fetch(FIELDS_API_BASE + '/api/orthomosaic/', {
+    headers: { 'Authorization': 'Bearer ' + token }
+  })
+  .then(function(r) { return r.json(); })
+  .then(function(data) {
+    _orthoMosaics = Array.isArray(data) ? data : [];
+    _syncAllOrthoSlots();
+  })
+  .catch(function(err) { console.error('[ortho] load failed:', err); });
+}
+
+// Create (once) or refresh a persistent overlay slot for every current
+// mosaic, and tear down slots whose mosaic no longer exists (deleted/
+// replaced). Each slot is added to the map immediately at opacity 0/visible
+// per current state — the image is always "loaded", visibility is a pure
+// opacity toggle, never a re-fetch.
+function _syncAllOrthoSlots() {
+  var seenKeys = {};
+
+  _orthoMosaics.forEach(function(mosaic) {
+    if (mosaic.field_id == null) return; // legacy/orphan mosaic — no field to key by
+    var key = mosaic.field_id + ':' + mosaic.mosaic_type;
+    seenKeys[key] = true;
+    var slot = _orthoSlots[key];
+
+    // Same mosaic already loaded (compared by preview_url — a UUID-based
+    // filename, globally unique per upload — not the numeric DB id, since
+    // SQLite reuses low integer ids once a table is fully emptied).
+    if (slot && slot.previewUrl === mosaic.preview_url) {
+      _syncSlotOpacity(slot);
+      return;
+    }
+    if (slot) {
+      try { map.removeLayer(slot.overlay); } catch(e) {}
+      try { URL.revokeObjectURL(slot.blobUrl); } catch(e) {}
+      delete _orthoSlots[key];
+    }
+    if (!mosaic.bounds || !mosaic.preview_url) return;
+
+    var b    = mosaic.bounds;
+    var bnds = [[b.south, b.west], [b.north, b.east]];
+    _authBlobUrl(mosaic.preview_url, function(blobUrl) {
+      var newSlot = {
+        mosaicId: mosaic.id, previewUrl: mosaic.preview_url,
+        fieldId: mosaic.field_id, type: mosaic.mosaic_type, blobUrl: blobUrl
+      };
+      newSlot.overlay = L.imageOverlay(blobUrl, bnds, { opacity: 0, zIndex: 350 }).addTo(map);
+      _orthoSlots[key] = newSlot;
+      _syncSlotOpacity(newSlot);
+      _repaintPolygons();
+    });
+  });
+
+  // Tear down slots whose mosaic was deleted server-side
+  Object.keys(_orthoSlots).forEach(function(key) {
+    if (seenKeys[key]) return;
+    var slot = _orthoSlots[key];
+    try { map.removeLayer(slot.overlay); } catch(e) {}
+    try { URL.revokeObjectURL(slot.blobUrl); } catch(e) {}
+    delete _orthoSlots[key];
+    _repaintPolygons();
+  });
+}
+
+function _syncSlotOpacity(slot) {
+  var hidden  = !!_hiddenFieldIds[slot.fieldId];
+  var visible = (slot.type === currentLayer) && !hidden;
+  slot.overlay.setOpacity(visible ? 0.80 : 0);
+}
+
+// Re-sync every slot's opacity — call after setLayer() (layer changed) or
+// after toggling a field's eye-hide state.
+function _syncOrthoOpacity() {
+  Object.keys(_orthoSlots).forEach(function(key) {
+    _syncSlotOpacity(_orthoSlots[key]);
+  });
+}
+
+// Does THIS specific field currently have a visible ortho overlay for the
+// current layer? Drives that field's own polygon outline-vs-fill styling —
+// scoped per-field now, not a map-wide flag, so one field's image showing
+// doesn't force every OTHER field's polygon into outline-only too.
+function _fieldOrthoIsActive(fieldId) {
+  var slot = _orthoSlots[fieldId + ':' + currentLayer];
+  return !!slot && !_hiddenFieldIds[fieldId];
+}
+
+// True if ANY field currently has a visible ortho overlay for the current
+// layer — used only to decide whether to suppress map-wide popups.
+function _orthoIsActive() {
+  return Object.keys(_orthoSlots).some(function(key) {
+    var slot = _orthoSlots[key];
+    return slot.type === currentLayer && !_hiddenFieldIds[slot.fieldId];
+  });
+}
+
+// Repaint all field polygons with current style (call after ortho slots change)
+function _repaintPolygons() {
+  FIELDS.forEach(function(f) {
+    var poly = polygons[f.id];
+    if (poly) poly.setStyle(getStyle(f, f.id === activeId));
+  });
+  if (_orthoIsActive()) map.closePopup();
+}
+
+function _escHtml(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}

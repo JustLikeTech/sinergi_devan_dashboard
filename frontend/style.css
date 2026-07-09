@@ -69,13 +69,27 @@ html, body {
 #field-list::-webkit-scrollbar { width: 4px; }
 #field-list::-webkit-scrollbar-thumb { background: #ddd; border-radius: 4px; }
 
-.field-item { padding: 10px 16px; border-bottom: 1px solid #f0f0ec; cursor: pointer; transition: background 0.12s; border-left: 2px solid transparent; }
+.field-item {
+  padding: 10px 16px; border-bottom: 1px solid #f0f0ec; cursor: pointer;
+  transition: background 0.12s; border-left: 2px solid transparent;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
 .field-item:hover { background: #f9f9f7; }
 .field-item.active { background: #f4f9f6; border-left-color: #1D9E75; }
+.field-item.is-hidden .field-item-body { opacity: 0.42; }
+.field-item-body { flex: 1; min-width: 0; }
 .field-name { font-size: 12px; font-weight: 500; color: #111; display: flex; align-items: center; gap: 7px; }
 .field-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 .field-meta { font-size: 11px; color: #888; margin-top: 3px; display: flex; gap: 10px; }
 .field-status { display: inline-block; font-size: 10px; padding: 2px 8px; border-radius: 999px; margin-top: 5px; font-weight: 500; }
+.field-eye-btn {
+  flex-shrink: 0; background: none; border: none; cursor: pointer;
+  color: #999; padding: 5px; border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  transition: background 0.12s, color 0.12s;
+}
+.field-eye-btn:hover { background: #eceae4; color: #333; }
+.field-eye-btn.is-hidden { color: #ccc; }
 .status-ready   { background: #EAF3DE; color: #3B6D11; }
 .status-growing { background: #E1F5EE; color: #0F6E56; }
 .status-harvest { background: #FAEEDA; color: #854F0B; }
@@ -262,6 +276,7 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
 .health-healthy      { background: #EAF3DE; color: #3B6D11; }
 .health-less_healthy { background: #FAEEDA; color: #854F0B; }
 .health-broken       { background: #FCEBEB; color: #A32D2D; }
+.health-no_data       { background: #EEEEEC; color: #888; }
 
 /* damage cause chips inside detail panel */
 .cause-chips {
@@ -292,6 +307,7 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
 .health-dot.health-healthy      { background: #97C459; }
 .health-dot.health-less_healthy { background: #EF9F27; }
 .health-dot.health-broken       { background: #E24B4A; }
+.health-dot.health-no_data       { background: #bbb; }
 
 /* weather forecast box */
 .forecast-box {
@@ -497,6 +513,67 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
   color: #fff;
 }
 
+/* Measure tool button (top-left) — standalone "ukur luas", separate from Pen Tool */
+#measure-tool-btn {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid #e0e0dc;
+  border-radius: 8px;
+  padding: 7px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  color: #555;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+#measure-tool-btn:hover { background: #f4f4f0; color: #111; }
+#measure-tool-btn.active {
+  background: #1565c0;
+  border-color: #1565c0;
+  color: #fff;
+}
+
+/* Measurement result card — shown bottom-center after finishing a measurement */
+#measure-result {
+  display: none;
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  align-items: center;
+  gap: 10px;
+  background: #1565c0;
+  color: #fff;
+  border-radius: 8px;
+  padding: 9px 10px 9px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.18);
+  white-space: nowrap;
+}
+#measure-result.visible { display: flex; }
+#measure-result-close {
+  background: rgba(255,255,255,0.18);
+  border: none;
+  color: #fff;
+  width: 20px; height: 20px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+#measure-result-close:hover { background: rgba(255,255,255,0.3); }
+
 /* Legend (bottom-right of map). Hidden in RGB mode (controlled by JS). */
 #legend {
   position: absolute;
@@ -559,11 +636,17 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
 }
 .ndvi-class-row {
   display: grid;
-  grid-template-columns: 14px 1fr auto auto;
+  grid-template-columns: 14px 1fr auto auto auto;
   align-items: center;
   gap: 6px;
   font-size: 11px;
   color: #333;
+}
+.ndvi-class-header span {
+  font-size: 10px;
+  font-weight: 600;
+  color: #888;
+  text-align: right;
 }
 .ndvi-class-swatch {
   width: 14px;
@@ -587,6 +670,72 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
   text-align: right;
   min-width: 42px;
   white-space: nowrap;
+}
+.ndvi-class-ha {
+  font-weight: 600;
+  color: #1565c0;
+  text-align: right;
+  min-width: 52px;
+  white-space: nowrap;
+}
+
+/* ====================================================
+   Pen Tool — sub-plot masking
+   ==================================================== */
+#btn-pen-tool {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: #e8f7f0;
+  border: 1px solid #bfe8d6;
+  color: #1D9E75;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 4px 9px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+#btn-pen-tool:hover { background: #d9f1e6; }
+
+#subplot-list { display: flex; flex-direction: column; gap: 4px; padding: 4px 0 2px; }
+.subplot-empty { font-size: 11px; color: #999; padding: 4px 0; }
+.subplot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #f7f9fb;
+  border: 1px solid #eceef0;
+  border-radius: 6px;
+}
+.subplot-row-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.subplot-name { font-size: 11px; font-weight: 600; color: #111; }
+.subplot-meta { font-size: 10px; color: #888; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.subplot-jump {
+  font-size: 10px; color: #1D9E75; font-weight: 600; cursor: pointer;
+  width: fit-content;
+}
+.subplot-jump:hover { text-decoration: underline; }
+.subplot-del-btn {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: #c0392b;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.subplot-del-btn:hover { color: #922b21; }
+
+.damage-hotspot-box {
+  width: 14px; height: 14px;
+  background: #d7191c;
+  border: 2px solid #fff;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px #d7191c, 0 1px 4px rgba(0,0,0,0.4);
 }
 
 @media (max-width: 640px) {
@@ -844,6 +993,10 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
 }
 .um-box:hover { background: #eaeae6; border-color: #1D9E75; }
 .um-box.has-file { background: #E8F5EE; border-color: #1D9E75; }
+.um-box.drag-over {
+  background: #dff0ea; border-color: #1D9E75; border-style: solid;
+  box-shadow: 0 0 0 3px rgba(29,158,117,0.15);
+}
 .um-plus {
   font-size: 30px; color: #bbb; line-height: 1; font-weight: 300;
   transition: color 0.15s;
@@ -854,6 +1007,24 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
 }
 .um-fmt {
   font-size: 10px; color: #aaa; text-align: center; line-height: 1.3;
+}
+
+/* Per-box progress bar — RGB and NDVI each track their own real upload
+   progress independently and simultaneously (Google Drive style), instead
+   of sharing one indicator that only ever reflects whichever file happens
+   to be uploading at that moment. */
+.um-box-progress {
+  display: none; align-items: center; gap: 5px; width: 100%; margin-top: 4px;
+}
+.um-box-progress.visible { display: flex; }
+.um-box-bar-wrap {
+  flex: 1; background: #e0e0dc; border-radius: 4px; height: 5px; overflow: hidden;
+}
+.um-box-bar-fill {
+  background: #1D9E75; height: 100%; width: 0%; transition: width 0.3s ease;
+}
+.um-box-pct {
+  font-size: 9px; color: #888; font-family: monospace; min-width: 28px; text-align: right;
 }
 
 /* Progress row at bottom of upload modal body — hidden until a file is selected */
@@ -900,6 +1071,47 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
 }
 #um-selesai:hover:not(:disabled) { background: #0F6E56; }
 #um-selesai:disabled { background: #a8d6c5; cursor: not-allowed; }
+
+/* ====================================================
+   PEN TOOL — nama area masking modal
+   ==================================================== */
+#subplot-name-modal-overlay {
+  display: none; position: fixed; inset: 0; z-index: 9200;
+  background: rgba(0,0,0,0.38); align-items: center; justify-content: center;
+}
+#subplot-name-modal-overlay.open { display: flex; }
+
+#subplot-name-modal {
+  background: #fff; border-radius: 14px; width: 360px; max-width: 92vw;
+  box-shadow: 0 8px 40px rgba(0,0,0,0.18); overflow: hidden;
+}
+#subplot-name-modal-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 20px 14px; border-bottom: 1px solid #f0f0ec;
+}
+#subplot-name-modal-header h2 { font-size: 15px; font-weight: 600; color: #111; }
+#subplot-name-modal-body { padding: 16px 20px; }
+#subplot-name-modal-footer {
+  display: flex; justify-content: flex-end; gap: 8px;
+  padding: 12px 20px; border-top: 1px solid #f0f0ec;
+}
+#subplot-name-cancel {
+  padding: 8px 16px; background: #f0f0ec; color: #555;
+  border: none; border-radius: 7px; font-size: 13px; font-weight: 500;
+  cursor: pointer; font-family: inherit; transition: background 0.15s;
+}
+#subplot-name-cancel:hover { background: #e2e2dc; }
+#subplot-name-confirm {
+  padding: 8px 18px; background: #1D9E75; color: #fff;
+  border: none; border-radius: 7px; font-size: 13px; font-weight: 500;
+  cursor: pointer; font-family: inherit; transition: background 0.15s;
+}
+#subplot-name-confirm:hover:not(:disabled) { background: #0F6E56; }
+#subplot-name-confirm:disabled { background: #a8d6c5; cursor: not-allowed; }
+#subplot-name-error {
+  display: none; font-size: 10.5px; color: #c0392b; margin-top: 5px;
+}
+#subplot-name-error.visible { display: block; }
 
 /* ====================================================
    SIDEBAR — popup-panel Wireframe Desain 2 form
@@ -963,4 +1175,77 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
   cursor: pointer; font-family: inherit; transition: background 0.15s;
 }
 #pp-save:hover { background: #0F6E56; }
+
+/* =========================================
+   Orthomosaic — Upload box + Clip section
+   ========================================= */
+
+/* =========================================
+   Floating Upload Panel (Google Drive style)
+   ========================================= */
+
+#upload-float-panel {
+  position: fixed; bottom: 24px; right: 24px;
+  width: 300px; z-index: 9500;
+  background: #fff; border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0,0,0,0.20);
+  overflow: hidden; font-family: inherit;
+}
+
+.ufp-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 14px;
+  background: #3c4043; color: #fff;
+  border-radius: 8px 8px 0 0;
+}
+.ufp-header span { font-size: 13px; font-weight: 500; }
+.ufp-header-btns { display: flex; gap: 2px; }
+.ufp-hbtn {
+  background: none; border: none; color: rgba(255,255,255,0.75);
+  cursor: pointer; font-size: 14px; padding: 2px 6px; border-radius: 4px;
+  line-height: 1; transition: background 0.15s;
+}
+.ufp-hbtn:hover { background: rgba(255,255,255,0.15); color: #fff; }
+
+#ufp-body { padding: 10px 14px 14px; }
+
+.ufp-status {
+  font-size: 12px; color: #555; margin-bottom: 8px; min-height: 16px;
+}
+
+.ufp-file-row {
+  display: flex; align-items: center; gap: 8px; padding: 4px 0;
+}
+.ufp-file-icon { flex-shrink: 0; opacity: 0.6; }
+.ufp-filename {
+  flex: 1; font-size: 12px; color: #222;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* CSS spinner */
+.ufp-spinner {
+  flex-shrink: 0; width: 18px; height: 18px;
+  border: 2px solid #e0e0dc;
+  border-top-color: #1D9E75;
+  border-radius: 50%;
+  animation: ufpSpin 0.8s linear infinite;
+}
+@keyframes ufpSpin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+.ufp-check { flex-shrink: 0; }
+
+.ufp-bar-wrap {
+  height: 3px; background: #e8e8e4; border-radius: 2px;
+  overflow: hidden; margin-top: 8px;
+}
+.ufp-bar-fill {
+  height: 100%; width: 0%; background: #1D9E75;
+  transition: width 0.4s ease; border-radius: 2px;
+}
+.ufp-pct {
+  font-size: 10px; color: #888; text-align: right; margin-top: 3px;
+}
+
 #pp-save:active { transform: scale(0.98); }

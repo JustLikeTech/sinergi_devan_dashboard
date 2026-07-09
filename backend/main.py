@@ -17,11 +17,13 @@ from database import Base, engine
 
 # Import models EXPLICITLY supaya SQLAlchemy tahu tabel apa saja yang perlu dibuat.
 # Tanpa import ini, Base.metadata kosong dan create_all() tidak membuat tabel apapun.
-from models import User, Field, Image  # noqa: F401
+from models import User, Field, Image, OrthoMosaic, SubPlot  # noqa: F401
 
 from routers import auth as auth_router
 from routers import fields as fields_router
 from routers import images as images_router
+from routers import orthomosaic as orthomosaic_router
+from routers import subplots as subplots_router
 
 # ---- Buat semua tabel di database (jika belum ada) ----
 # Ini akan membuat file data.db dan tabel 'users' di dalamnya.
@@ -29,6 +31,31 @@ print("[startup] Creating database tables...")
 print("[startup] Known tables:", list(Base.metadata.tables.keys()))
 Base.metadata.create_all(bind=engine)
 print("[startup] Done. Tables created successfully.")
+
+# ---- Lightweight migration: tambah kolom baru ke tabel lama tanpa Alembic ----
+with engine.connect() as _conn:
+    _cols = [r[1] for r in _conn.exec_driver_sql("PRAGMA table_info(fields)").fetchall()]
+    if "ndvi_class_json" not in _cols:
+        print("[startup] Migrating: adding fields.ndvi_class_json")
+        _conn.exec_driver_sql("ALTER TABLE fields ADD COLUMN ndvi_class_json TEXT")
+        _conn.commit()
+
+    if "damage_hotspots_json" not in _cols:
+        print("[startup] Migrating: adding fields.damage_hotspots_json")
+        _conn.exec_driver_sql("ALTER TABLE fields ADD COLUMN damage_hotspots_json TEXT")
+        _conn.commit()
+
+    _ortho_cols = [r[1] for r in _conn.exec_driver_sql("PRAGMA table_info(orthomosaics)").fetchall()]
+    if "field_id" not in _ortho_cols:
+        print("[startup] Migrating: adding orthomosaics.field_id")
+        _conn.exec_driver_sql("ALTER TABLE orthomosaics ADD COLUMN field_id INTEGER")
+        _conn.commit()
+
+    _subplot_cols = [r[1] for r in _conn.exec_driver_sql("PRAGMA table_info(subplots)").fetchall()]
+    if _subplot_cols and "derived_field_id" not in _subplot_cols:
+        print("[startup] Migrating: adding subplots.derived_field_id")
+        _conn.exec_driver_sql("ALTER TABLE subplots ADD COLUMN derived_field_id INTEGER")
+        _conn.commit()
 
 # ---- Inisialisasi FastAPI ----
 app = FastAPI(
@@ -59,6 +86,8 @@ app.add_middleware(
 app.include_router(auth_router.router)
 app.include_router(fields_router.router)
 app.include_router(images_router.router)
+app.include_router(orthomosaic_router.router)
+app.include_router(subplots_router.router)
 
 
 # ---- Health check endpoint ----

@@ -63,6 +63,7 @@ pip install -r requirements.txt
 python -m uvicorn main:app --reload
 ```
 
+
 Server akan berjalan di: **http://localhost:8000**
 
 ### 5. Cek apakah server berjalan

@@ -139,6 +139,10 @@ class FieldOut(BaseModel):
     area_ha: float
     total_yield: float
     health_category: str
+    damaged_area_ha: float
+    effective_area_ha: float
+    ndvi_classification: dict[str, Any] | None
+    damage_hotspots: list[dict[str, Any]] | None
 
     created_at: datetime
     updated_at: datetime

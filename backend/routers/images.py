@@ -47,7 +47,7 @@ CITRA_DB_DIR    = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(_
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
-MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
+MAX_FILE_SIZE = 200 * 1024 * 1024  # 200 MB
 
 
 # ============================================================
@@ -379,7 +379,7 @@ def reverse_geocode(lat: float, lng: float) -> dict:
             data.get("display_name", "")[:100]
         )
 
-        print(f"[geocode] {lat},{lng} → {result}")
+        print(f"[geocode] {lat},{lng} -> {result}")
 
     except Exception as e:
         print(f"[geocode] Warning: reverse geocode failed: {e}")
@@ -543,7 +543,7 @@ def _compute_ndvi_from_bands(nir_path: str, red_path: str) -> float | None:
             return None
 
         avg = float(np.mean(valid))
-        print(f"[ndvi] bands → avg={avg:.4f} ({valid.size} px) | NIR={nir_path}, R={red_path}")
+        print(f"[ndvi] bands -> avg={avg:.4f} ({valid.size} px) | NIR={nir_path}, R={red_path}")
         return round(max(-1.0, min(1.0, avg)), 4)
     except Exception as e:
         print(f"[ndvi] band computation failed: {e}")
@@ -591,7 +591,7 @@ def _generate_ndvi_colormap(nir_path: str, red_path: str, output_path: str) -> b
             img_pil = img_pil.resize((int(w * scale), int(h * scale)), PILImage.LANCZOS)
 
         img_pil.save(output_path, 'PNG')
-        print(f"[ndvi colormap] saved {img_pil.size[0]}x{img_pil.size[1]}px → {output_path}")
+        print(f"[ndvi colormap] saved {img_pil.size[0]}x{img_pil.size[1]}px -> {output_path}")
 
         # Hitung distribusi kelas NDVI dan simpan sebagai JSON pendamping
         valid_mask = np.isfinite(ndvi) & (denom > 0)
@@ -602,9 +602,9 @@ def _generate_ndvi_colormap(nir_path: str, red_path: str, output_path: str) -> b
             def _pct(mask): return round(float(np.sum(mask) / total * 100), 2)
             stats = {
                 "non_veg":  _pct(valid_px < 0.0),
-                "sparse":   _pct((valid_px >= 0.0) & (valid_px < 0.2)),
-                "moderate": _pct((valid_px >= 0.2) & (valid_px < 0.5)),
-                "dense":    _pct(valid_px >= 0.5),
+                "sparse":   _pct((valid_px >= 0.0) & (valid_px < 0.33)),
+                "moderate": _pct((valid_px >= 0.33) & (valid_px < 0.66)),
+                "dense":    _pct(valid_px >= 0.66),
                 "total_px": int(total),
             }
             stats_path = output_path.replace('_ndvi.png', '_ndvi_stats.json')
@@ -616,6 +616,25 @@ def _generate_ndvi_colormap(nir_path: str, red_path: str, output_path: str) -> b
     except Exception as e:
         print(f"[ndvi colormap] failed: {e}")
         return False
+
+
+def _enrich_stats_with_area(stats_path: str, field_area_ha: float) -> None:
+    """Add per-class area (ha) to an existing _ndvi_stats.json file.
+
+    Formula: class_area_ha = (class_pct / 100) × field_area_ha
+    """
+    try:
+        with open(stats_path) as f:
+            stats = json.load(f)
+        stats["field_area_ha"] = round(field_area_ha, 6)
+        for key in ("non_veg", "sparse", "moderate", "dense"):
+            if key in stats:
+                stats[key + "_ha"] = round(stats[key] / 100 * field_area_ha, 6)
+        with open(stats_path, "w") as f:
+            json.dump(stats, f)
+        print(f"[ndvi stats] enriched with area: {field_area_ha:.4f} ha")
+    except Exception as e:
+        print(f"[ndvi stats] area enrich failed: {e}")
 
 
 def _ndvi_to_yield(ndvi: float) -> float:
@@ -657,6 +676,164 @@ def _compute_ndvi_from_image(content: bytes) -> float | None:
         return round(avg, 4)
     except Exception as e:
         print(f"[ndvi] compute failed: {e}")
+        return None
+
+
+def _ndvi_array_from_bands(nir_path: str, red_path: str):
+    """Full 2D NDVI array + validity mask from NIR/Red band files (citra_database
+    auto-detect path). Returns (ndvi_arr, valid_mask) or None on failure."""
+    try:
+        import numpy as np
+        from PIL import Image as PILImage
+
+        nir = np.array(PILImage.open(nir_path), dtype=np.float32)
+        red = np.array(PILImage.open(red_path), dtype=np.float32)
+        if nir.ndim == 3: nir = nir[:, :, 0]
+        if red.ndim == 3: red = red[:, :, 0]
+
+        denom = nir + red
+        with np.errstate(invalid='ignore', divide='ignore'):
+            ndvi = np.where(denom > 0, (nir - red) / denom, np.nan)
+        valid = np.isfinite(ndvi) & (denom > 0)
+        if not valid.any():
+            return None
+        return ndvi.astype(np.float32), valid
+    except Exception as e:
+        print(f"[ndvi] band array computation failed: {e}")
+        return None
+
+
+def _ndvi_array_from_image(content: bytes):
+    """Full 2D NDVI array + validity mask from a single uploaded NDVI image/
+    TIFF (no georeferencing of its own). Returns (ndvi_arr, valid_mask) or
+    None on failure.
+
+    Two source conventions: 8-bit maps (raw pixel 0-255, always positive) vs.
+    real float32 NDVI (already in -1..1, where genuinely negative values are
+    valid "Rusak" pixels, not nodata). Using the 8-bit heuristic (value >
+    0.01 == valid) on real float32 data would wrongly discard every negative
+    pixel as "missing" — exactly the pixels the damage classification needs
+    to detect.
+    """
+    try:
+        import io
+        import numpy as np
+        from PIL import Image as PILImage
+
+        img = PILImage.open(io.BytesIO(content))
+        arr = np.array(img, dtype=np.float32)
+        if arr.ndim == 3:
+            arr = arr[:, :, 0]
+        h, w = arr.shape
+        if h < 2 or w < 2:
+            return None
+
+        is_8bit_source = arr.max() > 1.0
+        if is_8bit_source:
+            arr = arr / 255.0
+            valid = arr > 0.01
+        else:
+            valid = np.isfinite(arr) & (arr != 0.0)
+        if not valid.any():
+            return None
+        return arr.astype(np.float32), valid
+    except Exception as e:
+        print(f"[ndvi] image array computation failed: {e}")
+        return None
+
+
+def _georeference_ndvi_array(ndvi_arr, valid_mask, footprint: dict, field_id: int, user_id: int, db, plot_name: str) -> dict | None:
+    """
+    Georeference an already-computed NDVI array (from EITHER NIR/Red bands OR
+    a direct single-capture NDVI image — same shared step regardless of
+    source) using the RGB photo's ground footprint (4 rotated corners from
+    EXIF GPS + altitude + gimbal yaw). Registers it as this field's NDVI
+    orthomosaic so the exact same, already-tested ortho pipeline (Pen Tool
+    crop, NDVI Klasifikasi, damage hotspots) works for single captures too —
+    zero duplicated geometry/classification logic, and both NDVI sources end
+    up producing identical, consistent field-level results.
+
+    Note: the map PREVIEW of this image will be axis-aligned (Leaflet's
+    imageOverlay can't render a rotated image), so if gimbal_yaw is far from
+    0/90/180/270 the preview thumbnail may look slightly stretched into its
+    bounding box. The underlying analysis (area, NDVI stats, Pen Tool crops)
+    is unaffected by this — it's computed from the true rotated raster via
+    rasterio, not from the preview image.
+
+    Returns the full classification stats dict (from _classify_ndvi_pixels),
+    or None if georeferencing fails for any reason — caller should fall back
+    to the simpler average-only computation rather than fail the upload.
+    """
+    try:
+        import uuid
+        import numpy as np
+        import rasterio
+        from rasterio import Affine
+        from PIL import Image as PILImage
+        # Lazy import: orthomosaic.py imports FROM this module (reverse_geocode),
+        # so importing it back at module load time would be circular. Safe here
+        # since by request time both modules are already fully loaded.
+        from routers.orthomosaic import (
+            ORTHO_DIR, _classify_ndvi_pixels, _ndvi_colormap, _calc_area_ha, _reproject_to_north_up,
+        )
+        from models import OrthoMosaic
+
+        h, w = ndvi_arr.shape
+        if h < 2 or w < 2 or not valid_mask.any():
+            return None
+        ndvi_arr = np.where(valid_mask, ndvi_arr, np.nan).astype(np.float32)
+
+        sw, se, ne, nw = footprint["coords"]  # each [lat, lng]
+        x0, y0 = nw[1], nw[0]
+        x1, y1 = ne[1], ne[0]
+        x2, y2 = sw[1], sw[0]
+        # Affine mapping pixel->lng/lat from 3 known corners: (0,0)->NW,
+        # (w,0)->NE, (0,h)->SW. Correct regardless of yaw rotation, since the
+        # rotation is already baked into the corner coordinates themselves.
+        transform = Affine((x1 - x0) / w, (x2 - x0) / h, x0,
+                            (y1 - y0) / w, (y2 - y0) / h, y0)
+
+        uid          = uuid.uuid4().hex
+        stored_name  = f"ortho_{uid}.tif"
+        preview_name = f"ortho_{uid}_preview.png"
+        tif_path     = os.path.join(ORTHO_DIR, stored_name)
+        preview_path = os.path.join(ORTHO_DIR, preview_name)
+
+        with rasterio.open(
+            tif_path, "w", driver="GTiff", height=h, width=w, count=1,
+            dtype="float32", crs="EPSG:4326", transform=transform, nodata=np.nan,
+        ) as dst:
+            dst.write(ndvi_arr, 1)
+
+        all_lats = [sw[0], se[0], ne[0], nw[0]]
+        all_lngs = [sw[1], se[1], ne[1], nw[1]]
+        bounds = {"west": min(all_lngs), "east": max(all_lngs),
+                  "south": min(all_lats), "north": max(all_lats)}
+
+        # Preview reprojected onto a north-up grid — Leaflet's imageOverlay
+        # can't rotate an image, so displaying this rotated-footprint pixel
+        # grid as-is (gimbal yaw is rarely exactly 0) would stretch it into
+        # its axis-aligned bbox, showing a visibly warped thumbnail. The
+        # stored GeoTIFF above keeps the true rotated transform for correct
+        # Pen Tool cropping; only the preview needs this correction.
+        preview_arr, _ = _reproject_to_north_up(ndvi_arr, transform, bounds)
+        preview_img = _ndvi_colormap(preview_arr, np.isfinite(preview_arr))
+        if max(preview_img.size) > 3000:
+            preview_img.thumbnail((3000, 3000), PILImage.LANCZOS)
+        preview_img.save(preview_path, "PNG")
+
+        db.add(OrthoMosaic(
+            user_id=user_id, field_id=field_id, name=f"{plot_name} (NDVI)",
+            mosaic_type="ndvi", stored_filename=stored_name, preview_filename=preview_name,
+            bounds_json=json.dumps(bounds), width=w, height=h,
+        ))
+
+        field_area_ha = _calc_area_ha(footprint["coords"])
+        stats = _classify_ndvi_pixels(ndvi_arr, valid_mask, transform, field_area_ha)
+        print(f"[single-capture ndvi] georeferenced ok: {w}x{h}px, avg_ndvi={stats['avg_ndvi']}")
+        return stats
+    except Exception as exc:
+        print(f"[single-capture ndvi] georeference failed, falling back to average-only: {exc}")
         return None
 
 
@@ -705,7 +882,7 @@ async def upload_image(
     with open(file_path, "wb") as f:
         f.write(content)
 
-    print(f"[upload] Saved: {file.filename} → {unique_name} ({file_size} bytes)")
+    print(f"[upload] Saved: {file.filename} -> {unique_name} ({file_size} bytes)")
 
     # Extract EXIF
     exif = extract_exif(file_path)
@@ -741,8 +918,12 @@ async def upload_image(
                 provided_farmer = (farmer_name or "").strip()
                 farmer_val = provided_farmer if provided_farmer else (current_user.full_name or current_user.username)
 
-                # Hitung NDVI — prioritas: auto-detect dari citra_database > ndvi_file upload > default
+                # Hitung NDVI — prioritas: auto-detect dari citra_database > ndvi_file upload > default.
+                # ndvi_array_data (kalau ada) dipakai SETELAH field dibuat untuk
+                # georeference penuh (Pen Tool, Klasifikasi, hotspot) — sama
+                # persis untuk kedua sumber (bands ATAU file upload langsung).
                 ndvi_default = 0.70
+                ndvi_array_data = None
                 orig_stem = os.path.splitext(file.filename or "")[0]  # e.g. "DJI_..._D"
                 # Hapus suffix _D (atau _d) untuk dapatkan base name
                 base_name = re.sub(r'[_-][Dd]$', '', orig_stem)
@@ -753,18 +934,21 @@ async def upload_image(
                     if computed is not None:
                         ndvi_default = computed
                         print(f"[ndvi] auto-detected from citra_database: {ndvi_default}")
+                    ndvi_array_data = _ndvi_array_from_bands(nir_path, red_path)
                 elif ndvi_file:
-                    ndvi_content = await ndvi_file.read()
-                    computed = _compute_ndvi_from_image(ndvi_content)
+                    ndvi_capture_content = await ndvi_file.read()
+                    computed = _compute_ndvi_from_image(ndvi_capture_content)
                     if computed is not None:
                         ndvi_default = computed
-                        print(f"[ndvi] from uploaded ndvi_file: {ndvi_default}")
+                        print(f"[ndvi] from uploaded ndvi_file (average): {ndvi_default}")
+                    ndvi_array_data = _ndvi_array_from_image(ndvi_capture_content)
                 else:
                     print(f"[ndvi] no bands found for '{base_name}', using default {ndvi_default}")
                 yield_ha = _ndvi_to_yield(ndvi_default)
 
                 # Generate NDVI colormap PNG + stats jika bands tersedia
                 damage_from_ndvi = 0.0
+                _stats_path = None
                 if nir_path and red_path:
                     _ndvi_out = os.path.join(UPLOAD_DIR, os.path.splitext(unique_name)[0] + '_ndvi.png')
                     _generate_ndvi_colormap(nir_path, red_path, _ndvi_out)
@@ -803,8 +987,42 @@ async def upload_image(
                     weather_json=None,
                 )
                 db.add(new_field)
+                db.flush()  # assign new_field.id without committing yet — the NDVI
+                            # georeference step below needs it for the OrthoMosaic FK
+
+                # NDVI available (either citra_database bands or a direct
+                # single-capture upload): georeference it into a real
+                # orthomosaic so Pen Tool / NDVI Klasifikasi / damage hotspots
+                # work on it exactly like a true orthomosaic. Falls back to
+                # the simple average already computed above if this fails for
+                # any reason — never blocks the upload itself.
+                if ndvi_array_data is not None:
+                    ndvi_arr, ndvi_valid = ndvi_array_data
+                    full_stats = _georeference_ndvi_array(
+                        ndvi_arr, ndvi_valid, footprint, new_field.id, current_user.id, db, petak_name
+                    )
+                    if full_stats:
+                        new_field.avg_ndvi = full_stats["avg_ndvi"]
+                        new_field.damage_percent = full_stats["non_veg"]
+                        new_field.yield_per_ha = _ndvi_to_yield(full_stats["avg_ndvi"])
+                        new_field.ndvi_class_json = json.dumps({
+                            "non_veg":  {"pct": full_stats["non_veg"],  "ha": full_stats["non_veg_ha"]},
+                            "sparse":   {"pct": full_stats["sparse"],   "ha": full_stats["sparse_ha"]},
+                            "moderate": {"pct": full_stats["moderate"], "ha": full_stats["moderate_ha"]},
+                            "dense":    {"pct": full_stats["dense"],    "ha": full_stats["dense_ha"]},
+                        })
+                        new_field.damage_hotspots_json = json.dumps(full_stats.get("damage_hotspots") or [])
+
                 db.commit()
                 db.refresh(new_field)
+
+                # Enrich NDVI stats JSON with ha per class now that field area is known
+                if _stats_path and os.path.exists(_stats_path):
+                    ground_area_ha = (
+                        footprint.get("ground_w", 0) * footprint.get("ground_h", 0) / 10000
+                    )
+                    if ground_area_ha > 0:
+                        _enrich_stats_with_area(_stats_path, ground_area_ha)
 
                 field_id = new_field.id
                 linked_field_name = new_field.name

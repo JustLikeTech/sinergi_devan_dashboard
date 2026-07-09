@@ -1,0 +1,34 @@
+"""
+schemas/subplot.py — Pydantic models untuk Pen Tool (sub-plot masking)
+
+SubPlot = area yang digambar manual (point-by-point) oleh user di dalam
+sebuah Field, di-clip terhadap ortomosaik NDVI field tersebut untuk
+inspeksi detail (luas + statistik NDVI area itu saja).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class SubPlotCreate(BaseModel):
+    plot_id: str | None = Field(default=None, max_length=100)
+    coords: list[list[float]] = Field(min_length=3)
+
+
+class SubPlotOut(BaseModel):
+    id: int
+    field_id: int
+    derived_field_id: int | None
+    plot_id: str
+    coords: list[list[float]]
+    area_ha: float
+    avg_ndvi: float | None
+    damage_percent: float | None
+    ndvi_classification: dict[str, Any] | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

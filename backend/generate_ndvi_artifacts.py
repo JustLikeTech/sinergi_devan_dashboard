@@ -107,9 +107,9 @@ def generate_colormap_and_stats(nir_path, red_path, output_path):
         def pct(mask): return round(float(np.sum(mask) / total * 100), 2)
         stats = {
             "non_veg":  pct(valid_px < 0.0),
-            "sparse":   pct((valid_px >= 0.0) & (valid_px < 0.2)),
-            "moderate": pct((valid_px >= 0.2) & (valid_px < 0.5)),
-            "dense":    pct(valid_px >= 0.5),
+            "sparse":   pct((valid_px >= 0.0) & (valid_px < 0.33)),
+            "moderate": pct((valid_px >= 0.33) & (valid_px < 0.66)),
+            "dense":    pct(valid_px >= 0.66),
             "total_px": int(total),
         }
         stats_path = output_path.replace('_ndvi.png', '_ndvi_stats.json')
@@ -168,15 +168,40 @@ def main():
             try:
                 stats = generate_colormap_and_stats(nir_path, red_path, ndvi_png)
 
-                # Patch field's damage_percent with non_veg percentage
+                # Patch field's damage_percent and enrich stats with ha per class
                 if stats and img.field_id is not None:
                     from models import Field
+                    import math as _math
                     field = db.query(Field).filter(Field.id == img.field_id).first()
                     if field:
                         old_dmg = field.damage_percent
                         field.damage_percent = stats['non_veg']
                         db.commit()
                         print(f"  [field {field.id}] damage_percent: {old_dmg} -> {stats['non_veg']}%")
+
+                        # Compute field area from coords and add ha per class to stats JSON
+                        if field.coords_json:
+                            coords = json.loads(field.coords_json)
+                            n = len(coords)
+                            if n >= 3:
+                                R = 6371000
+                                area = 0.0
+                                for i in range(n):
+                                    j = (i + 1) % n
+                                    lat1 = coords[i][0] * _math.pi / 180
+                                    lat2 = coords[j][0] * _math.pi / 180
+                                    dLng = (coords[j][1] - coords[i][1]) * _math.pi / 180
+                                    area += dLng * (2 + _math.sin(lat1) + _math.sin(lat2))
+                                field_area_ha = round(abs(area * R * R / 2) / 10000, 6)
+                                stats_path = ndvi_png.replace('_ndvi.png', '_ndvi_stats.json')
+                                if os.path.exists(stats_path):
+                                    stats['field_area_ha'] = field_area_ha
+                                    for key in ('non_veg', 'sparse', 'moderate', 'dense'):
+                                        if key in stats:
+                                            stats[key + '_ha'] = round(stats[key] / 100 * field_area_ha, 6)
+                                    with open(stats_path, 'w') as _f:
+                                        json.dump(stats, _f)
+                                    print(f"  [field {field.id}] stats enriched: area={field_area_ha:.4f} ha")
                 processed += 1
             except Exception as e:
                 print(f"  ERROR: {e}")

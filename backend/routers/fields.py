@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import User, Field, Image
+from models import User, Field, Image, OrthoMosaic, SubPlot
 from schemas.field import FieldCreate, FieldUpdate, FieldOut
 from routers.auth import get_current_user
 
@@ -55,13 +55,18 @@ def calc_area_ha(coords: list[list[float]]) -> float:
     return round(area, 4)
 
 
-def derive_health(ndvi: float) -> str:
-    """Derive health category aligned with 4 NDVI classes:
-    dense ≥0.5 | moderate 0.2–0.5 | sparse 0.0–0.2 | non-veg <0.0
+def derive_health(ndvi: float | None) -> str:
+    """Derive health category using standard NDVI index:
+    very_healthy >=0.66 | healthy 0.33-0.66 | less_healthy 0.0-0.33 | broken <0.0
+    ndvi=None (e.g. a pure geometry/area-only Pen Tool mask with no NDVI
+    source) must NOT silently default to a fake health reading - return a
+    distinct "no_data" instead of coercing to 0.0's "less_healthy" bucket.
     """
-    if ndvi >= 0.5:
+    if ndvi is None:
+        return "no_data"
+    if ndvi >= 0.66:
         return "very_healthy"
-    if ndvi >= 0.2:
+    if ndvi >= 0.33:
         return "healthy"
     if ndvi >= 0.0:
         return "less_healthy"
@@ -77,9 +82,17 @@ def field_to_out(f: Field) -> FieldOut:
     damage_causes = json.loads(f.damage_causes_json) if f.damage_causes_json else []
     weather = json.loads(f.weather_json) if f.weather_json else None
 
-    avg_ndvi = f.avg_ndvi if f.avg_ndvi is not None else 0.0
+    # avg_ndvi stays None when there's genuinely no NDVI source (e.g. a pure
+    # geometry/area-only Pen Tool mask on the base map) — coercing to 0.0
+    # would misrepresent "no data" as a real (and alarmingly low) reading.
+    avg_ndvi = f.avg_ndvi
     yield_per_ha = f.yield_per_ha if f.yield_per_ha is not None else 0.0
     area_ha = calc_area_ha(coords)
+    damage_pct = f.damage_percent if f.damage_percent is not None else 0.0
+    damaged_area_ha = round(area_ha * damage_pct / 100, 6)
+    effective_area_ha = round(area_ha - damaged_area_ha, 6)
+    ndvi_classification = json.loads(f.ndvi_class_json) if f.ndvi_class_json else None
+    damage_hotspots = json.loads(f.damage_hotspots_json) if f.damage_hotspots_json else None
 
     return FieldOut(
         id=f.id,
@@ -99,7 +112,7 @@ def field_to_out(f: Field) -> FieldOut:
         harvest=f.harvest,
         yield_per_ha=yield_per_ha,
         avg_ndvi=avg_ndvi,
-        damage_percent=f.damage_percent or 0.0,
+        damage_percent=f.damage_percent,
         last_monitoring=f.last_monitoring,
         damage_causes=damage_causes,
         coords=coords,
@@ -107,6 +120,10 @@ def field_to_out(f: Field) -> FieldOut:
         area_ha=area_ha,
         total_yield=round(area_ha * yield_per_ha, 2),
         health_category=derive_health(avg_ndvi),
+        damaged_area_ha=damaged_area_ha,
+        effective_area_ha=effective_area_ha,
+        ndvi_classification=ndvi_classification,
+        damage_hotspots=damage_hotspots,
         created_at=f.created_at,
         updated_at=f.updated_at,
     )
@@ -224,6 +241,44 @@ def update_field(
     return field_to_out(f)
 
 
+def cascade_delete_field(field: Field, db: Session) -> None:
+    """Hapus semua data turunan sebuah field: images (+file), subplots (+field
+    hasil masking-nya, rekursif), orthomosaics (+file). Tidak commit — caller
+    yang commit supaya bisa digabung dalam satu transaksi dengan delete field itu sendiri.
+    """
+    images = db.query(Image).filter(Image.field_id == field.id).all()
+    for img in images:
+        if img.file_path and os.path.exists(img.file_path):
+            try:
+                os.remove(img.file_path)
+            except OSError:
+                pass
+        db.delete(img)
+
+    # Subplot (pen tool) milik field ini — kalau sebuah subplot sudah
+    # menghasilkan field turunan ("Daftar Petak" hasil masking), hapus juga
+    # field turunan itu secara rekursif.
+    for sp in db.query(SubPlot).filter(SubPlot.field_id == field.id).all():
+        if sp.derived_field_id:
+            derived = db.query(Field).filter(Field.id == sp.derived_field_id).first()
+            if derived:
+                cascade_delete_field(derived, db)
+                db.delete(derived)
+        db.delete(sp)
+
+    ortho_dir = os.path.join(os.path.dirname(__file__), "..", "uploads", "ortho")
+    for m in db.query(OrthoMosaic).filter(OrthoMosaic.field_id == field.id).all():
+        for fname in (m.stored_filename, m.preview_filename):
+            if fname:
+                p = os.path.join(ortho_dir, fname)
+                if os.path.exists(p):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+        db.delete(m)
+
+
 @router.delete("/{field_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_field(
     field_id: int,
@@ -237,17 +292,7 @@ def delete_field(
     if current_user.role != "admin" and f.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Akses ditolak")
 
-    # Cascade: hapus semua citra milik petak ini (record + file di disk),
-    # supaya marker label-nya tidak muncul lagi saat frontend reload.
-    images = db.query(Image).filter(Image.field_id == field_id).all()
-    for img in images:
-        if img.file_path and os.path.exists(img.file_path):
-            try:
-                os.remove(img.file_path)
-            except OSError:
-                pass
-        db.delete(img)
-
+    cascade_delete_field(f, db)
     db.delete(f)
     db.commit()
     return None

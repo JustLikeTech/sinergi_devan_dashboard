@@ -12,6 +12,7 @@ venv/
 
 # ---- Local dev data (regenerable / user data) ----
 backend/data.db
+data.db
 backend/uploads/
 
 # ---- Drone image database (large binaries + embedded GPS) ----
@@ -30,6 +31,7 @@ export_docs.py
 
 # ---- Claude Code internals ----
 .agents/
+.claude/
 skills-lock.json
 ~/
 
