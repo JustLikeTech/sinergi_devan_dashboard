@@ -28,7 +28,7 @@ from app.security import (
     verify_password,
 )
 from app.services.audit import audit, client_ip
-from app.services.codes import issue_code, issue_link_token
+from app.services.codes import SendError, issue_code, issue_link_token
 from app.services.passwords import mask_phone, normalize_phone, password_problems
 from app.services.ratelimit import limiter
 from app.services.sessions import (
@@ -135,9 +135,12 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
     except ApiError:
         db.rollback()
         raise
-    except Exception:
+    except SendError as exc:
         db.rollback()
-        raise ApiError(503, "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "send_failed")
+        raise ApiError(503, "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "send_failed") from exc
+    except Exception:  # anything else is a bug: undo, then let it surface as a logged 500
+        db.rollback()
+        raise
     if mitra:
         return {"pre_auth_token": create_preauth_token(user, "verify_phone"),
                 "masked_phone": mask_phone(phone), "email": email}

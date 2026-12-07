@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -15,10 +16,23 @@ from app.models import AuthCode, User
 from app.services.messaging import email_sender, whatsapp_sender
 from app.services.passwords import mask_email, mask_phone
 
+logger = logging.getLogger(__name__)
 MAX_SENDS_PER_HOUR = 5
 MAX_SENDS_PER_IP_HOUR = 20
 LINK_TTL_SECONDS = 30 * 60
 LINK_PATH = {"verify_email": "/api/auth/verify-email", "password_reset": "/reset-password"}
+
+
+class SendError(Exception):
+    """The WhatsApp or email sender failed; callers answer 503."""
+
+
+def _send(sender, destination: str, text: str) -> None:
+    try:
+        sender.send(destination, text)
+    except Exception as exc:
+        logger.exception("pengiriman pesan gagal")  # no destination or text: they hold codes and numbers
+        raise SendError from exc
 
 
 def _now() -> datetime:
@@ -61,9 +75,9 @@ def issue_code(db: Session, user: User, purpose: str, channel: Literal["whatsapp
     text = (f"Kode Sawahku Anda: {code}. Berlaku {minutes} menit. "
             "Jangan berikan kode ini kepada siapa pun.")
     if channel == "whatsapp":
-        whatsapp_sender().send(destination, text)
+        _send(whatsapp_sender(), destination, text)
     elif channel == "email":
-        email_sender().send(destination, text)
+        _send(email_sender(), destination, text)
     return code
 
 
@@ -98,7 +112,7 @@ def issue_link_token(db: Session, user: User, purpose: str, destination: str, *,
                     expires_at=now + timedelta(seconds=LINK_TTL_SECONDS), created_at=now, ip=ip))
     db.flush()
     url = f"{get_settings().public_base_url}{LINK_PATH.get(purpose, '/')}?token={token}"
-    email_sender().send(destination, f"Buka tautan ini dalam 30 menit: {url}")
+    _send(email_sender(), destination, f"Buka tautan ini dalam 30 menit: {url}")
     return token
 
 

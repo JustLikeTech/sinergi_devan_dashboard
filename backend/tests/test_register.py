@@ -153,3 +153,15 @@ def test_register_send_failure_503_rolls_back(client, db, monkeypatch):
     r = client.post("/api/auth/register", json=mitra())
     assert r.status_code == 503 and r.json()["code"] == "send_failed"
     assert db.scalar(select(User).where(User.company_name == "PT Maju")) is None
+
+
+def test_register_non_sender_error_is_not_503(client, db, monkeypatch):
+    from app.api import auth
+
+    def boom(*a, **k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(auth, "audit", boom)
+    with pytest.raises(RuntimeError):
+        client.post("/api/auth/register", json=farmer())
+    assert db.scalar(select(User).where(User.username == "budi_01")) is None
