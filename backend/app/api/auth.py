@@ -2,38 +2,44 @@
 app/api/auth.py — Endpoint autentikasi
 
 Endpoints:
-    POST /api/auth/register  → daftar akun baru
-    POST /api/auth/login     → login, dapat JWT token
-    GET  /api/auth/me        → data user yang sedang login (butuh token)
+    POST /api/auth/register      → daftar akun baru
+    POST /api/auth/login         → login (petani satu langkah, Mitra Industri dua langkah)
+    POST /api/auth/login/verify  → langkah 2 Mitra Industri (kode WhatsApp)
+    POST /api/auth/code/resend   → kirim ulang kode (WhatsApp atau email)
+    POST /api/auth/verify-phone  → verifikasi nomor WhatsApp, akun jadi aktif
+    GET  /api/auth/verify-email  → tautan verifikasi email
+    GET  /api/auth/me            → data user yang sedang login (butuh token)
 """
 
 from __future__ import annotations
 
+import math
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from email_validator import EmailNotValidError, validate_email
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import or_, select
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.errors import ApiError
-from app.models import AppSetting, Consent, User
-from app.schemas.user import RegisterIn, UserLogin, UserOut, TokenResponse
+from app.models import AppSetting, AuditLog, Consent, User
+from app.schemas.user import CodeIn, LoginVerifyIn, RegisterIn, ResendIn, TokenResponse, UserLogin, UserOut
 from app.security import (
     hash_password,
     verify_password,
 )
 from app.services.audit import audit, client_ip
-from app.services.codes import SendError, issue_code, issue_link_token
-from app.services.passwords import mask_phone, normalize_phone, password_problems
+from app.services.codes import consume_link_token, issue_code, issue_link_token, verify_code
+from app.services.passwords import mask_email, mask_phone, normalize_phone, password_problems
 from app.services.ratelimit import limiter
 from app.services.sessions import (
-    clear_session_cookie, create_preauth_token, create_session_token, get_current_user,
-    set_session_cookie,
+    clear_session_cookie, create_preauth_token, create_session_token, get_current_user, get_preauth,
+    has_trusted_device, issue_trusted_device, set_session_cookie,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -50,6 +56,7 @@ PASSWORD_MESSAGES = {
     "password_common": "Kata sandi terlalu umum, pilih yang lain",
 }
 USERNAME_RE = re.compile(r"^[a-z0-9._]{3,20}$")
+DUMMY_HASH = hash_password("sawahku-dummy-password")  # unknown identifiers still pay for one bcrypt check
 
 
 def _generate_username(db: Session, email: str) -> str:
@@ -132,13 +139,7 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
             if key in name:
                 raise ApiError(409, msg, code)
         raise ApiError(409, "Data sudah terdaftar", "conflict")
-    except ApiError:
-        db.rollback()
-        raise
-    except SendError as exc:
-        db.rollback()
-        raise ApiError(503, "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "send_failed") from exc
-    except Exception:  # anything else is a bug: undo, then let it surface as a logged 500
+    except Exception:  # ApiError, SendError (503 by the global handler) or a bug: undo, then re-raise
         db.rollback()
         raise
     if mitra:
@@ -149,31 +150,132 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
     return TokenResponse(access_token=token, user=UserOut.model_validate(user))
 
 
-@router.post("/login", response_model=TokenResponse)
-def login(body: UserLogin, response: Response, db: Session = Depends(get_db)):
-    """
-    Login dengan username (atau email) + password.
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
-    Returns:
-        JWT access token (berlaku sesuai JWT_TTL_HOURS) + data user.
-    """
-    user = db.query(User).filter(
-        or_(User.username == body.username.lower(), User.email == body.username)
-    ).first()
 
-    if not user or not verify_password(body.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Username atau password salah",
-        )
+def _lock_seconds_left(db: Session, user: User, cfg: dict) -> int:
+    last = db.scalar(select(func.max(AuditLog.created_at)).where(
+        AuditLog.action == "account_locked", AuditLog.entity == "user", AuditLog.entity_id == user.id))
+    if last is None:
+        return 0
+    return max(math.ceil((last + timedelta(minutes=cfg["lock_minutes"]) - _now()).total_seconds()), 0)
 
+
+def _record_failure(db: Session, user: User, cfg: dict, request: Request) -> None:
+    """Audit the failure and lock the account once the window holds max_failures; commits."""
+    audit(db, "login_failed", entity="user", entity_id=user.id, request=request)
+    db.flush()
+    mine = (AuditLog.entity == "user", AuditLog.entity_id == user.id)
+    # failures from before the last lock do not count again once it has passed
+    last_lock = db.scalar(select(func.max(AuditLog.id)).where(AuditLog.action == "account_locked", *mine))
+    failures = db.scalar(select(func.count()).where(
+        AuditLog.action == "login_failed", *mine, AuditLog.id > (last_lock or 0),
+        AuditLog.created_at > _now() - timedelta(minutes=cfg["window_minutes"])))
+    if failures >= cfg["max_failures"]:
+        audit(db, "account_locked", entity="user", entity_id=user.id,
+              details={"failures": failures}, request=request)
+    db.commit()
+
+
+def _start_session(db: Session, user: User, response: Response) -> TokenResponse:
+    user.last_login_at = _now()
+    db.commit()
     token = create_session_token(user)
     set_session_cookie(response, token)
+    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
 
-    return TokenResponse(
-        access_token=token,
-        user=UserOut.model_validate(user),
-    )
+
+def _preauth_user(preauth: tuple[User, str], purpose: str) -> User:
+    user, pur = preauth
+    if pur != purpose:
+        raise ApiError(401, "Silakan masuk terlebih dahulu", "unauthorized", headers={"WWW-Authenticate": "Bearer"})
+    return user
+
+
+@router.post("/login")
+@limiter.limit("10/minute")
+def login(request: Request, body: UserLogin, response: Response, db: Session = Depends(get_db)):
+    """Petani dan admin: langsung dapat sesi. Mitra Industri: token pra-masuk + kode WhatsApp,
+    kecuali dari perangkat tepercaya."""
+    ident = body.identifier.strip()
+    user = db.scalar(select(User).where(or_(User.username == ident.lower(), User.email == ident),
+                                        User.deleted_at.is_(None)))
+    cfg = db.scalar(select(AppSetting.value).where(AppSetting.key == "lockout"))
+    if user is not None and (left := _lock_seconds_left(db, user, cfg)):
+        raise ApiError(423, "Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi nanti.",
+                       "account_locked", headers={"Retry-After": str(left)})
+    if not verify_password(body.password, user.password_hash if user else DUMMY_HASH) or user is None:
+        if user is not None:
+            _record_failure(db, user, cfg, request)
+        raise ApiError(401, "Nama pengguna/email atau kata sandi salah", "invalid_credentials")
+    if user.status == "suspended":
+        raise ApiError(403, "Akun Anda ditangguhkan", "account_suspended")
+    if user.status != "active":
+        body_ = {"detail": "Nomor WhatsApp belum diverifikasi", "code": "account_pending",
+                 "pre_auth_token": create_preauth_token(user, "verify_phone")}
+        if user.phone:
+            body_["masked_phone"] = mask_phone(user.phone)
+        return JSONResponse(body_, status_code=403)
+    if user.role != "admin" and user.user_type == "mitra_industri" and not has_trusted_device(db, user, request):
+        issue_code(db, user, "login", "whatsapp", user.phone, ip=client_ip(request))
+        db.commit()
+        return {"pre_auth_token": create_preauth_token(user, "login"), "masked_phone": mask_phone(user.phone),
+                "full_name": user.full_name, "email": user.email}
+    return _start_session(db, user, response)
+
+
+@router.post("/login/verify", response_model=TokenResponse)
+def login_verify(body: LoginVerifyIn, request: Request, response: Response, db: Session = Depends(get_db),
+                 preauth: tuple[User, str] = Depends(get_preauth)):
+    """Langkah 2 Mitra Industri: kode WhatsApp/email, opsional percayai perangkat ini 30 hari."""
+    user = _preauth_user(preauth, "login")
+    verify_code(db, user, "login", body.code)
+    if body.trust_device:
+        issue_trusted_device(db, user, request, response)
+    return _start_session(db, user, response)
+
+
+@router.post("/code/resend")
+def resend_code(body: ResendIn, request: Request, db: Session = Depends(get_db),
+                preauth: tuple[User, str] = Depends(get_preauth)):
+    user, purpose = preauth
+    if purpose not in ("login", "verify_phone"):
+        _preauth_user(preauth, "login")  # raises 401
+    if body.channel == "email":
+        # login codes only go to a verified email; while verifying the phone any email on file is fine
+        if not user.email or (purpose == "login" and user.email_verified_at is None):
+            raise ApiError(400, "Email belum terverifikasi, gunakan WhatsApp", "email_unverified")
+        destination, masked = user.email, mask_email(user.email)
+    else:
+        if not user.phone:
+            raise ApiError(400, "Nomor WhatsApp belum terdaftar", "phone_missing")
+        destination, masked = user.phone, mask_phone(user.phone)
+    issue_code(db, user, purpose, body.channel, destination, ip=client_ip(request))
+    db.commit()
+    return {"channel": body.channel, "destination": masked}
+
+
+@router.post("/verify-phone", response_model=TokenResponse)
+def verify_phone(body: CodeIn, response: Response, db: Session = Depends(get_db),
+                 preauth: tuple[User, str] = Depends(get_preauth)):
+    """Kode verify_phone benar: nomor terverifikasi, akun Mitra Industri aktif, langsung masuk."""
+    user = _preauth_user(preauth, "verify_phone")
+    verify_code(db, user, "verify_phone", body.code)
+    user.phone_verified_at = _now()
+    user.status = "active"
+    return _start_session(db, user, response)
+
+
+@router.get("/verify-email")
+def verify_email(token: str = "", db: Session = Depends(get_db)):
+    try:
+        row = consume_link_token(db, token, "verify_email")
+    except ApiError:
+        return RedirectResponse("/?email_verified=0", status_code=303)
+    db.get(User, row.user_id).email_verified_at = _now()
+    db.commit()
+    return RedirectResponse("/?email_verified=1", status_code=303)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

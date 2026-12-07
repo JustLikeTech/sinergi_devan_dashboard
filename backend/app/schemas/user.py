@@ -9,7 +9,7 @@ from __future__ import annotations  # Python 3.14 annotation safety
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 # ---- Request models ----
@@ -28,9 +28,23 @@ class RegisterIn(BaseModel):
 
 
 class UserLogin(BaseModel):
-    """Body untuk POST /api/auth/login"""
-    username: str
+    """Body untuk POST /api/auth/login; `username` masih diterima untuk frontend lama."""
+    identifier: str = Field(validation_alias=AliasChoices("identifier", "username"))
     password: str
+    remember: bool = False  # shortcut: accepted but not used yet; cookie lifetime is always jwt_ttl_hours
+
+
+class LoginVerifyIn(BaseModel):
+    code: str
+    trust_device: bool = False
+
+
+class CodeIn(BaseModel):
+    code: str
+
+
+class ResendIn(BaseModel):
+    channel: Literal["whatsapp", "email"]
 
 
 # ---- Response models ----

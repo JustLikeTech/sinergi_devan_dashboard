@@ -143,3 +143,15 @@ def test_expired_link_token(db, user, sender):
 def test_code_of_other_purpose_rejected(db, user, sender):
     code = _issue(db, user)
     assert _code_error(verify_code, db, user, "verify_phone", code).code == "code_invalid"
+
+
+def test_send_failure_logs_only_exception_type(db, user, monkeypatch, caplog):
+    class Boom:
+        def send(self, *a):
+            raise RuntimeError("550 rejected budi@contoh.id")
+
+    monkeypatch.setattr(codes, "whatsapp_sender", lambda: Boom())
+    with caplog.at_level(logging.INFO), pytest.raises(codes.SendError):
+        _issue(db, user)
+    assert "budi@contoh.id" not in caplog.text and "RuntimeError" in caplog.text
+    assert all(r.exc_info is None for r in caplog.records)

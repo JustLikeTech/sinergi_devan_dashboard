@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.errors import ApiError
+from app.errors import ApiError, SendError
 from app.models import AuthCode, User
 from app.services.messaging import email_sender, whatsapp_sender
 from app.services.passwords import mask_email, mask_phone
@@ -23,15 +23,12 @@ LINK_TTL_SECONDS = 30 * 60
 LINK_PATH = {"verify_email": "/api/auth/verify-email", "password_reset": "/reset-password"}
 
 
-class SendError(Exception):
-    """The WhatsApp or email sender failed; callers answer 503."""
-
-
 def _send(sender, destination: str, text: str) -> None:
     try:
         sender.send(destination, text)
     except Exception as exc:
-        logger.exception("pengiriman pesan gagal")  # no destination or text: they hold codes and numbers
+        # type only: the message (e.g. an SMTP reply) can hold the recipient, and the text holds the code
+        logger.error("pengiriman pesan gagal: %s", type(exc).__name__)
         raise SendError from exc
 
 

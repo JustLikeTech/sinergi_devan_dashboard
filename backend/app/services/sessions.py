@@ -13,6 +13,7 @@ from app.db import get_db
 from app.errors import ApiError
 from app.models import TrustedDevice, User
 from app.security import create_access_token, decode_access_token
+from app.services.audit import client_ip
 
 SESSION_COOKIE = "sawahku_session"
 DEVICE_COOKIE = "sawahku_device"
@@ -99,7 +100,7 @@ def issue_trusted_device(db: Session, user: User, request: Request, response: Re
     db.add(TrustedDevice(
         user_id=user.id, token_hash=_device_hash(token),
         user_agent=request.headers.get("user-agent"),
-        ip=request.client.host if request.client else None,
+        ip=client_ip(request),
         expires_at=datetime.now(timezone.utc) + timedelta(days=days),
     ))
     response.set_cookie(DEVICE_COOKIE, token, max_age=days * 86400, **_cookie_args())
@@ -119,6 +120,8 @@ def has_trusted_device(db: Session, user: User, request: Request) -> bool:
 
 def revoke_user_access(db: Session, user: User) -> None:
     now = datetime.now(timezone.utc)
-    user.password_changed_at = now
+    # tokens carry whole seconds: a second change in the same second must still move pca forward
+    floor = user.password_changed_at.replace(microsecond=0) + timedelta(seconds=1)
+    user.password_changed_at = max(now, floor)
     db.query(TrustedDevice).filter_by(user_id=user.id, revoked_at=None).update({"revoked_at": now})
     db.flush()

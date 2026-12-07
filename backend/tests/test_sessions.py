@@ -82,3 +82,11 @@ def test_password_over_72_bytes_rejected(client, db, user):
     assert verify_password(long_pw, "$2b$12$" + "a" * 53) is False
     r = client.post("/api/auth/login", json={"username": "budi", "password": long_pw})
     assert r.status_code == 401
+
+
+def test_two_password_changes_in_one_second_invalidate_between(client, db, user):
+    revoke_user_access(db, user)
+    token = create_session_token(user)
+    revoke_user_access(db, user)  # same second as the first change
+    r = _me(client, headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401 and r.json()["code"] == "session_expired"

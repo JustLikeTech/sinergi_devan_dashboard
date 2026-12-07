@@ -21,6 +21,10 @@ class ApiError(HTTPException):
         self.errors = errors  # 422 only: [{"field", "detail", "code"}]
 
 
+class SendError(Exception):
+    """The WhatsApp or email sender failed; answered 503 send_failed (handler below)."""
+
+
 def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     fallback = "bad_request" if 400 <= exc.status_code < 500 else "server_error"
     code = getattr(exc, "code", None) or STATUS_CODES.get(exc.status_code, fallback)
@@ -55,6 +59,11 @@ def _rate_limited(request: Request, exc: RateLimitExceeded) -> JSONResponse:
     )
 
 
+def _send_failed(request: Request, exc: SendError) -> JSONResponse:
+    return JSONResponse({"detail": "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "code": "send_failed"},
+                        status_code=503)
+
+
 def _server_error(request: Request, exc: Exception) -> JSONResponse:
     return JSONResponse({"detail": "Terjadi kesalahan pada server", "code": "server_error"}, status_code=500)
 
@@ -63,4 +72,5 @@ def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(RateLimitExceeded, _rate_limited)
+    app.add_exception_handler(SendError, _send_failed)
     app.add_exception_handler(Exception, _server_error)
