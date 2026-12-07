@@ -110,6 +110,25 @@ def test_mitra_login_two_step(client, db, mitra, sender):
     assert mitra.last_login_at is not None
 
 
+def test_second_login_within_cooldown_still_reaches_step2(client, db, mitra, sender):
+    assert "pre_auth_token" in _login(client, EMAIL).json()
+    code = _code(sender, PHONE)
+    sent = len(sender.sent)
+    r = _login(client, EMAIL)
+    assert r.status_code == 200 and r.json()["pre_auth_token"] and len(sender.sent) == sent
+    r = client.post("/api/auth/login/verify", headers=_bearer(r.json()["pre_auth_token"]),
+                    json={"code": code, "trust_device": False})
+    assert r.status_code == 200, r.text
+
+
+def test_login_past_hourly_code_cap_429(client, db, mitra, sender):
+    for _ in range(5):
+        assert "pre_auth_token" in _login(client, EMAIL).json()
+        _age_codes(db)
+    r = _login(client, EMAIL)
+    assert r.status_code == 429 and r.json()["code"] == "code_limit"
+
+
 def test_mitra_wrong_code(client, db, mitra, sender):
     token = _login(client, EMAIL).json()["pre_auth_token"]
     code = _code(sender, PHONE)
@@ -163,6 +182,14 @@ def test_trusted_device_skips_step2(client, db, mitra, sender):
     assert "pre_auth_token" in _login(client, EMAIL).json()
 
 
+def test_trusted_device_of_other_user_does_not_skip(client, db, mitra, sender):
+    assert _mitra_two_step(client, db, sender, trust_device=True).status_code == 200
+    _user(db, username="lain", full_name="Lain", user_type="mitra_industri", company_name="PT Lain",
+          email="lain@pabrik.id", phone="+6282222222222", phone_verified_at=_now())
+    r = _login(client, "lain@pabrik.id")  # the jar still holds the first user's device cookie
+    assert r.status_code == 200 and "pre_auth_token" in r.json() and "access_token" not in r.json()
+
+
 def test_trusted_device_revoked_after_password_change(client, db, mitra, sender):
     assert _mitra_two_step(client, db, sender, trust_device=True).status_code == 200
     assert "access_token" in _login(client, EMAIL).json()
@@ -187,6 +214,14 @@ def test_lockout_after_5_failures(client, db, farmer):
     db.execute(update(AppSetting).where(AppSetting.key == "lockout").values(
         value={"max_failures": 5, "window_minutes": 15, "lock_minutes": 0}))
     db.flush()
+    assert _login(client, "budi", "Salah#1234").status_code == 401
+    assert _login(client, "budi").status_code == 200
+
+
+def test_lockout_resets_after_successful_login(client, db, farmer):
+    for _ in range(4):
+        assert _login(client, "budi", "Salah#1234").status_code == 401
+    assert _login(client, "budi").status_code == 200
     assert _login(client, "budi", "Salah#1234").status_code == 401
     assert _login(client, "budi").status_code == 200
 
@@ -252,9 +287,14 @@ def test_verify_email_link(client, db, sender):
 def test_pending_mitra_gets_verify_phone_token(client, db, sender):
     _register_mitra(client)
     assert _login(client, "pt.maju@contoh.id", "Salah#1234").status_code == 401
+    sent = len(sender.sent)
+    r = _login(client, "pt.maju@contoh.id")  # within the cooldown: token, but no new code
+    assert r.status_code == 403 and r.json()["code"] == "account_pending" and r.json()["pre_auth_token"]
+    assert SESSION_COOKIE not in r.cookies and len(sender.sent) == sent
+    _age_codes(db)
     r = _login(client, "pt.maju@contoh.id")
-    assert r.status_code == 403 and r.json()["code"] == "account_pending"
-    assert SESSION_COOKIE not in r.cookies
+    assert r.status_code == 403 and r.json()["masked_phone"] == "0812 •••• 7890"
+    assert len(sender.sent) == sent + 1 and sender.sent[-1][0] == "+6281234567890"
     r = client.post("/api/auth/verify-phone", headers=_bearer(r.json()["pre_auth_token"]),
                     json={"code": _code(sender, "+6281234567890")})
     assert r.status_code == 200, r.text

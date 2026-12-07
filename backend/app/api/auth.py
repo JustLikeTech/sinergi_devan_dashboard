@@ -169,9 +169,11 @@ def _record_failure(db: Session, user: User, cfg: dict, request: Request) -> Non
     mine = (AuditLog.entity == "user", AuditLog.entity_id == user.id)
     # failures from before the last lock do not count again once it has passed
     last_lock = db.scalar(select(func.max(AuditLog.id)).where(AuditLog.action == "account_locked", *mine))
+    since = _now() - timedelta(minutes=cfg["window_minutes"])
+    if user.last_login_at and user.last_login_at > since:  # a successful login clears earlier failures
+        since = user.last_login_at
     failures = db.scalar(select(func.count()).where(
-        AuditLog.action == "login_failed", *mine, AuditLog.id > (last_lock or 0),
-        AuditLog.created_at > _now() - timedelta(minutes=cfg["window_minutes"])))
+        AuditLog.action == "login_failed", *mine, AuditLog.id > (last_lock or 0), AuditLog.created_at > since))
     if failures >= cfg["max_failures"]:
         audit(db, "account_locked", entity="user", entity_id=user.id,
               details={"failures": failures}, request=request)
@@ -186,9 +188,20 @@ def _start_session(db: Session, user: User, response: Response) -> TokenResponse
     return TokenResponse(access_token=token, user=UserOut.model_validate(user))
 
 
-def _preauth_user(preauth: tuple[User, str], purpose: str) -> User:
+def _send_login_code(db: Session, user: User, purpose: str, request: Request) -> None:
+    """Send a WhatsApp code and commit. Within the 60 s cooldown nothing is sent, and the code
+    already sent stays valid; the hourly cap (code_limit) still answers 429."""
+    try:
+        issue_code(db, user, purpose, "whatsapp", user.phone, ip=client_ip(request))
+    except ApiError as e:
+        if e.code != "code_cooldown":
+            raise
+    db.commit()
+
+
+def _preauth_user(preauth: tuple[User, str], *purposes: str) -> User:
     user, pur = preauth
-    if pur != purpose:
+    if pur not in purposes:
         raise ApiError(401, "Silakan masuk terlebih dahulu", "unauthorized", headers={"WWW-Authenticate": "Bearer"})
     return user
 
@@ -215,11 +228,11 @@ def login(request: Request, body: UserLogin, response: Response, db: Session = D
         body_ = {"detail": "Nomor WhatsApp belum diverifikasi", "code": "account_pending",
                  "pre_auth_token": create_preauth_token(user, "verify_phone")}
         if user.phone:
+            _send_login_code(db, user, "verify_phone", request)
             body_["masked_phone"] = mask_phone(user.phone)
         return JSONResponse(body_, status_code=403)
     if user.role != "admin" and user.user_type == "mitra_industri" and not has_trusted_device(db, user, request):
-        issue_code(db, user, "login", "whatsapp", user.phone, ip=client_ip(request))
-        db.commit()
+        _send_login_code(db, user, "login", request)
         return {"pre_auth_token": create_preauth_token(user, "login"), "masked_phone": mask_phone(user.phone),
                 "full_name": user.full_name, "email": user.email}
     return _start_session(db, user, response)
@@ -239,9 +252,7 @@ def login_verify(body: LoginVerifyIn, request: Request, response: Response, db: 
 @router.post("/code/resend")
 def resend_code(body: ResendIn, request: Request, db: Session = Depends(get_db),
                 preauth: tuple[User, str] = Depends(get_preauth)):
-    user, purpose = preauth
-    if purpose not in ("login", "verify_phone"):
-        _preauth_user(preauth, "login")  # raises 401
+    user, purpose = _preauth_user(preauth, "login", "verify_phone"), preauth[1]
     if body.channel == "email":
         # login codes only go to a verified email; while verifying the phone any email on file is fine
         if not user.email or (purpose == "login" and user.email_verified_at is None):
