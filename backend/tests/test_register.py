@@ -129,5 +129,27 @@ def test_register_malformed_json_field_body(client):
 
 
 def test_register_rate_limited(client, rate_limit_on):
+    # invalid payloads (422 from the route) still count toward the limit
     codes_ = [client.post("/api/auth/register", json=farmer(password="x")).status_code for _ in range(11)]
     assert codes_[:10] == [422] * 10 and codes_[10] == 429
+
+
+def test_register_duplicate_race_409(client, db, monkeypatch):
+    assert client.post("/api/auth/register", json=farmer()).status_code == 201
+    real = db.scalar
+    # pre-check misses, as when a concurrent request commits between check and insert
+    monkeypatch.setattr(db, "scalar", lambda stmt, *a, **k: None if str(stmt).startswith("SELECT users.id")
+                        else real(stmt, *a, **k))
+    r = client.post("/api/auth/register", json=farmer(full_name="Lain"))
+    assert r.status_code == 409 and r.json()["code"] == "username_taken"
+
+
+def test_register_send_failure_503_rolls_back(client, db, monkeypatch):
+    class Boom:
+        def send(self, *a):
+            raise RuntimeError("smtp down")
+
+    monkeypatch.setattr(codes, "whatsapp_sender", lambda: Boom())
+    r = client.post("/api/auth/register", json=mitra())
+    assert r.status_code == 503 and r.json()["code"] == "send_failed"
+    assert db.scalar(select(User).where(User.company_name == "PT Maju")) is None

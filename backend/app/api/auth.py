@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -110,17 +111,33 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
                 full_name=body.full_name.strip(), user_type=body.user_type,
                 company_name=body.company_name.strip() if mitra else None,
                 status="pending" if mitra else "active", age_confirmed_at=now)
-    db.add(user)
-    db.flush()
-    versions = db.scalar(select(AppSetting.value).where(AppSetting.key == "legal_versions"))
-    for kind in ("terms_of_use", "privacy_notice"):
-        db.add(Consent(user_id=user.id, kind=kind, document_version=versions[kind], accepted_at=now, ip=ip))
-    audit(db, "register", actor_id=user.id, entity="user", entity_id=user.id,
-          details={"user_type": user.user_type}, request=request)
-    if mitra:
-        issue_code(db, user, "verify_phone", "whatsapp", phone, ip=ip)
-        issue_link_token(db, user, "verify_email", email, ip=ip)
-    db.commit()
+    try:
+        db.add(user)
+        db.flush()
+        versions = db.scalar(select(AppSetting.value).where(AppSetting.key == "legal_versions"))
+        for kind in ("terms_of_use", "privacy_notice"):
+            db.add(Consent(user_id=user.id, kind=kind, document_version=versions[kind], accepted_at=now, ip=ip))
+        audit(db, "register", actor_id=user.id, entity="user", entity_id=user.id,
+              details={"user_type": user.user_type}, request=request)
+        if mitra:
+            issue_code(db, user, "verify_phone", "whatsapp", phone, ip=ip)
+            issue_link_token(db, user, "verify_email", email, ip=ip)
+        db.commit()
+    except IntegrityError as e:  # a concurrent register won the unique index after our pre-check
+        db.rollback()
+        name = getattr(getattr(e.orig, "diag", None), "constraint_name", None) or ""
+        for key, code, msg in (("username", "username_taken", "Nama pengguna sudah dipakai"),
+                               ("email", "email_taken", "Email sudah terdaftar"),
+                               ("phone", "phone_taken", "Nomor telepon sudah terdaftar")):
+            if key in name:
+                raise ApiError(409, msg, code)
+        raise ApiError(409, "Data sudah terdaftar", "conflict")
+    except ApiError:
+        db.rollback()
+        raise
+    except Exception:
+        db.rollback()
+        raise ApiError(503, "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "send_failed")
     if mitra:
         return {"pre_auth_token": create_preauth_token(user, "verify_phone"),
                 "masked_phone": mask_phone(phone), "email": email}
