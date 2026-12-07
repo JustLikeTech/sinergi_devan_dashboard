@@ -14,22 +14,27 @@ STATUS_CODES = {
 
 
 class ApiError(HTTPException):
-    def __init__(self, status_code: int, detail: str, code: str, headers: dict | None = None):
+    def __init__(self, status_code: int, detail: str, code: str, headers: dict | None = None,
+                 errors: list[dict] | None = None):
         super().__init__(status_code=status_code, detail=detail, headers=headers)
         self.code = code
+        self.errors = errors  # 422 only: [{"field", "detail", "code"}]
 
 
 def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     fallback = "bad_request" if 400 <= exc.status_code < 500 else "server_error"
     code = getattr(exc, "code", None) or STATUS_CODES.get(exc.status_code, fallback)
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
-    return JSONResponse({"detail": detail, "code": code}, status_code=exc.status_code, headers=exc.headers)
+    body = {"detail": detail, "code": code}
+    if getattr(exc, "errors", None):
+        body["errors"] = exc.errors
+    return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
 
 
 def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     errors = [
         {
-            "field": str(e["loc"][-1]),
+            "field": "body" if isinstance(e["loc"][-1], int) else str(e["loc"][-1]),  # bad JSON: ("body", pos)
             "detail": "Kolom wajib diisi" if e["type"] == "missing" else "Isi kolom tidak valid",
             "code": e["type"],
         }

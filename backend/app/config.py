@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     otp_ttl_seconds: int = 300
     otp_resend_seconds: int = 60
     trusted_device_days: int = 30
+    public_base_url: str = "http://localhost:8000"
     env: Literal["dev", "test", "prod"] = "dev"
 
 

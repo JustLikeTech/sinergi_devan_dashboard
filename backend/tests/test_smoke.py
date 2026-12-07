@@ -15,8 +15,8 @@ PASSWORD = "Rahasia#123"
 @pytest.fixture
 def auth(client):
     r = client.post("/api/auth/register", json={
-        "username": "petani1", "email": "petani1@example.com", "password": PASSWORD,
-        "full_name": "Petani Satu"})
+        "user_type": "petani", "username": "petani1", "password": PASSWORD,
+        "full_name": "Petani Satu", "age_confirmed": True})
     assert r.status_code == 201, r.text
     r = client.post("/api/auth/login", json={"username": "petani1", "password": PASSWORD})
     assert r.status_code == 200, r.text
@@ -56,7 +56,7 @@ def test_register_login_me(client, auth):
     r = client.get("/api/auth/me", headers=auth)
     assert r.status_code == 200
     me = r.json()
-    assert me["username"] == "petani1" and me["role"] == "user" and me["email"] == "petani1@example.com"
+    assert me["username"] == "petani1" and me["role"] == "user"
 
 
 def test_login_wrong_password(client, auth):
@@ -88,8 +88,9 @@ def test_create_and_list_field(client, auth):
 def test_field_owner_only(client, auth, db):
     f = client.post("/api/fields", json={"name": "Petak A", "coords": _square(-7.0, 110.0)},
                     headers=auth).json()
-    client.post("/api/auth/register", json={"username": "petani2", "email": "p2@example.com",
-                                            "password": PASSWORD})
+    client.post("/api/auth/register", json={"user_type": "petani", "username": "petani2",
+                                            "password": PASSWORD, "full_name": "Petani Dua",
+                                            "age_confirmed": True})
     tok = client.post("/api/auth/login", json={"username": "petani2", "password": PASSWORD}).json()
     client.cookies.clear()
     other = {"Authorization": "Bearer " + tok["access_token"]}

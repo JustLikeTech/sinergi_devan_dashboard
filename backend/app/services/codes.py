@@ -97,8 +97,8 @@ def issue_link_token(db: Session, user: User, purpose: str, destination: str, *,
                     destination_masked=mask_email(destination), code_hash=_hmac(f"{purpose}:{token}"),
                     expires_at=now + timedelta(seconds=LINK_TTL_SECONDS), created_at=now, ip=ip))
     db.flush()
-    email_sender().send(destination, f"Buka tautan ini dalam 30 menit: "
-                                     f"{LINK_PATH.get(purpose, '/')}?token={token}")
+    url = f"{get_settings().public_base_url}{LINK_PATH.get(purpose, '/')}?token={token}"
+    email_sender().send(destination, f"Buka tautan ini dalam 30 menit: {url}")
     return token
 
 

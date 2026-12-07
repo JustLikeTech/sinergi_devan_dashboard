@@ -1,0 +1,29 @@
+def test_legal_versions(client):
+    r = client.get("/api/legal/versions")
+    assert r.status_code == 200
+    assert r.json()["privacy_notice"] == "2026-12-07" and r.json()["terms_of_use"]
+
+
+def test_health_classes_active_scheme(client):
+    r = client.get("/api/health-classes")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["code"] == "model_v4_5"
+    assert [(c["label_id"], c["color_hex"], c["is_damaged"]) for c in body["classes"]] == [
+        ("Sangat Sehat", "#1a9850", False), ("Sehat", "#91cf60", False),
+        ("Kurang Sehat", "#fee08b", False), ("Rusak", "#d73027", True),
+        ("Non Vegetasi", "#8c8c8c", False)]
+    assert float(body["classes"][0]["ndvi_min"]) == 0.6
+
+
+def test_model_versions_selectable(client):
+    r = client.get("/api/model-versions?selectable=true")
+    assert r.status_code == 200
+    assert [m["name"] for m in r.json()] == ["pix2pix_v4", "pix2pix_v3"]
+    assert "checkpoint" not in r.text
+    assert "cyclegan" not in r.text
+
+
+def test_camera_profiles(client):
+    r = client.get("/api/camera-profiles")
+    assert r.status_code == 200 and len(r.json()) == 2 and r.json()[0]["model"]

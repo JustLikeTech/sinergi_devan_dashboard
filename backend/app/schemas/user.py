@@ -7,18 +7,24 @@ Dipakai oleh app/api/auth.py untuk validasi input dan format output.
 from __future__ import annotations  # Python 3.14 annotation safety
 
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, Field
+from typing import Literal
+
+from pydantic import BaseModel, Field
 
 
 # ---- Request models ----
 
-class UserRegister(BaseModel):
-    """Body untuk POST /api/auth/register"""
-    username: str = Field(min_length=3, max_length=20, pattern=r"^[a-zA-Z0-9._]+$")
-    email: EmailStr
-    password: str = Field(min_length=6, max_length=128)
-    full_name: str | None = Field(default=None, max_length=100)
-    role: str = Field(default="user", pattern=r"^(user|admin)$")
+class RegisterIn(BaseModel):
+    """Body untuk POST /api/auth/register; isi dicek di route agar tiap masalah punya kode sendiri.
+    Kolom lain (mis. role) diabaikan."""
+    user_type: Literal["petani", "kelompok_tani", "mitra_industri"]
+    password: str
+    full_name: str = Field(min_length=1, max_length=100)
+    age_confirmed: bool | None = False
+    username: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    company_name: str | None = Field(default=None, max_length=150)
 
 
 class UserLogin(BaseModel):
@@ -36,6 +42,8 @@ class UserOut(BaseModel):
     email: str | None
     full_name: str | None
     role: str
+    user_type: str
+    status: str
     created_at: datetime
 
     model_config = {"from_attributes": True}
