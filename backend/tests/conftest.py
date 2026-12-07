@@ -19,6 +19,8 @@ for _key, _value in {
     if not _env_file.get(_key):
         os.environ.setdefault(_key, _value)
 
+os.environ["ENV"] = "test"  # overrides ENV=dev from .env: turns the rate limiter off
+
 import pytest  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
@@ -111,3 +113,17 @@ def client(db, tmp_path, monkeypatch):
         yield TestClient(api)
     finally:
         api.dependency_overrides.clear()
+
+
+@pytest.fixture
+def rate_limit_on():
+    """Enable the rate limiter for one test; counters are cleared before and after."""
+    from app.services.ratelimit import limiter
+
+    limiter.reset()
+    limiter.enabled = True
+    try:
+        yield limiter
+    finally:
+        limiter.enabled = False
+        limiter.reset()

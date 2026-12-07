@@ -1,0 +1,60 @@
+"""Satu format galat untuk seluruh API: {"detail": "<pesan>", "code": "<kode>"}."""
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+STATUS_CODES = {
+    400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict",
+    413: "too_large", 422: "validation_error", 423: "account_locked", 429: "rate_limited",
+    500: "server_error",
+}
+
+
+class ApiError(HTTPException):
+    def __init__(self, status_code: int, detail: str, code: str, headers: dict | None = None):
+        super().__init__(status_code=status_code, detail=detail, headers=headers)
+        self.code = code
+
+
+def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    code = getattr(exc, "code", None) or STATUS_CODES.get(exc.status_code, "server_error")
+    detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    return JSONResponse({"detail": detail, "code": code}, status_code=exc.status_code, headers=exc.headers)
+
+
+def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [
+        {
+            "field": str(e["loc"][-1]),
+            "detail": "Kolom wajib diisi" if e["type"] == "missing" else "Isi kolom tidak valid",
+            "code": e["type"],
+        }
+        for e in exc.errors()
+    ]
+    return JSONResponse(
+        {"detail": "Ada kolom yang perlu diperbaiki", "code": "validation_error", "errors": errors},
+        status_code=422,
+    )
+
+
+def _rate_limited(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    # shortcut: Retry-After is the whole window, not the time left; fine for a thesis site.
+    retry = str(exc.limit.limit.get_expiry())
+    return JSONResponse(
+        {"detail": "Terlalu banyak permintaan, coba lagi nanti", "code": "rate_limited"},
+        status_code=429, headers={"Retry-After": retry},
+    )
+
+
+def _server_error(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse({"detail": "Terjadi kesalahan pada server", "code": "server_error"}, status_code=500)
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(RateLimitExceeded, _rate_limited)
+    app.add_exception_handler(Exception, _server_error)

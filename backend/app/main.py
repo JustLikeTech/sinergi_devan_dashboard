@@ -21,6 +21,9 @@ from sqlalchemy.orm import Session
 from app.api import auth, cyclegan_ndvi, fields, images, orthomosaic, subplots, synthetic_ndvi
 from app.config import BACKEND_DIR, get_settings
 from app.db import get_db
+from app.errors import install_error_handlers
+from app.middleware import RequestIdMiddleware
+from app.services.ratelimit import limiter
 
 VERSION = "0.5.0"
 
@@ -35,6 +38,9 @@ origins = list(settings.allowed_origins)
 if settings.env == "dev":
     # Old frontend opened from Live Server (:5500).
     origins += ["http://localhost:5500", "http://127.0.0.1:5500"]
+app.state.limiter = limiter
+install_error_handlers(app)
+app.add_middleware(RequestIdMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
