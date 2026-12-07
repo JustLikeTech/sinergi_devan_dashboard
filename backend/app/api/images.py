@@ -432,6 +432,7 @@ def _geocode_and_update(field_id: int, lat: float, lng: float) -> None:
         geo = reverse_geocode(lat, lng)
         if not any(geo.values()):
             return  # geocode returned nothing useful, skip DB write
+        session = None
         try:
             session = SessionLocal()
             field = session.get(Field, field_id)
@@ -445,7 +446,8 @@ def _geocode_and_update(field_id: int, lat: float, lng: float) -> None:
         except Exception as e:
             print(f"[geocode] Background update failed: {e}")
         finally:
-            session.close()
+            if session is not None:
+                session.close()
 
     threading.Thread(target=_run, daemon=True).start()
 
@@ -457,6 +459,9 @@ def _find_band_file(base_name: str, band_folder: str, band_suffix: str) -> str |
     """
     from datetime import datetime
 
+    base_name = os.path.basename(base_name.replace("\\", "/"))  # client-supplied: no path parts
+    if not base_name:
+        return None
     band_dir = os.path.join(CITRA_DB_DIR, band_folder)
     if not os.path.isdir(band_dir):
         print(f"[ndvi] folder '{band_folder}' tidak ditemukan di citra_database/")

@@ -33,8 +33,8 @@ app = FastAPI(
 settings = get_settings()
 origins = list(settings.allowed_origins)
 if settings.env == "dev":
-    # Old frontend opened from Live Server (:5500) or straight from disk (file:// -> "null").
-    origins += ["http://localhost:5500", "http://127.0.0.1:5500", "null"]
+    # Old frontend opened from Live Server (:5500).
+    origins += ["http://localhost:5500", "http://127.0.0.1:5500"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,

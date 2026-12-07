@@ -84,11 +84,14 @@ def _sha256(path) -> str:
     return h.hexdigest()
 
 
-def _upsert(db: Session, model, where: dict, values: dict):
+def _upsert(db: Session, model, where: dict, values: dict, keep: tuple = ()):
+    """Insert or update; columns in `keep` are only set on insert (operator edits survive)."""
     row = db.scalar(select(model).filter_by(**where))
     if row is None:
         row = model(**where)
         db.add(row)
+    else:
+        values = {k: v for k, v in values.items() if k not in keep}
     for k, v in values.items():
         setattr(row, k, v)
     db.flush()
@@ -100,7 +103,8 @@ def seed(db: Session) -> None:
     scheme_ids = {}
     for code, (name, source, active, classes) in SCHEMES.items():
         scheme = _upsert(db, HealthClassScheme, {"code": code},
-                         {"name": name, "source_citation": source, "is_active": active})
+                         {"name": name, "source_citation": source, "is_active": active},
+                         keep=("is_active",))
         scheme_ids[code] = scheme.id
         for order, (ccode, label, lo, hi, color, damaged) in enumerate(classes, start=1):
             _upsert(db, HealthClass, {"scheme_id": scheme.id, "code": ccode},
@@ -110,12 +114,14 @@ def seed(db: Session) -> None:
         m = dict(m)
         m["scheme_id"] = scheme_ids[m.pop("scheme")]
         ckpt = BACKEND_DIR / m["checkpoint_path"]
-        m["checkpoint_sha256"] = _sha256(ckpt) if ckpt.is_file() else None
-        _upsert(db, ModelVersion, {"name": m.pop("name")}, {"metrics": {}, **m})
+        if ckpt.is_file():  # a missing checkpoint never wipes a stored hash
+            m["checkpoint_sha256"] = _sha256(ckpt)
+        _upsert(db, ModelVersion, {"name": m.pop("name")}, {"metrics": {}, **m},
+                keep=("metrics",))
     for c in CAMERAS:
         _upsert(db, CameraProfile, {"model": c["model"]}, c)
     for key, value in SETTINGS.items():
-        _upsert(db, AppSetting, {"key": key}, {"value": value})
+        _upsert(db, AppSetting, {"key": key}, {"value": value}, keep=("value",))
 
 
 PHONE_RE = re.compile(r"^\+62[0-9]{8,13}$")

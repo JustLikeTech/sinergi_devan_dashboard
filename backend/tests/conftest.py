@@ -49,9 +49,20 @@ def pg_engine(alembic_cfg):
     command.downgrade(alembic_cfg, "base")
 
 
+@pytest.fixture(scope="session")
+def app_engine(pg_engine):
+    """Engine as the runtime role sawahku_app: API tests must not run with owner powers."""
+    url = get_settings().test_database_url
+    if not url:
+        pytest.skip("TEST_DATABASE_URL (sawahku_app) not set")
+    engine = create_engine(url)
+    yield engine
+    engine.dispose()
+
+
 @pytest.fixture
-def db(pg_engine):
-    conn = pg_engine.connect()
+def db(app_engine):
+    conn = app_engine.connect()
     outer = conn.begin()
     session = Session(bind=conn, join_transaction_mode="create_savepoint")
     try:

@@ -123,3 +123,36 @@ def test_cli_seed_subprocess(pg_engine):
     r = subprocess.run([sys.executable, "-m", "app.cli", "load-samples", "x"], cwd=BACKEND_DIR,
                        capture_output=True, text=True)
     assert r.returncode == 0 and "belum tersedia (M3)" in r.stdout
+
+
+def test_reseed_preserves_operator_edits(db):
+    seed(db)
+    mv = _versions(db)["pix2pix_v4"]
+    mv.metrics = {"mae": 0.1}
+    mv.checkpoint_sha256 = "abc"  # checkpoint file absent in CI: must not be nulled
+    setting = db.scalar(select(AppSetting).where(AppSetting.key == "max_upload_mb"))
+    setting.value = 99
+    scheme = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
+    db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "model_v4_5")
+              ).is_active = False  # only one scheme may be active
+    db.flush()
+    scheme.is_active = True
+    db.flush()
+    seed(db)
+    db.refresh(mv), db.refresh(setting), db.refresh(scheme)
+    assert mv.metrics == {"mae": 0.1}
+    assert setting.value == 99 and scheme.is_active is True
+    if not (BACKEND_DIR / mv.checkpoint_path).is_file():
+        assert mv.checkpoint_sha256 == "abc"
+
+
+def test_find_band_file_rejects_path_parts(tmp_path, monkeypatch):
+    from app.api import images
+
+    (tmp_path / "MS_R").mkdir()
+    (tmp_path / "MS_R" / "x_MS_R.tif").write_text("")
+    monkeypatch.setattr(images, "CITRA_DB_DIR", str(tmp_path))
+    assert images._find_band_file("", "MS_R", "MS_R") is None
+    inside = str(tmp_path / "MS_R" / "x_MS_R.tif")
+    for name in ("a/b/x", "../../x", r"..\..\x"):  # path parts are stripped, never traversed
+        assert images._find_band_file(name, "MS_R", "MS_R") == inside

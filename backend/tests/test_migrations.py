@@ -104,10 +104,13 @@ def test_models_match_migration(pg_engine, alembic_cfg):
 # Ends at head again, so later tests still find the session schema.
 def test_upgrade_downgrade_upgrade(pg_engine, alembic_cfg):
     command.downgrade(alembic_cfg, "base")
-    with pg_engine.connect() as conn:
-        assert conn.execute(text("SELECT to_regclass('users')")).scalar() is None
-    command.upgrade(alembic_cfg, "head")
-    command.downgrade(alembic_cfg, "base")
+    try:
+        with pg_engine.connect() as conn:
+            assert conn.execute(text("SELECT to_regclass('users')")).scalar() is None
+        command.upgrade(alembic_cfg, "head")
+        command.downgrade(alembic_cfg, "base")
+    finally:
+        command.upgrade(alembic_cfg, "head")
     command.upgrade(alembic_cfg, "head")
     with pg_engine.connect() as conn:
         conn.execute(text("SELECT * FROM v_user_overview")).all()
