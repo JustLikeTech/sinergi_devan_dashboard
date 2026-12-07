@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
 
     database_url: str
+    test_database_url: str | None = None
+    owner_database_url: str | None = None
+    owner_test_database_url: str | None = None
     jwt_secret: str
     jwt_ttl_hours: int = 8
     otp_hmac_key: str
