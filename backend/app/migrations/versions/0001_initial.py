@@ -31,10 +31,13 @@ PHOTO_DATE = "COALESCE(i.captured_at, o.captured_at, a.finished_at)"
 
 VIEW_SQL = [
     # One row per live field; analysis columns are NULL until it has a completed analysis.
+    # BSD 2.2: a Lahan is summarised from its Petak, so the overviews sum is_leaf rows only.
     f"""
     CREATE VIEW v_field_latest AS
     SELECT f.id AS field_id, f.owner_id, f.parent_field_id, f.farmer_group_id, f.name,
            COALESCE(f.manual_area_ha, f.area_ha_polygon) AS field_area_ha,
+           NOT EXISTS (SELECT 1 FROM fields c
+                       WHERE c.parent_field_id = f.id AND c.deleted_at IS NULL) AS is_leaf,
            a.id AS analysis_id, a.ndvi_source, a.ndvi_mean, a.class_breakdown,
            a.damaged_pct, a.damaged_ha, a.total_area_ha, a.area_source,
            {PHOTO_DATE} AS photo_date, a.finished_at
@@ -69,9 +72,10 @@ VIEW_SQL = [
     SELECT u.id AS user_id,
            count(l.field_id) AS field_count,
            count(l.field_id) FILTER (WHERE l.parent_field_id IS NULL) AS lahan_count,
-           COALESCE(sum(l.field_area_ha) FILTER (WHERE l.parent_field_id IS NULL), 0) AS total_ha,
-           COALESCE(sum(l.damaged_ha), 0) AS damaged_ha,
-           count(l.field_id) FILTER (WHERE l.damaged_pct > rule.damaged_pct_above) AS fields_flagged,
+           COALESCE(sum(l.field_area_ha) FILTER (WHERE l.is_leaf), 0) AS total_ha,
+           COALESCE(sum(l.damaged_ha) FILTER (WHERE l.is_leaf), 0) AS damaged_ha,
+           count(l.field_id) FILTER (WHERE l.is_leaf
+                                     AND l.damaged_pct > rule.damaged_pct_above) AS fields_flagged,
            max(l.photo_date) AS latest_photo_date,
            GREATEST(
                (SELECT max(i.created_at) FROM images i
@@ -93,9 +97,10 @@ VIEW_SQL = [
     SELECT g.id AS group_id,
            count(l.field_id) AS field_count,
            count(l.field_id) FILTER (WHERE l.parent_field_id IS NULL) AS lahan_count,
-           COALESCE(sum(l.field_area_ha) FILTER (WHERE l.parent_field_id IS NULL), 0) AS total_ha,
-           COALESCE(sum(l.damaged_ha), 0) AS damaged_ha,
-           count(l.field_id) FILTER (WHERE l.damaged_pct > rule.damaged_pct_above) AS fields_flagged,
+           COALESCE(sum(l.field_area_ha) FILTER (WHERE l.is_leaf), 0) AS total_ha,
+           COALESCE(sum(l.damaged_ha) FILTER (WHERE l.is_leaf), 0) AS damaged_ha,
+           count(l.field_id) FILTER (WHERE l.is_leaf
+                                     AND l.damaged_pct > rule.damaged_pct_above) AS fields_flagged,
            max(l.photo_date) AS latest_photo_date,
            GREATEST(
                (SELECT max(i.created_at) FROM images i JOIN fields f ON f.id = i.field_id

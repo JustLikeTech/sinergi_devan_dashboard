@@ -64,6 +64,20 @@ def test_v_user_overview_flags_by_alert_rule(db, user, scheme, field_with_image)
     assert db.execute(q, {"u": user.id}).one().fields_flagged == 0
 
 
+def test_overview_counts_leaf_fields_once(db, user, scheme, field_with_image):
+    lahan, img = field_with_image  # manual_area_ha 2
+    petak = Field(owner_id=user.id, parent_field_id=lahan.id, name="Petak 1", manual_area_ha=0.5)
+    db.add(petak)
+    db.flush()
+    t = datetime.now(timezone.utc)
+    _analysis(db, user, scheme, lahan, img, "completed", t, damaged_pct=50, damaged_ha=1.0)
+    _analysis(db, user, scheme, petak, img, "completed", t, damaged_pct=40, damaged_ha=0.2)
+    row = db.execute(text("SELECT * FROM v_user_overview WHERE user_id = :u"),
+                     {"u": user.id}).one()
+    assert (float(row.total_ha), float(row.damaged_ha), row.fields_flagged) == (0.5, 0.2, 1)
+    assert (row.field_count, row.lahan_count) == (2, 1)
+
+
 def test_app_role_cannot_update_audit_logs(pg_engine):
     url = get_settings().test_database_url
     if not url:
