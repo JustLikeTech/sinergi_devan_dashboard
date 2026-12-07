@@ -1116,6 +1116,21 @@ def list_images(
     return [image_to_out(img, _field_name(db, img.field_id)) for img in db.scalars(query)]
 
 
+# Names this code writes into upload_dir(): <uuid>.jpg, <uuid>_ndvi.png, <uuid>_ndvi_stats.json,
+# <uuid>_cyclegan_ndvi(.png|_stats.json), <uuid>_synthetic_ndvi.png.
+IMAGE_FILE_RE = re.compile(r"[0-9a-f]{32}(\.jpe?g|(_synthetic|_cyclegan)?_ndvi(\.png|_stats\.json))")
+
+
+def stored_file(base, filename: str, pattern: re.Pattern) -> str:
+    """Path of a file this app generated directly inside `base`, else 404.
+    Allow-list plus resolve(): blocks '..', separators and Windows drive-relative names (D:foo)."""
+    base = base.resolve()
+    path = (base / filename).resolve()
+    if not pattern.fullmatch(filename) or path.parent != base or not path.is_file():
+        raise HTTPException(status_code=404, detail="File tidak ditemukan")
+    return str(path)
+
+
 @router.get("/file/{filename}")
 def serve_image(filename: str):
     """
@@ -1123,11 +1138,7 @@ def serve_image(filename: str):
     Header CORS eksplisit diperlukan agar canvas.toDataURL() tidak diblokir
     (canvas menjadi 'tainted' jika gambar dimuat cross-origin tanpa CORS).
     """
-    if ".." in filename or "/" in filename or "\\" in filename:
-        raise HTTPException(status_code=400, detail="Nama file tidak valid")
-    file_path = os.path.join(upload_dir(), filename)
-    if not os.path.isfile(file_path):
-        raise HTTPException(status_code=404, detail="File tidak ditemukan")
+    file_path = stored_file(upload_dir(), filename, IMAGE_FILE_RE)
     return FileResponse(file_path, headers={
         "Access-Control-Allow-Origin": "*",
         "Cross-Origin-Resource-Policy": "cross-origin",

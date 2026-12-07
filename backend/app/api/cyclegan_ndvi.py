@@ -140,7 +140,7 @@ async def analyze_rgb(
         source_image = db.get(ImageRecord, source_image_id)
         if source_image is None or source_image.deleted_at is not None:
             raise HTTPException(status_code=404, detail="RGB source image not found.")
-        if current_user.role != "admin" and source_image.uploader_id != current_user.id:
+        if source_image.uploader_id != current_user.id:  # analyze writes: owner only
             raise HTTPException(status_code=403, detail="Access denied for this RGB image.")
         if field_id is not None and source_image.field_id not in (None, field_id):
             raise HTTPException(status_code=400, detail="field_id does not match the source image.")
@@ -149,7 +149,7 @@ async def analyze_rgb(
     elif rgb_file is None:
         raise HTTPException(status_code=422, detail="Provide rgb_file or source_image_id.")
 
-    field_record: Optional[Field] = _get_field(db, field_id, current_user) if field_id is not None else None
+    field_record: Optional[Field] = _get_field(db, field_id, current_user, write=True) if field_id is not None else None
 
     allowed = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
     input_name = source_image.original_filename if source_image else (rgb_file.filename or "")

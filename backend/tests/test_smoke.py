@@ -179,3 +179,97 @@ def test_pix2pix_v4_tiled_on_small_crop():
     ndvi = model.predict_full_res(crop)
     assert ndvi.shape == (300, 300) and np.isfinite(ndvi).all()
     assert -1.0 <= float(ndvi.min()) and float(ndvi.max()) <= 1.0
+
+
+# ---- Fix round 1: file endpoints and admin writes ----
+
+BAD_NAMES = ["D:foo", "C:%5CWindows%5Cwin.ini", "..%2F..%2Fx", "%2e%2e", "D:download_kaggle_output.sh"]
+
+
+def test_file_endpoint_rejects_drive_relative_name(client, auth):
+    for name in BAD_NAMES:
+        assert client.get(f"/api/images/file/{name}").status_code == 404, name
+        assert client.get(f"/api/orthomosaic/file/{name}", headers=auth).status_code == 404, name
+
+
+@needs_sample
+def test_file_endpoints_still_serve_stored_files(client, auth):
+    img = _upload(client, auth).json()
+    assert client.get(img["image_url"]).status_code == 200
+    preview = client.get("/api/orthomosaic/", headers=auth).json()[0]["preview_url"]
+    r = client.get(preview, headers=auth)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+
+@pytest.fixture
+def admin(db):
+    from datetime import datetime, timezone
+
+    from app.models import User
+    from app.security import create_access_token
+
+    db.add(User(username="admin1", full_name="Admin", password_hash="x", role="admin",
+                status="active", age_confirmed_at=datetime.now(timezone.utc)))
+    db.flush()
+    return {"Authorization": "Bearer " + create_access_token({"sub": "admin1", "role": "admin"})}
+
+
+class _FakeModel:
+    def predict_full_res(self, img, *a, **k):
+        return np.full((img.size[1], img.size[0]), 0.5, dtype=np.float32)
+
+    predict = predict_full_res
+
+
+@pytest.fixture
+def farmer_photo(client, auth, monkeypatch):
+    """Farmer's photo on an auto-created field, with inference faked everywhere."""
+    from app.api import cyclegan_ndvi, images, synthetic_ndvi
+
+    monkeypatch.setattr(synthetic_ndvi, "_get_model", lambda: _FakeModel())
+    monkeypatch.setattr(cyclegan_ndvi, "_get_model", lambda: _FakeModel())
+    monkeypatch.setattr(images, "DISABLE_CITRA_DB", True)
+    fake = np.full((64, 48), 0.5, dtype=np.float32)
+    monkeypatch.setattr(images, "_ndvi_array_from_synthetic", lambda content: (fake, np.isfinite(fake)))
+    if not SAMPLE.is_file():
+        pytest.skip(f"sample JPEG missing: {SAMPLE}")
+    return _upload(client, auth).json()
+
+
+def _count(db):
+    return db.scalar(select(func.count()).select_from(NdviAnalysis))
+
+
+@pytest.mark.parametrize("route", ["synthetic-ndvi", "cyclegan-ndvi"])
+def test_admin_cannot_analyze_farmer_field(client, admin, farmer_photo, db, route):
+    before = _count(db)
+    latest = db.get(Field, farmer_photo["field_id"]).latest_analysis_id
+    for data in ({"source_image_id": farmer_photo["id"]},
+                 {"source_image_id": farmer_photo["id"], "field_id": farmer_photo["field_id"]}):
+        r = client.post(f"/api/{route}/analyze", headers=admin, data=data)
+        assert r.status_code in (403, 404), r.text
+    assert _count(db) == before
+    assert db.get(Field, farmer_photo["field_id"]).latest_analysis_id == latest
+
+
+def _two_rasters(client, auth, photo):
+    for _ in range(2):
+        r = client.post("/api/synthetic-ndvi/analyze", headers=auth, data={
+            "source_image_id": photo["id"], "field_id": photo["field_id"], "full_res": "true"})
+        assert r.status_code == 200, r.text
+
+
+def test_admin_cannot_delete_farmer_snapshots(client, auth, admin, farmer_photo, db):
+    _two_rasters(client, auth, farmer_photo)
+    fid = farmer_photo["field_id"]
+    assert client.delete(f"/api/synthetic-ndvi/snapshots/{fid}", headers=admin).status_code == 403
+    kept = db.scalar(select(func.count()).select_from(NdviAnalysis)
+                     .where(NdviAnalysis.field_id == fid, NdviAnalysis.ndvi_raster_path.is_not(None)))
+    assert kept == 2
+
+
+def test_admin_can_read_drift(client, auth, admin, farmer_photo):
+    _two_rasters(client, auth, farmer_photo)
+    r = client.get(f"/api/synthetic-ndvi/drift/{farmer_photo['field_id']}", headers=admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["field_id"] == farmer_photo["field_id"]

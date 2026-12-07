@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import os
 import uuid
 
@@ -30,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import get_current_user
 from app.api.fields import (bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds,
                             geom_to_coords, get_owned_field, save_analysis)
-from app.api.images import reverse_geocode
+from app.api.images import reverse_geocode, stored_file
 from app.config import upload_dir
 from app.db import get_db
 from app.models import Field, NdviAnalysis, OrthoMosaic, User
@@ -40,6 +41,8 @@ router = APIRouter(prefix="/api/orthomosaic", tags=["Orthomosaic"])
 
 KIND = {"rgb": "rgb", "ndvi": "ndvi_real"}           # old mosaic_type -> orthomosaics.kind
 MOSAIC_TYPE = {v: k for k, v in KIND.items()}
+# Names written into upload_dir("ortho"): ortho_<uuid><upload ext> and ortho_<uuid>_preview.png.
+ORTHO_FILE_RE = re.compile(r"ortho_[0-9a-f]{32}(_preview\.png|\.[A-Za-z0-9]{1,5})")
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -676,12 +679,7 @@ def serve_file(
     filename: str,
     current_user: User = Depends(get_current_user),
 ):
-    if ".." in filename or "/" in filename or "\\" in filename:
-        raise HTTPException(400, "Invalid filename")
-    path = os.path.join(upload_dir("ortho"), filename)
-    if not os.path.exists(path):
-        raise HTTPException(404, "File not found")
-    return FileResponse(path)
+    return FileResponse(stored_file(upload_dir("ortho"), filename, ORTHO_FILE_RE))
 
 
 def _owned_mosaic(db: Session, mosaic_id: int, user: User) -> OrthoMosaic:
