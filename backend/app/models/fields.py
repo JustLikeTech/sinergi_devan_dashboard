@@ -50,7 +50,8 @@ class Field(IdPk, Timestamps, Base):
     damage_causes: Mapped[Any | None] = mapped_column(JSONB)
     # fields <-> ndvi_analyses is circular, so this FK is added after both tables exist.
     latest_analysis_id: Mapped[int | None] = mapped_column(ForeignKey(
-        "ndvi_analyses.id", use_alter=True, name="fk_fields_latest_analysis", ondelete="SET NULL"))
+        "ndvi_analyses.id", use_alter=True, name="fk_fields_latest_analysis", ondelete="SET NULL"),
+        index=True)
     deleted_at: Mapped[datetime | None]
 
     owner: Mapped["User"] = relationship(back_populates="fields")  # noqa: F821

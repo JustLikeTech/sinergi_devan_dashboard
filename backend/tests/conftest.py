@@ -1,5 +1,6 @@
-"""Shared fixtures. Schema comes from Base.metadata.create_all until M1.3 switches to Alembic."""
+"""Shared fixtures. The test schema is built by `alembic upgrade head` on sawahku_test."""
 
+import argparse
 import os
 from datetime import datetime, timezone
 
@@ -26,18 +27,26 @@ from app.config import get_settings  # noqa: E402
 
 
 @pytest.fixture(scope="session")
-def pg_engine():
+def alembic_cfg():
+    from alembic.config import Config
+
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.cmd_opts = argparse.Namespace(x=["db=test"])  # env.py -> OWNER_TEST_DATABASE_URL
+    return cfg
+
+
+@pytest.fixture(scope="session")
+def pg_engine(alembic_cfg):
     url = get_settings().owner_test_database_url
     if not url:
         pytest.skip("OWNER_TEST_DATABASE_URL not set: PostgreSQL model tests need sawahku_test")
-    from app.db import Base
-    import app.models  # noqa: F401  registers every table on Base.metadata
+    from alembic import command
 
+    command.upgrade(alembic_cfg, "head")
     engine = create_engine(url)
-    Base.metadata.create_all(engine)
     yield engine
-    Base.metadata.drop_all(engine)
     engine.dispose()
+    command.downgrade(alembic_cfg, "base")
 
 
 @pytest.fixture
