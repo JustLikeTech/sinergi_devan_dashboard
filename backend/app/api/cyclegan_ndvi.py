@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import time
 import uuid
 from pathlib import Path
@@ -15,22 +14,14 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from PIL import Image
 from sqlalchemy.orm import Session
 
-from routers.auth import get_current_user
-from database import get_db
-from models import Field, Image as ImageRecord, User
-from routers.fields import calc_area_ha
+from app.api.auth import get_current_user
+from app.api.synthetic_ndvi import _area_ha, _get_field, _record_field_analysis, _source_path
+from app.config import BACKEND_DIR, get_settings, upload_dir
+from app.db import get_db
+from app.models import Field, Image as ImageRecord, User
 
 if TYPE_CHECKING:
     from cyclegan_inference import CycleGANNDVI
-
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", str(BACKEND_DIR / "uploads")))
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-
-CYCLEGAN_CHECKPOINT_PATH = Path(
-    os.getenv("CYCLEGAN_CHECKPOINT",
-              str(BACKEND_DIR / "checkpoints" / "cyclegan" / "latest_net_G_A.pth"))
-)
 
 _model: Optional["CycleGANNDVI"] = None
 
@@ -38,17 +29,14 @@ _model: Optional["CycleGANNDVI"] = None
 def _get_model() -> "CycleGANNDVI":
     global _model
     if _model is None:
-        if not CYCLEGAN_CHECKPOINT_PATH.exists():
+        checkpoint = BACKEND_DIR / get_settings().cyclegan_checkpoint
+        if not checkpoint.exists():
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=(
-                    f"CycleGAN checkpoint not found at '{CYCLEGAN_CHECKPOINT_PATH}'. "
-                    "Download latest_net_G_A.pth from Kaggle training output and place it at "
-                    "backend/checkpoints/cyclegan/latest_net_G_A.pth"
-                ),
+                detail=f"Checkpoint CycleGAN tidak ditemukan di '{checkpoint}' (CYCLEGAN_CHECKPOINT).",
             )
         from cyclegan_inference import CycleGANNDVI
-        _model = CycleGANNDVI(CYCLEGAN_CHECKPOINT_PATH, device="cpu", smooth_sigma=1.5)
+        _model = CycleGANNDVI(checkpoint, device="cpu", smooth_sigma=1.5)
     return _model
 
 
@@ -149,10 +137,10 @@ async def analyze_rgb(
     """CycleGAN RGB-to-NDVI: same interface as /api/synthetic-ndvi/analyze."""
     source_image: Optional[ImageRecord] = None
     if source_image_id is not None:
-        source_image = db.query(ImageRecord).filter(ImageRecord.id == source_image_id).first()
-        if source_image is None:
+        source_image = db.get(ImageRecord, source_image_id)
+        if source_image is None or source_image.deleted_at is not None:
             raise HTTPException(status_code=404, detail="RGB source image not found.")
-        if current_user.role != "admin" and source_image.user_id != current_user.id:
+        if current_user.role != "admin" and source_image.uploader_id != current_user.id:
             raise HTTPException(status_code=403, detail="Access denied for this RGB image.")
         if field_id is not None and source_image.field_id not in (None, field_id):
             raise HTTPException(status_code=400, detail="field_id does not match the source image.")
@@ -161,13 +149,7 @@ async def analyze_rgb(
     elif rgb_file is None:
         raise HTTPException(status_code=422, detail="Provide rgb_file or source_image_id.")
 
-    field_record: Optional[Field] = None
-    if field_id is not None:
-        field_record = db.query(Field).filter(Field.id == field_id).first()
-        if field_record is None:
-            raise HTTPException(status_code=404, detail=f"Field {field_id} not found.")
-        if current_user.role != "admin" and field_record.user_id != current_user.id:
-            raise HTTPException(status_code=403, detail="Access denied for this field.")
+    field_record: Optional[Field] = _get_field(db, field_id, current_user) if field_id is not None else None
 
     allowed = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
     input_name = source_image.original_filename if source_image else (rgb_file.filename or "")
@@ -176,7 +158,7 @@ async def analyze_rgb(
         raise HTTPException(status_code=400, detail=f"Unsupported file type '{suffix}'. Allowed: {allowed}")
 
     if source_image:
-        source_path = Path(source_image.file_path)
+        source_path = _source_path(source_image)
         if not source_path.is_file():
             raise HTTPException(status_code=404, detail="RGB source file is missing from storage.")
         if source_path.stat().st_size > 200 * 1024 * 1024:
@@ -186,9 +168,9 @@ async def analyze_rgb(
         # seconds to tens of seconds per image. Reuse a previous run's
         # colormap + stats for this exact image instead of recomputing.
         if not full_res:
-            stem = Path(source_image.stored_filename).stem
-            cached_colormap = UPLOAD_DIR / f"{stem}_cyclegan_ndvi.png"
-            cached_stats = UPLOAD_DIR / f"{stem}_cyclegan_ndvi_stats.json"
+            stem = Path(source_image.storage_path).stem
+            cached_colormap = upload_dir() / f"{stem}_cyclegan_ndvi.png"
+            cached_stats = upload_dir() / f"{stem}_cyclegan_ndvi_stats.json"
             if cached_colormap.is_file() and cached_stats.is_file():
                 with cached_stats.open("r", encoding="utf-8") as stats_file:
                     stored_stats = json.load(stats_file)
@@ -204,15 +186,11 @@ async def analyze_rgb(
                 }
                 orig_w, orig_h = Image.open(source_path).size
                 ndvi_w, ndvi_h = Image.open(cached_colormap).size
-                if field_record and stats["mean"] is not None:
-                    field_record.avg_ndvi = stats["mean"]
-                    field_record.damage_percent = stored_stats.get("non_veg")
-                    field_record.yield_per_ha = max(1.0, round(stats["mean"] * 8.5, 1))
-                    field_record.ndvi_class_json = json.dumps({
-                        key: {"pct": stored_stats.get(key), "ha": stored_stats.get(f"{key}_ha")}
-                        for key in ("non_veg", "sparse", "moderate", "dense")
-                    })
-                    db.commit()
+                _record_field_analysis(
+                    db, user_id=current_user.id, field_record=field_record,
+                    source_image=source_image, ndvi_source="synthetic_cyclegan",
+                    model_name="cyclegan_v2_2", stored_stats=stored_stats,
+                    colormap_name=cached_colormap.name)
                 return {
                     "status": "success", "model": "CycleGAN RGB->NDVI (ResNet-9, unpaired, cached)",
                     "inference_ms": 0, "original_size": f"{orig_w}x{orig_h}", "ndvi_size": f"{ndvi_w}x{ndvi_h}",
@@ -250,34 +228,25 @@ async def analyze_rgb(
     uid = uuid.uuid4().hex
     # Use a distinct _cyclegan_ndvi suffix to avoid clobbering Pix2Pix outputs
     colormap_name = (
-        f"{Path(source_image.stored_filename).stem}_cyclegan_ndvi.png"
+        f"{Path(source_image.storage_path).stem}_cyclegan_ndvi.png"
         if source_image else f"{uid}_cyclegan_ndvi.png"
     )
-    Image.fromarray(_ndvi_to_rgba(ndvi), "RGBA").save(UPLOAD_DIR / colormap_name)
+    Image.fromarray(_ndvi_to_rgba(ndvi), "RGBA").save(upload_dir() / colormap_name)
 
     stats = _classify_ndvi(ndvi)
-    area_ha = None
-    if field_record and field_record.coords_json:
-        try:
-            area_ha = calc_area_ha(json.loads(field_record.coords_json))
-        except (TypeError, ValueError, json.JSONDecodeError):
-            area_ha = None
+    area_ha = _area_ha(field_record)
     stored_stats = _stored_classification(stats, area_ha)
 
     if source_image:
-        stats_name = f"{Path(source_image.stored_filename).stem}_cyclegan_ndvi_stats.json"
-        with (UPLOAD_DIR / stats_name).open("w", encoding="utf-8") as sf:
+        stats_name = f"{Path(source_image.storage_path).stem}_cyclegan_ndvi_stats.json"
+        with (upload_dir() / stats_name).open("w", encoding="utf-8") as sf:
             json.dump(stored_stats, sf)
 
-    if field_record:
-        field_record.avg_ndvi = stats["mean"]
-        field_record.damage_percent = stored_stats["non_veg"]
-        field_record.yield_per_ha = max(1.0, round(stats["mean"] * 8.5, 1))
-        field_record.ndvi_class_json = json.dumps({
-            key: {"pct": stored_stats[key], "ha": stored_stats.get(f"{key}_ha")}
-            for key in ("non_veg", "sparse", "moderate", "dense")
-        })
-        db.commit()
+    # No ndvi array: the old CycleGAN route never kept drift snapshots.
+    _record_field_analysis(
+        db, user_id=current_user.id, field_record=field_record, source_image=source_image,
+        ndvi_source="synthetic_cyclegan", model_name="cyclegan_v2_2", stored_stats=stored_stats,
+        colormap_name=colormap_name, area_ha=area_ha)
 
     return {
         "status": "success",

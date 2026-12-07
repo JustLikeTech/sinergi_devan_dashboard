@@ -1,0 +1,58 @@
+"""
+app/main.py — Entry point FastAPI Sawahku (PostgreSQL/PostGIS)
+
+Jalankan dari folder backend/:
+    venv/Scripts/python.exe -m uvicorn app.main:app
+
+Lalu buka:
+    http://localhost:8000/              → frontend lama (same origin)
+    http://localhost:8000/api/health    → cek status server + database
+    http://localhost:8000/docs          → dokumentasi API (Swagger UI)
+
+Skema database dibuat oleh Alembic (`alembic upgrade head`), bukan di sini.
+"""
+
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.api import auth, cyclegan_ndvi, fields, images, orthomosaic, subplots, synthetic_ndvi
+from app.config import BACKEND_DIR, get_settings
+from app.db import get_db
+
+VERSION = "0.5.0"
+
+app = FastAPI(
+    title="Sawahku API",
+    description="Backend untuk sistem monitoring lahan sawah & edamame",
+    version=VERSION,
+)
+
+settings = get_settings()
+origins = list(settings.allowed_origins)
+if settings.env == "dev":
+    # Old frontend opened from Live Server (:5500) or straight from disk (file:// -> "null").
+    origins += ["http://localhost:5500", "http://127.0.0.1:5500", "null"]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+for module in (auth, fields, images, orthomosaic, subplots, synthetic_ndvi, cyclegan_ndvi):
+    app.include_router(module.router)
+
+
+@app.get("/api/health")
+def health_check(db: Session = Depends(get_db)):
+    """Server dan database hidup: {"status": "ok", "db": "ok", "version": ...}."""
+    db.execute(text("SELECT 1"))
+    return {"status": "ok", "db": "ok", "version": VERSION}
+
+
+# Mounted last so every /api route above wins over the static catch-all.
+app.mount("/", StaticFiles(directory=BACKEND_DIR.parent / "frontend", html=True), name="frontend")

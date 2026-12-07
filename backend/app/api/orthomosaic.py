@@ -1,17 +1,20 @@
 """
-routers/orthomosaic.py — Orthomosaic TIF management
+app/api/orthomosaic.py — Orthomosaic TIF management (PostgreSQL/PostGIS)
 
 Endpoints:
-    GET    /api/orthomosaic/               → list mosaics milik user
+    GET    /api/orthomosaic/               → list mosaics milik user (+ layer NDVI hasil analisis
+                                              foto tunggal / Pen Tool, sebagai mosaic_type 'ndvi')
     POST   /api/orthomosaic/upload         → upload RGB or NDVI GeoTIFF
     GET    /api/orthomosaic/file/{fname}   → serve preview PNG
     POST   /api/orthomosaic/{id}/clip/{field_id} → clip NDVI raster to field polygon
-    DELETE /api/orthomosaic/{id}           → hapus mosaic
+    DELETE /api/orthomosaic/{id}           → hapus mosaic (soft delete)
+
+kind di database: 'rgb' | 'ndvi_real'; di JSON tetap mosaic_type 'rgb' | 'ndvi'.
 """
 
 from __future__ import annotations
 
-import json
+import hashlib
 import math
 import os
 import uuid
@@ -21,19 +24,22 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from fastapi.responses import FileResponse
 from PIL import Image as PILImage
 from pydantic import BaseModel
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import Field, OrthoMosaic, User
-from routers.auth import get_current_user
-from routers.fields import field_to_out
-from routers.images import reverse_geocode
-from schemas.field import FieldOut
+from app.api.auth import get_current_user
+from app.api.fields import (bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds,
+                            geom_to_coords, get_owned_field, save_analysis)
+from app.api.images import reverse_geocode
+from app.config import upload_dir
+from app.db import get_db
+from app.models import Field, NdviAnalysis, OrthoMosaic, User
+from app.schemas.field import FieldOut
 
 router = APIRouter(prefix="/api/orthomosaic", tags=["Orthomosaic"])
 
-ORTHO_DIR = os.path.join(os.path.dirname(__file__), "..", "uploads", "ortho")
-os.makedirs(ORTHO_DIR, exist_ok=True)
+KIND = {"rgb": "rgb", "ndvi": "ndvi_real"}           # old mosaic_type -> orthomosaics.kind
+MOSAIC_TYPE = {v: k for k, v in KIND.items()}
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -57,19 +63,47 @@ class OrthoMosaicOut(BaseModel):
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
 
+def _preview_url(path: str | None) -> str | None:
+    return f"/api/orthomosaic/file/{os.path.basename(path)}" if path else None
+
+
 def _to_out(m: OrthoMosaic, field_stats: dict | None = None, field_stats_error: str | None = None) -> OrthoMosaicOut:
     return OrthoMosaicOut(
         id=m.id,
         field_id=m.field_id,
-        name=m.name,
-        mosaic_type=m.mosaic_type,
-        preview_url=f"/api/orthomosaic/file/{m.preview_filename}" if m.preview_filename else None,
-        bounds=json.loads(m.bounds_json) if m.bounds_json else None,
-        width=m.width,
-        height=m.height,
+        name=m.original_filename,
+        mosaic_type=MOSAIC_TYPE[m.kind],
+        preview_url=_preview_url(m.preview_path),
+        bounds=geom_to_bounds(m.bounds),
+        width=m.width_px,
+        height=m.height_px,
         created_at=m.created_at.isoformat(),
         field_stats=field_stats,
         field_stats_error=field_stats_error,
+    )
+
+
+def _analysis_to_out(a: NdviAnalysis) -> OrthoMosaicOut:
+    """A georeferenced NDVI analysis (single photo or Pen Tool crop) shown as an NDVI layer.
+    Its id is the analysis id (the old frontend only keys layers by field_id + type)."""
+    return OrthoMosaicOut(
+        id=a.id, field_id=a.field_id, name=f"Analisis NDVI #{a.id}", mosaic_type="ndvi",
+        preview_url=_preview_url(a.overlay_png_path), bounds=geom_to_bounds(a.overlay_bounds),
+        width=None, height=None, created_at=a.created_at.isoformat(),
+    )
+
+
+def _new_mosaic(user_id: int, field_id: int | None, mosaic_type: str, original_filename: str,
+                processed: dict) -> OrthoMosaic:
+    """OrthoMosaic row for a GeoTIFF already written by _process_tif / crop_tif_to_polygon."""
+    with open(processed["tif_path"], "rb") as f:
+        data = f.read()
+    return OrthoMosaic(
+        owner_id=user_id, field_id=field_id, kind=KIND[mosaic_type],
+        storage_path=processed["stored_name"], preview_path=processed["preview_name"],
+        original_filename=original_filename, size_bytes=len(data),
+        sha256=hashlib.sha256(data).hexdigest(), width_px=processed["width"],
+        height_px=processed["height"], bounds=bounds_to_geom(processed["bounds"]),
     )
 
 
@@ -184,10 +218,11 @@ def _process_tif(content: bytes, filename: str, mosaic_type: str) -> dict:
 
     uid          = uuid.uuid4().hex
     ext          = os.path.splitext(filename or "mosaic.tif")[1] or ".tif"
-    stored_name  = f"ortho_{uid}{ext}"
-    preview_name = f"ortho_{uid}_preview.png"
-    tif_path     = os.path.join(ORTHO_DIR, stored_name)
-    preview_path = os.path.join(ORTHO_DIR, preview_name)
+    stored_name  = f"ortho/ortho_{uid}{ext}"
+    preview_name = f"ortho/ortho_{uid}_preview.png"
+    upload_dir("ortho")
+    tif_path     = os.path.join(upload_dir(), stored_name)
+    preview_path = os.path.join(upload_dir(), preview_name)
 
     with open(tif_path, "wb") as fout:
         fout.write(content)
@@ -412,10 +447,11 @@ def crop_tif_to_polygon(tif_path: str, coords: list, mosaic_type: str) -> dict:
         bounds = _true_bounds_from_transform(out_transform, out_w, out_h)
 
         uid          = uuid.uuid4().hex
-        stored_name  = f"ortho_{uid}.tif"
-        preview_name = f"ortho_{uid}_preview.png"
-        tif_out_path = os.path.join(ORTHO_DIR, stored_name)
-        preview_path = os.path.join(ORTHO_DIR, preview_name)
+        stored_name  = f"ortho/ortho_{uid}.tif"
+        preview_name = f"ortho/ortho_{uid}_preview.png"
+        upload_dir("ortho")
+        tif_out_path = os.path.join(upload_dir(), stored_name)
+        preview_path = os.path.join(upload_dir(), preview_name)
 
         result: dict = {}
 
@@ -487,13 +523,29 @@ def list_mosaics(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    rows = (
-        db.query(OrthoMosaic)
-        .filter(OrthoMosaic.user_id == current_user.id)
+    rows = db.scalars(
+        select(OrthoMosaic)
+        .where(OrthoMosaic.owner_id == current_user.id, OrthoMosaic.deleted_at.is_(None))
         .order_by(OrthoMosaic.created_at.desc())
-        .all()
     )
-    return [_to_out(r) for r in rows]
+    layers = db.scalars(
+        select(NdviAnalysis)
+        .join(Field, Field.id == NdviAnalysis.field_id)
+        .where(NdviAnalysis.requested_by == current_user.id, Field.deleted_at.is_(None),
+               NdviAnalysis.overlay_png_path.is_not(None), NdviAnalysis.overlay_bounds.is_not(None))
+        .order_by(NdviAnalysis.created_at.desc())
+    )
+    return [_to_out(r) for r in rows] + [_analysis_to_out(a) for a in layers]
+
+
+def _clip_into_field(db: Session, field: Field, user_id: int, mosaic: OrthoMosaic, tif_path: str) -> dict:
+    """Clip an NDVI mosaic to the field polygon and record it as the field's latest analysis."""
+    stats = _clip_ndvi_stats(tif_path, geom_to_coords(field.boundary))
+    field.yield_t_per_ha = max(1.0, round(stats["avg_ndvi"] * 8.5, 1))
+    save_analysis(db, user_id=user_id, field=field, ndvi_source="real_multispectral", stats=stats,
+                  orthomosaic_id=mosaic.id, area_ha=stats["field_area_ha"],
+                  area_source="field_polygon")
+    return stats
 
 
 @router.post("/upload", response_model=OrthoMosaicOut, status_code=status.HTTP_201_CREATED)
@@ -507,6 +559,7 @@ async def upload_mosaic(
 ):
     if mosaic_type not in ("rgb", "ndvi"):
         raise HTTPException(400, "mosaic_type must be 'rgb' or 'ndvi'")
+    field = get_owned_field(db, field_id, current_user, write=True) if field_id is not None else None
 
     try:
         import rasterio  # noqa: F401
@@ -516,50 +569,21 @@ async def upload_mosaic(
     content = await file.read()
     processed = _process_tif(content, file.filename, mosaic_type)
 
-    row = OrthoMosaic(
-        user_id=current_user.id,
-        field_id=field_id,
-        name=name,
-        mosaic_type=mosaic_type,
-        stored_filename=processed["stored_name"],
-        preview_filename=processed["preview_name"],
-        bounds_json=json.dumps(processed["bounds"]),
-        width=processed["width"],
-        height=processed["height"],
-    )
+    row = _new_mosaic(current_user.id, field_id, mosaic_type, file.filename or name, processed)
     db.add(row)
     db.commit()
     db.refresh(row)
-    tif_path = processed["tif_path"]
 
     field_stats: dict | None = None
     field_stats_error: str | None = None
 
-    if mosaic_type == "ndvi" and field_id is not None:
-        field = db.query(Field).filter(
-            Field.id == field_id,
-            Field.user_id == current_user.id,
-        ).first()
-        if field is None:
-            field_stats_error = "Field not found, stats not computed"
-        else:
-            try:
-                coords = json.loads(field.coords_json)
-                stats  = _clip_ndvi_stats(tif_path, coords)
-                field.avg_ndvi = stats["avg_ndvi"]
-                field.damage_percent = stats["non_veg"]  # non-vegetated == rusak/tidak produktif
-                field.yield_per_ha = max(1.0, round(stats["avg_ndvi"] * 8.5, 1))
-                field.ndvi_class_json = json.dumps({
-                    "non_veg":  {"pct": stats["non_veg"],  "ha": stats["non_veg_ha"]},
-                    "sparse":   {"pct": stats["sparse"],   "ha": stats["sparse_ha"]},
-                    "moderate": {"pct": stats["moderate"], "ha": stats["moderate_ha"]},
-                    "dense":    {"pct": stats["dense"],    "ha": stats["dense_ha"]},
-                })
-                field.damage_hotspots_json = json.dumps(stats.get("damage_hotspots") or [])
-                db.commit()
-                field_stats = stats
-            except HTTPException as exc:
-                field_stats_error = str(exc.detail)
+    if mosaic_type == "ndvi" and field is not None:
+        try:
+            field_stats = _clip_into_field(db, field, current_user.id, row, processed["tif_path"])
+            db.commit()
+        except HTTPException as exc:
+            db.rollback()
+            field_stats_error = str(exc.detail)
 
     return _to_out(row, field_stats=field_stats, field_stats_error=field_stats_error)
 
@@ -601,65 +625,37 @@ async def upload_plot(
         geo = reverse_geocode(center_lat, center_lng)
 
         field = Field(
-            user_id=current_user.id,
+            owner_id=current_user.id,
             name=name,
             color="#888888",
-            farmer=farmer or None,
-            location=geo.get("location"),
-            provinsi=geo.get("provinsi"),
-            kabupaten=geo.get("kabupaten"),
-            kecamatan=geo.get("kecamatan"),
-            coords_json=json.dumps(coords),
+            farmer_name=farmer or None,
+            location_label=geo.get("location"),
+            province=geo.get("provinsi"),
+            regency=geo.get("kabupaten"),
+            district=geo.get("kecamatan"),
+            boundary=coords_to_geom(coords),
+            import_source="manual",
         )
         db.add(field)
         db.flush()  # assign field.id without committing yet
 
-        rgb_row = OrthoMosaic(
-            user_id=current_user.id,
-            field_id=field.id,
-            name=f"{name} (RGB)",
-            mosaic_type="rgb",
-            stored_filename=rgb_proc["stored_name"],
-            preview_filename=rgb_proc["preview_name"],
-            bounds_json=json.dumps(rgb_proc["bounds"]),
-            width=rgb_proc["width"],
-            height=rgb_proc["height"],
-        )
-        db.add(rgb_row)
+        db.add(_new_mosaic(current_user.id, field.id, "rgb", rgb_file.filename or f"{name} (RGB)",
+                           rgb_proc))
 
         if ndvi_file is not None:
             ndvi_content = await ndvi_file.read()
             ndvi_proc = _process_tif(ndvi_content, ndvi_file.filename, "ndvi")
             written_paths += [ndvi_proc["tif_path"], ndvi_proc["preview_path"]]
 
-            ndvi_row = OrthoMosaic(
-                user_id=current_user.id,
-                field_id=field.id,
-                name=f"{name} (NDVI)",
-                mosaic_type="ndvi",
-                stored_filename=ndvi_proc["stored_name"],
-                preview_filename=ndvi_proc["preview_name"],
-                bounds_json=json.dumps(ndvi_proc["bounds"]),
-                width=ndvi_proc["width"],
-                height=ndvi_proc["height"],
-            )
+            ndvi_row = _new_mosaic(current_user.id, field.id, "ndvi",
+                                   ndvi_file.filename or f"{name} (NDVI)", ndvi_proc)
             db.add(ndvi_row)
-
-            stats = _clip_ndvi_stats(ndvi_proc["tif_path"], coords)
-            field.avg_ndvi = stats["avg_ndvi"]
-            field.damage_percent = stats["non_veg"]
-            field.yield_per_ha = max(1.0, round(stats["avg_ndvi"] * 8.5, 1))
-            field.ndvi_class_json = json.dumps({
-                "non_veg":  {"pct": stats["non_veg"],  "ha": stats["non_veg_ha"]},
-                "sparse":   {"pct": stats["sparse"],   "ha": stats["sparse_ha"]},
-                "moderate": {"pct": stats["moderate"], "ha": stats["moderate_ha"]},
-                "dense":    {"pct": stats["dense"],    "ha": stats["dense_ha"]},
-            })
-            field.damage_hotspots_json = json.dumps(stats.get("damage_hotspots") or [])
+            db.flush()
+            _clip_into_field(db, field, current_user.id, ndvi_row, ndvi_proc["tif_path"])
 
         db.commit()
         db.refresh(field)
-        return field_to_out(field)
+        return field_to_out(field, db)
 
     except HTTPException:
         db.rollback()
@@ -682,10 +678,17 @@ def serve_file(
 ):
     if ".." in filename or "/" in filename or "\\" in filename:
         raise HTTPException(400, "Invalid filename")
-    path = os.path.join(ORTHO_DIR, filename)
+    path = os.path.join(upload_dir("ortho"), filename)
     if not os.path.exists(path):
         raise HTTPException(404, "File not found")
     return FileResponse(path)
+
+
+def _owned_mosaic(db: Session, mosaic_id: int, user: User) -> OrthoMosaic:
+    mosaic = db.get(OrthoMosaic, mosaic_id)
+    if not mosaic or mosaic.owner_id != user.id or mosaic.deleted_at is not None:
+        raise HTTPException(404, "Orthomosaic not found")
+    return mosaic
 
 
 @router.post("/{mosaic_id}/clip/{field_id}")
@@ -701,25 +704,16 @@ def clip_to_field(
     except ImportError:
         raise HTTPException(500, "rasterio/shapely not installed")
 
-    mosaic = db.query(OrthoMosaic).filter(
-        OrthoMosaic.id == mosaic_id,
-        OrthoMosaic.user_id == current_user.id,
-    ).first()
-    if not mosaic:
-        raise HTTPException(404, "Orthomosaic not found")
-    if mosaic.mosaic_type != "ndvi":
+    mosaic = _owned_mosaic(db, mosaic_id, current_user)
+    if mosaic.kind != "ndvi_real":
         raise HTTPException(400, "Clip requires an NDVI mosaic")
 
-    field = db.query(Field).filter(
-        Field.id == field_id,
-        Field.user_id == current_user.id,
-    ).first()
-    if not field:
+    field = db.get(Field, field_id)
+    if not field or field.owner_id != current_user.id or field.deleted_at is not None:
         raise HTTPException(404, "Field not found")
 
-    tif_path = os.path.join(ORTHO_DIR, mosaic.stored_filename)
-    coords   = json.loads(field.coords_json)
-    return _clip_ndvi_stats(tif_path, coords)
+    tif_path = os.path.join(upload_dir(), mosaic.storage_path)
+    return _clip_ndvi_stats(tif_path, geom_to_coords(field.boundary))
 
 
 @router.delete("/{mosaic_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -728,18 +722,6 @@ def delete_mosaic(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    mosaic = db.query(OrthoMosaic).filter(
-        OrthoMosaic.id == mosaic_id,
-        OrthoMosaic.user_id == current_user.id,
-    ).first()
-    if not mosaic:
-        raise HTTPException(404, "Orthomosaic not found")
-
-    for fname in (mosaic.stored_filename, mosaic.preview_filename):
-        if fname:
-            p = os.path.join(ORTHO_DIR, fname)
-            if os.path.exists(p):
-                os.remove(p)
-
-    db.delete(mosaic)
+    """Soft delete: analyses may still reference the mosaic, so its files stay on disk."""
+    _owned_mosaic(db, mosaic_id, current_user).deleted_at = func.now()
     db.commit()

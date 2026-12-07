@@ -1,7 +1,7 @@
 """
-schemas/user.py — Pydantic models untuk request & response auth
+app/schemas/user.py — Pydantic models untuk request & response auth
 
-Dipakai oleh routers/auth.py untuk validasi input dan format output.
+Dipakai oleh app/api/auth.py untuk validasi input dan format output.
 """
 
 from __future__ import annotations  # Python 3.14 annotation safety
@@ -14,7 +14,7 @@ from pydantic import BaseModel, EmailStr, Field
 
 class UserRegister(BaseModel):
     """Body untuk POST /api/auth/register"""
-    username: str = Field(min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")
+    username: str = Field(min_length=3, max_length=20, pattern=r"^[a-zA-Z0-9._]+$")
     email: EmailStr
     password: str = Field(min_length=6, max_length=128)
     full_name: str | None = Field(default=None, max_length=100)
@@ -33,7 +33,7 @@ class UserOut(BaseModel):
     """User data yang aman untuk dikembalikan (tanpa password)"""
     id: int
     username: str
-    email: str
+    email: str | None
     full_name: str | None
     role: str
     created_at: datetime

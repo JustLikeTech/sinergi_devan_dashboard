@@ -1,7 +1,7 @@
 """
-schemas/image.py — Pydantic models untuk Image upload & response
+app/schemas/image.py — Pydantic models untuk Image upload & response
 
-Dipakai oleh routers/images.py
+Dipakai oleh app/api/images.py
 """
 
 from __future__ import annotations

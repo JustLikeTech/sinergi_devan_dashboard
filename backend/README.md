@@ -60,7 +60,7 @@ pip install -r requirements.txt
 ### 4. Jalankan server
 
 ```bash
-python -m uvicorn main:app --reload
+python -m uvicorn app.main:app --reload
 ```
 
 
@@ -85,7 +85,7 @@ Setelah pertama kali setup selesai, cukup:
 ```bash
 cd testluasan/backend
 # Aktifkan venv (lihat langkah 2 di atas)
-python -m uvicorn main:app --reload
+python -m uvicorn app.main:app --reload
 ```
 
 ---

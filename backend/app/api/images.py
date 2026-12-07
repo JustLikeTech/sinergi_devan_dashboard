@@ -1,11 +1,11 @@
 """
-routers/images.py — Upload & manage drone images
+app/api/images.py — Upload & manage drone images (PostgreSQL/PostGIS)
 
 Endpoints:
     POST   /api/images/upload   → upload JPG, extract EXIF GPS, auto-link to field
     GET    /api/images           → list images (milik user yang login)
     GET    /api/images/{id}      → get satu image metadata
-    DELETE /api/images/{id}      → hapus image (file + database)
+    DELETE /api/images/{id}      → hapus image (soft delete; file tetap untuk analisis)
     GET    /api/images/file/{filename} → serve image file (untuk ditampilkan di frontend)
 
 EXIF extraction:
@@ -17,41 +17,47 @@ EXIF extraction:
 
 Auto-link:
     - Cek apakah GPS coordinate jatuh di dalam polygon field yang sudah terdaftar
+      (PostGIS ST_Contains(fields.boundary, gps_point))
     - Jika ya, otomatis set field_id
+
+Upload yang sama (sha256 sama, user sama) mengembalikan image yang sudah ada.
 """
 
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import math
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, status
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile, File, Form, status
 from fastapi.responses import FileResponse
+from geoalchemy2.shape import from_shape, to_shape
+from shapely.geometry import Point
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import User, Field, Image
-from schemas.image import ImageOut
-from routers.auth import get_current_user
+from app.api.auth import get_current_user
+from app.api.fields import WIB, _num, coords_to_geom, save_analysis
+from app.config import BACKEND_DIR, get_settings, upload_dir
+from app.db import get_db
+from app.models import User, Field, Image
+from app.schemas.image import ImageOut
 
 router = APIRouter(prefix="/api/images", tags=["Images"])
 
-# Folder penyimpanan (relatif terhadap backend/)
-UPLOAD_DIR      = os.path.join(os.path.dirname(os.path.dirname(__file__)), "uploads")
-CITRA_DB_DIR    = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "citra_database")
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+# Multispectral band files (MS_NIR / MS_R) looked up by the RGB photo's name.
+CITRA_DB_DIR    = str(BACKEND_DIR.parent / "citra_database")
 
 # Set env DISABLE_CITRA_DB=1 to force every upload past the synthetic
 # (Pix2Pix) NDVI path, for testing it in isolation from real band files.
 DISABLE_CITRA_DB = os.getenv("DISABLE_CITRA_DB") == "1"
 
-ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff"}
-MAX_FILE_SIZE = 200 * 1024 * 1024  # 200 MB
+ALLOWED_EXTENSIONS = {".jpg", ".jpeg"}  # images.mime_type CHECK allows image/jpeg only
 
 
 # ============================================================
@@ -98,11 +104,9 @@ def extract_exif(file_path: str) -> dict:
             tag = TAGS.get(tag_id, tag_id)
             exif[tag] = value
 
-        # Camera model
-        result["camera_model"] = exif.get("Model") or exif.get("Make")
-
-        # Capture date
-        result["capture_date"] = exif.get("DateTimeOriginal") or exif.get("DateTime")
+        # Camera model / capture date (EXIF strings may carry NUL padding PostgreSQL rejects)
+        result["camera_model"] = str(exif.get("Model") or exif.get("Make") or "").strip("\x00 ") or None
+        result["capture_date"] = str(exif.get("DateTimeOriginal") or exif.get("DateTime") or "").strip("\x00 ") or None
 
         # GPS data
         gps_info = exif.get("GPSInfo")
@@ -203,43 +207,22 @@ def _extract_xmp(file_path: str, result: dict):
 
 
 # ============================================================
-# Point-in-polygon (ray casting) for auto-linking
+# GPS auto-link (PostGIS)
 # ============================================================
-
-def point_in_polygon(lat: float, lng: float, polygon: list[list[float]]) -> bool:
-    """
-    Ray casting algorithm: cek apakah titik (lat, lng) berada di dalam polygon.
-    polygon: [[lat, lng], [lat, lng], ...]
-    """
-    n = len(polygon)
-    if n < 3:
-        return False
-
-    inside = False
-    j = n - 1
-    for i in range(n):
-        yi, xi = polygon[i][0], polygon[i][1]
-        yj, xj = polygon[j][0], polygon[j][1]
-        if ((yi > lat) != (yj > lat)) and (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi):
-            inside = not inside
-        j = i
-    return inside
-
 
 def find_matching_field(lat: float, lng: float, db: Session, user_id: int) -> Field | None:
     """
     Cari field milik user sendiri yang polygon-nya mengandung titik (lat, lng).
     Hanya milik user sendiri — tidak cross-user agar list petak tetap konsisten.
     """
-    fields = db.query(Field).filter(Field.user_id == user_id).all()
-    for f in fields:
-        try:
-            coords = json.loads(f.coords_json) if f.coords_json else []
-            if coords and point_in_polygon(lat, lng, coords):
-                return f
-        except (json.JSONDecodeError, TypeError):
-            continue
-    return None
+    point = func.ST_SetSRID(func.ST_MakePoint(lng, lat), 4326)
+    return db.scalars(
+        select(Field)
+        .where(Field.owner_id == user_id, Field.deleted_at.is_(None),
+               func.ST_Contains(Field.boundary, point))
+        .order_by(Field.id)
+        .limit(1)
+    ).first()
 
 
 # ============================================================
@@ -396,11 +379,12 @@ def reverse_geocode(lat: float, lng: float) -> dict:
 # ============================================================
 
 def image_to_out(img: Image, field_name: str | None = None) -> ImageOut:
-    stem = os.path.splitext(img.stored_filename)[0]
+    stored_filename = os.path.basename(img.storage_path)
+    stem = os.path.splitext(stored_filename)[0]
     ndvi_name  = stem + '_ndvi.png'
-    ndvi_path  = os.path.join(UPLOAD_DIR, ndvi_name)
+    ndvi_path  = os.path.join(upload_dir(), ndvi_name)
     ndvi_url   = f"/api/images/file/{ndvi_name}" if os.path.exists(ndvi_path) else None
-    stats_path = os.path.join(UPLOAD_DIR, stem + '_ndvi_stats.json')
+    stats_path = os.path.join(upload_dir(), stem + '_ndvi_stats.json')
     ndvi_classes = None
     if os.path.exists(stats_path):
         try:
@@ -408,26 +392,27 @@ def image_to_out(img: Image, field_name: str | None = None) -> ImageOut:
                 ndvi_classes = json.load(f)
         except Exception:
             pass
+    gps = to_shape(img.gps_point) if img.gps_point is not None else None
     return ImageOut(
         id=img.id,
-        user_id=img.user_id,
+        user_id=img.uploader_id,
         field_id=img.field_id,
         original_filename=img.original_filename,
-        stored_filename=img.stored_filename,
-        file_size=img.file_size,
-        latitude=img.latitude,
-        longitude=img.longitude,
-        altitude=img.altitude,
+        stored_filename=stored_filename,
+        file_size=img.size_bytes,
+        latitude=gps.y if gps else None,
+        longitude=gps.x if gps else None,
+        altitude=_num(img.altitude_abs_m),
         camera_model=img.camera_model,
-        capture_date=img.capture_date,
-        image_width=img.image_width,
-        image_height=img.image_height,
-        gimbal_pitch=img.gimbal_pitch,
-        gimbal_yaw=img.gimbal_yaw,
-        flight_altitude=img.flight_altitude,
-        auto_linked=img.auto_linked,
+        capture_date=(img.exif or {}).get("capture_date"),  # raw EXIF string, as before
+        image_width=img.width_px,
+        image_height=img.height_px,
+        gimbal_pitch=_num(img.gimbal_pitch_deg),
+        gimbal_yaw=_num(img.gimbal_yaw_deg),
+        flight_altitude=_num(img.altitude_rel_m),
+        auto_linked="true" if img.auto_linked else "false",
         field_name=field_name,
-        image_url=f"/api/images/file/{img.stored_filename}",
+        image_url=f"/api/images/file/{stored_filename}",
         ndvi_image_url=ndvi_url,
         ndvi_classes=ndvi_classes,
         created_at=img.created_at,
@@ -441,7 +426,7 @@ def image_to_out(img: Image, field_name: str | None = None) -> ImageOut:
 def _geocode_and_update(field_id: int, lat: float, lng: float) -> None:
     """Run reverse geocode in a background thread and patch the field row."""
     import threading
-    from database import SessionLocal
+    from app.db import SessionLocal
 
     def _run():
         geo = reverse_geocode(lat, lng)
@@ -449,12 +434,12 @@ def _geocode_and_update(field_id: int, lat: float, lng: float) -> None:
             return  # geocode returned nothing useful, skip DB write
         try:
             session = SessionLocal()
-            field = session.query(Field).filter(Field.id == field_id).first()
+            field = session.get(Field, field_id)
             if field:
-                field.location  = geo.get("location")
-                field.provinsi  = geo.get("provinsi")
-                field.kabupaten = geo.get("kabupaten")
-                field.kecamatan = geo.get("kecamatan")
+                field.location_label = geo.get("location")
+                field.province       = geo.get("provinsi")
+                field.regency        = geo.get("kabupaten")
+                field.district       = geo.get("kecamatan")
                 session.commit()
                 print(f"[geocode] Field {field_id} updated: {geo}")
         except Exception as e:
@@ -768,7 +753,7 @@ def _ndvi_array_from_synthetic(rgb_content: bytes):
         import io
         import numpy as np
         from PIL import Image as PILImage
-        from routers.synthetic_ndvi import _get_model, _preview_source_image
+        from app.api.synthetic_ndvi import _get_model, _preview_source_image
 
         model = _get_model()
         img = PILImage.open(io.BytesIO(rgb_content)).convert("RGB")
@@ -783,30 +768,27 @@ def _ndvi_array_from_synthetic(rgb_content: bytes):
         return None
 
 
-def _georeference_ndvi_array(ndvi_arr, valid_mask, footprint: dict, field_id: int, user_id: int, db, plot_name: str) -> dict | None:
+def _georeference_ndvi_array(ndvi_arr, valid_mask, footprint: dict) -> dict | None:
     """
     Georeference an already-computed NDVI array (from EITHER NIR/Red bands OR
-    a direct single-capture NDVI image — same shared step regardless of
-    source) using the RGB photo's ground footprint (4 rotated corners from
-    EXIF GPS + altitude + gimbal yaw). Registers it as this field's NDVI
-    orthomosaic so the exact same, already-tested ortho pipeline (Pen Tool
-    crop, NDVI Klasifikasi, damage hotspots) works for single captures too —
-    zero duplicated geometry/classification logic, and both NDVI sources end
-    up producing identical, consistent field-level results.
+    a direct single-capture NDVI image OR the synthetic model — same shared
+    step regardless of source) using the RGB photo's ground footprint (4
+    rotated corners from EXIF GPS + altitude + gimbal yaw). The GeoTIFF and
+    its north-up preview become the analysis' ndvi_geotiff_path /
+    overlay_png_path, so the already-tested ortho pipeline (Pen Tool crop,
+    NDVI Klasifikasi, damage hotspots) works for single captures too.
 
-    Note: the map PREVIEW of this image will be axis-aligned (Leaflet's
-    imageOverlay can't render a rotated image), so if gimbal_yaw is far from
-    0/90/180/270 the preview thumbnail may look slightly stretched into its
-    bounding box. The underlying analysis (area, NDVI stats, Pen Tool crops)
-    is unaffected by this — it's computed from the true rotated raster via
-    rasterio, not from the preview image.
+    Note: the map PREVIEW of this image is reprojected north-up (Leaflet's
+    imageOverlay can't render a rotated image). The underlying analysis
+    (area, NDVI stats, Pen Tool crops) is computed from the true rotated
+    raster via rasterio, not from the preview image.
 
-    Returns the full classification stats dict (from _classify_ndvi_pixels),
-    or None if georeferencing fails for any reason — caller should fall back
-    to the simpler average-only computation rather than fail the upload.
+    Returns {"stats": <_classify_ndvi_pixels dict>, "paths": <NdviAnalysis
+    path/bounds columns>}, or None if georeferencing fails for any reason —
+    caller should fall back to the simpler average-only computation rather
+    than fail the upload.
     """
     try:
-        import uuid
         import numpy as np
         import rasterio
         from rasterio import Affine
@@ -814,10 +796,10 @@ def _georeference_ndvi_array(ndvi_arr, valid_mask, footprint: dict, field_id: in
         # Lazy import: orthomosaic.py imports FROM this module (reverse_geocode),
         # so importing it back at module load time would be circular. Safe here
         # since by request time both modules are already fully loaded.
-        from routers.orthomosaic import (
-            ORTHO_DIR, _classify_ndvi_pixels, _ndvi_colormap, _calc_area_ha, _reproject_to_north_up,
+        from app.api.fields import bounds_to_geom
+        from app.api.orthomosaic import (
+            _classify_ndvi_pixels, _ndvi_colormap, _calc_area_ha, _reproject_to_north_up,
         )
-        from models import OrthoMosaic
 
         h, w = ndvi_arr.shape
         if h < 2 or w < 2 or not valid_mask.any():
@@ -835,10 +817,11 @@ def _georeference_ndvi_array(ndvi_arr, valid_mask, footprint: dict, field_id: in
                             (y1 - y0) / w, (y2 - y0) / h, y0)
 
         uid          = uuid.uuid4().hex
-        stored_name  = f"ortho_{uid}.tif"
-        preview_name = f"ortho_{uid}_preview.png"
-        tif_path     = os.path.join(ORTHO_DIR, stored_name)
-        preview_path = os.path.join(ORTHO_DIR, preview_name)
+        stored_name  = f"ortho/ortho_{uid}.tif"
+        preview_name = f"ortho/ortho_{uid}_preview.png"
+        upload_dir("ortho")
+        tif_path     = os.path.join(upload_dir(), stored_name)
+        preview_path = os.path.join(upload_dir(), preview_name)
 
         with rasterio.open(
             tif_path, "w", driver="GTiff", height=h, width=w, count=1,
@@ -852,34 +835,50 @@ def _georeference_ndvi_array(ndvi_arr, valid_mask, footprint: dict, field_id: in
                   "south": min(all_lats), "north": max(all_lats)}
 
         # Preview reprojected onto a north-up grid — Leaflet's imageOverlay
-        # can't rotate an image, so displaying this rotated-footprint pixel
-        # grid as-is (gimbal yaw is rarely exactly 0) would stretch it into
-        # its axis-aligned bbox, showing a visibly warped thumbnail. The
-        # stored GeoTIFF above keeps the true rotated transform for correct
-        # Pen Tool cropping; only the preview needs this correction.
+        # can't rotate an image. The stored GeoTIFF above keeps the true
+        # rotated transform for correct Pen Tool cropping.
         preview_arr, _ = _reproject_to_north_up(ndvi_arr, transform, bounds)
         preview_img = _ndvi_colormap(preview_arr, np.isfinite(preview_arr))
         if max(preview_img.size) > 3000:
             preview_img.thumbnail((3000, 3000), PILImage.LANCZOS)
         preview_img.save(preview_path, "PNG")
 
-        db.add(OrthoMosaic(
-            user_id=user_id, field_id=field_id, name=f"{plot_name} (NDVI)",
-            mosaic_type="ndvi", stored_filename=stored_name, preview_filename=preview_name,
-            bounds_json=json.dumps(bounds), width=w, height=h,
-        ))
-
         field_area_ha = _calc_area_ha(footprint["coords"])
         stats = _classify_ndvi_pixels(ndvi_arr, valid_mask, transform, field_area_ha)
         print(f"[single-capture ndvi] georeferenced ok: {w}x{h}px, avg_ndvi={stats['avg_ndvi']}")
-        return stats
+        return {"stats": stats, "paths": {
+            "ndvi_geotiff_path": stored_name, "overlay_png_path": preview_name,
+            "overlay_bounds": bounds_to_geom(bounds)}}
     except Exception as exc:
         print(f"[single-capture ndvi] georeference failed, falling back to average-only: {exc}")
         return None
 
 
+def _captured_at(exif_date: str | None) -> datetime | None:
+    # shortcut: EXIF DateTimeOriginal has no timezone; assume WIB (drones fly in Indonesia), M3 reads OffsetTime
+    try:
+        return datetime.strptime(exif_date, "%Y:%m:%d %H:%M:%S").replace(tzinfo=WIB)
+    except (TypeError, ValueError):
+        return None
+
+
+def _metadata_status(exif: dict) -> str:
+    """complete: GPS + altitude + capture time; stripped: none of those and no camera."""
+    has = [exif["latitude"] is not None, bool(exif["flight_altitude"] or exif["altitude"]),
+           exif["capture_date"] is not None]
+    if all(has):
+        return "complete"
+    return "partial" if any(has) or exif["camera_model"] else "stripped"
+
+
+def _field_name(db: Session, field_id: int | None) -> str | None:
+    f = db.get(Field, field_id) if field_id else None
+    return f.name if f else None
+
+
 @router.post("/upload", response_model=ImageOut, status_code=status.HTTP_201_CREATED)
 async def upload_image(
+    response: Response,
     file: UploadFile = File(...),
     ndvi_file: UploadFile | None = File(None),
     field_name: str | None = Form(None),
@@ -888,36 +887,50 @@ async def upload_image(
     db: Session = Depends(get_db),
 ):
     """
-    Upload gambar drone (JPG/PNG/TIFF).
+    Upload foto drone JPEG (disimpan utuh tanpa kompresi).
 
     Proses otomatis:
     1. Extract EXIF GPS + metadata
     2. Hitung ground footprint dari altitude + camera specs
     3. Reverse geocode GPS → Provinsi, Kabupaten, Kecamatan
     4. Auto-create Field dengan polygon = image footprint
-    5. Link image ke field yang baru dibuat
+    5. Link image ke field yang baru dibuat; analisis NDVI inline (sampai M3)
+
+    Foto yang sama (sha256 sama) dari user yang sama → kembalikan image lama (200).
     """
     # Validasi extension
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail=f"Format file tidak didukung ({ext}). Gunakan: {', '.join(ALLOWED_EXTENSIONS)}"
+            detail=f"Format file tidak didukung ({ext}). Gunakan: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
         )
 
     # Baca file content
     content = await file.read()
     file_size = len(content)
 
-    if file_size > MAX_FILE_SIZE:
+    max_mb = get_settings().max_upload_mb
+    if file_size > max_mb * 1024 * 1024:
         raise HTTPException(
             status_code=400,
-            detail=f"Ukuran file terlalu besar ({file_size // 1024 // 1024} MB). Maksimal: {MAX_FILE_SIZE // 1024 // 1024} MB"
+            detail=f"Ukuran file terlalu besar ({file_size // 1024 // 1024} MB). Maksimal: {max_mb} MB"
         )
+    if not content.startswith(b"\xff\xd8\xff"):
+        raise HTTPException(status_code=400, detail="File bukan foto JPEG yang valid")
+
+    sha256 = hashlib.sha256(content).hexdigest()
+    existing = db.scalars(select(Image).where(Image.uploader_id == current_user.id,
+                                              Image.sha256 == sha256)).first()
+    if existing:
+        existing.deleted_at = None  # re-uploading a deleted photo restores it
+        db.commit()
+        response.status_code = status.HTTP_200_OK
+        return image_to_out(existing, _field_name(db, existing.field_id))
 
     # Generate unique filename
     unique_name = f"{uuid.uuid4().hex}{ext}"
-    file_path = os.path.join(UPLOAD_DIR, unique_name)
+    file_path = os.path.join(upload_dir(), unique_name)
 
     # Simpan file ke disk
     with open(file_path, "wb") as f:
@@ -930,193 +943,156 @@ async def upload_image(
     print(f"[upload] EXIF: lat={exif['latitude']}, lng={exif['longitude']}, "
           f"alt={exif['altitude']}, camera={exif['camera_model']}")
 
-    # ---- Auto-create field dari image footprint ----
-    field_id = None
-    linked_field_name = None
-    auto_linked = "false"
+    has_gps = exif["latitude"] is not None and exif["longitude"] is not None
+    footprint = calc_footprint(exif)
+    img = Image(
+        uploader_id=current_user.id,
+        storage_path=unique_name,
+        original_filename=file.filename or "unknown",
+        mime_type="image/jpeg",
+        size_bytes=file_size,
+        sha256=sha256,
+        width_px=exif["image_width"],
+        height_px=exif["image_height"],
+        captured_at=_captured_at(exif["capture_date"]),
+        camera_model=exif["camera_model"],
+        gps_point=from_shape(Point(exif["longitude"], exif["latitude"]), srid=4326) if has_gps else None,
+        altitude_abs_m=exif["altitude"],
+        altitude_rel_m=exif["flight_altitude"],
+        gimbal_pitch_deg=exif["gimbal_pitch"],
+        gimbal_yaw_deg=exif["gimbal_yaw"],
+        gimbal_roll_deg=exif.get("gimbal_roll"),
+        footprint=coords_to_geom(footprint["coords"]) if footprint else None,
+        exif=exif,
+        metadata_status=_metadata_status(exif),
+    )
+    db.add(img)
 
-    if exif["latitude"] is not None and exif["longitude"] is not None:
+    # ---- Auto-create field dari image footprint ----
+    if has_gps:
         # 1. Cek apakah sudah ada field di lokasi ini
         matched = find_matching_field(exif["latitude"], exif["longitude"], db, current_user.id)
 
         if matched:
-            field_id = matched.id
-            linked_field_name = matched.name
-            auto_linked = "true"
+            img.field_id = matched.id
+            img.auto_linked = True
             print(f"[upload] Linked to existing field: {matched.name} (id={matched.id})")
-        else:
-            # 2. Hitung footprint
-            footprint = calc_footprint(exif)
+        elif footprint:
+            # 3. Generate field name: pakai dari form jika ada, lain dari counter
+            count = db.scalar(select(func.count()).select_from(Field)
+                              .where(Field.owner_id == current_user.id))
+            provided_name = (field_name or "").strip()
+            petak_name = provided_name if provided_name else f"Petak L{count + 1}"
+            if petak_name and not petak_name.startswith("Petak "):
+                petak_name = "Petak " + petak_name
 
-            if footprint:
-                # 3. Generate field name: pakai dari form jika ada, lain dari counter
-                count = db.query(Field).filter(Field.user_id == current_user.id).count()
-                provided_name = (field_name or "").strip()
-                petak_name = provided_name if provided_name else f"Petak L{count + 1}"
-                if petak_name and not petak_name.startswith("Petak "):
-                    petak_name = "Petak " + petak_name
+            provided_farmer = (farmer_name or "").strip()
+            farmer_val = provided_farmer if provided_farmer else (current_user.full_name or current_user.username)
 
-                provided_farmer = (farmer_name or "").strip()
-                farmer_val = provided_farmer if provided_farmer else (current_user.full_name or current_user.username)
-
-                # Hitung NDVI — prioritas: auto-detect dari citra_database >
-                # ndvi_file upload > synthetic (Pix2Pix RGB->NDVI model) > default.
-                # ndvi_array_data (kalau ada) dipakai SETELAH field dibuat untuk
-                # georeference penuh (Pen Tool, Klasifikasi, hotspot) — sama
-                # persis untuk SEMUA sumber (bands, file upload, ATAU sintetis).
-                ndvi_default = 0.70
-                ndvi_array_data = None
-                ndvi_is_synthetic = False
-                orig_stem = os.path.splitext(file.filename or "")[0]  # e.g. "DJI_..._D"
-                # Hapus suffix _D (atau _d) untuk dapatkan base name
-                base_name = re.sub(r'[_-][Dd]$', '', orig_stem)
-                nir_path = None if DISABLE_CITRA_DB else _find_band_file(base_name, 'MS_NIR', 'MS_NIR')
-                red_path = None if DISABLE_CITRA_DB else _find_band_file(base_name, 'MS_R',   'MS_R')
-                if nir_path and red_path:
-                    computed = _compute_ndvi_from_bands(nir_path, red_path)
-                    if computed is not None:
-                        ndvi_default = computed
-                        print(f"[ndvi] auto-detected from citra_database: {ndvi_default}")
-                    ndvi_array_data = _ndvi_array_from_bands(nir_path, red_path)
-                elif ndvi_file:
-                    ndvi_capture_content = await ndvi_file.read()
-                    computed = _compute_ndvi_from_image(ndvi_capture_content)
-                    if computed is not None:
-                        ndvi_default = computed
-                        print(f"[ndvi] from uploaded ndvi_file (average): {ndvi_default}")
-                    ndvi_array_data = _ndvi_array_from_image(ndvi_capture_content)
-                else:
-                    # No real NDVI source at all — generate one via the
-                    # trained Pix2Pix model instead of a flat guessed
-                    # default, so RGB-only uploads still get a genuine
-                    # (if synthetic) classification, not a fabricated number.
-                    synthetic = _ndvi_array_from_synthetic(content)
-                    if synthetic is not None:
-                        import numpy as np
-                        ndvi_array_data = synthetic
-                        ndvi_is_synthetic = True
-                        ndvi_default = round(float(np.mean(synthetic[0][synthetic[1]])), 4)
-                        print(f"[ndvi] synthetic (Pix2Pix) generated: avg={ndvi_default}")
-                    else:
-                        print(f"[ndvi] no bands found for '{base_name}' and synthetic model "
-                              f"unavailable, using default {ndvi_default}")
-                yield_ha = _ndvi_to_yield(ndvi_default)
-
-                # Generate NDVI colormap PNG + stats jika bands tersedia
-                damage_from_ndvi = 0.0
-                _stats_path = None
-                if nir_path and red_path:
-                    _ndvi_out = os.path.join(UPLOAD_DIR, os.path.splitext(unique_name)[0] + '_ndvi.png')
-                    _generate_ndvi_colormap(nir_path, red_path, _ndvi_out)
-                    # Baca stats yang baru disimpan untuk dapat non_veg percentage
-                    _stats_path = _ndvi_out.replace('_ndvi.png', '_ndvi_stats.json')
-                    if os.path.exists(_stats_path):
-                        try:
-                            with open(_stats_path) as _f:
-                                _s = json.load(_f)
-                            damage_from_ndvi = _s.get('non_veg', 0.0)
-                        except Exception:
-                            pass
-
-                # 4. Create field immediately (tanpa geocode agar tidak blocking)
-                new_field = Field(
-                    user_id=current_user.id,
-                    name=petak_name,
-                    color="#1D9E75",
-                    farmer=farmer_val,
-                    crop_type="rice",
-                    variety=None,
-                    status="growing",
-                    location=None,
-                    provinsi=None,
-                    kabupaten=None,
-                    kecamatan=None,
-                    special_note=("NDVI dihasilkan otomatis oleh model AI (Pix2Pix RGB->NDVI), "
-                                  "bukan dari sensor NDVI asli." if ndvi_is_synthetic else None),
-                    planted=None,
-                    harvest=None,
-                    yield_per_ha=yield_ha,
-                    avg_ndvi=ndvi_default,
-                    damage_percent=damage_from_ndvi,
-                    last_monitoring=None,
-                    coords_json=json.dumps(footprint["coords"]),
-                    damage_causes_json=json.dumps([]),
-                    weather_json=None,
-                )
-                db.add(new_field)
-                db.flush()  # assign new_field.id without committing yet — the NDVI
-                            # georeference step below needs it for the OrthoMosaic FK
-
-                # NDVI available (either citra_database bands or a direct
-                # single-capture upload): georeference it into a real
-                # orthomosaic so Pen Tool / NDVI Klasifikasi / damage hotspots
-                # work on it exactly like a true orthomosaic. Falls back to
-                # the simple average already computed above if this fails for
-                # any reason — never blocks the upload itself.
-                if ndvi_array_data is not None:
-                    ndvi_arr, ndvi_valid = ndvi_array_data
-                    full_stats = _georeference_ndvi_array(
-                        ndvi_arr, ndvi_valid, footprint, new_field.id, current_user.id, db, petak_name
-                    )
-                    if full_stats:
-                        new_field.avg_ndvi = full_stats["avg_ndvi"]
-                        new_field.damage_percent = full_stats["non_veg"]
-                        new_field.yield_per_ha = _ndvi_to_yield(full_stats["avg_ndvi"])
-                        new_field.ndvi_class_json = json.dumps({
-                            "non_veg":  {"pct": full_stats["non_veg"],  "ha": full_stats["non_veg_ha"]},
-                            "sparse":   {"pct": full_stats["sparse"],   "ha": full_stats["sparse_ha"]},
-                            "moderate": {"pct": full_stats["moderate"], "ha": full_stats["moderate_ha"]},
-                            "dense":    {"pct": full_stats["dense"],    "ha": full_stats["dense_ha"]},
-                        })
-                        new_field.damage_hotspots_json = json.dumps(full_stats.get("damage_hotspots") or [])
-
-                db.commit()
-                db.refresh(new_field)
-
-                # Enrich NDVI stats JSON with ha per class now that field area is known
-                if _stats_path and os.path.exists(_stats_path):
-                    ground_area_ha = (
-                        footprint.get("ground_w", 0) * footprint.get("ground_h", 0) / 10000
-                    )
-                    if ground_area_ha > 0:
-                        _enrich_stats_with_area(_stats_path, ground_area_ha)
-
-                field_id = new_field.id
-                linked_field_name = new_field.name
-                auto_linked = "true"
-                print(f"[upload] Auto-created field: {new_field.name} (id={new_field.id}), "
-                      f"footprint: {footprint['ground_w']:.0f}m × {footprint['ground_h']:.0f}m")
-
-                # 5. Reverse geocode di background — tidak memblokir response
-                _geocode_and_update(new_field.id, exif["latitude"], exif["longitude"])
+            # Hitung NDVI — prioritas: auto-detect dari citra_database >
+            # ndvi_file upload > synthetic (Pix2Pix RGB->NDVI model) > default.
+            # ndvi_array_data (kalau ada) dipakai SETELAH field dibuat untuk
+            # georeference penuh (Pen Tool, Klasifikasi, hotspot) — sama
+            # persis untuk SEMUA sumber (bands, file upload, ATAU sintetis).
+            ndvi_default = 0.70
+            ndvi_measured = None  # set only from a real computation, never the 0.70 guess
+            ndvi_array_data = None
+            ndvi_is_synthetic = False
+            orig_stem = os.path.splitext(file.filename or "")[0]  # e.g. "DJI_..._D"
+            # Hapus suffix _D (atau _d) untuk dapatkan base name
+            base_name = re.sub(r'[_-][Dd]$', '', orig_stem)
+            nir_path = None if DISABLE_CITRA_DB else _find_band_file(base_name, 'MS_NIR', 'MS_NIR')
+            red_path = None if DISABLE_CITRA_DB else _find_band_file(base_name, 'MS_R',   'MS_R')
+            if nir_path and red_path:
+                ndvi_measured = _compute_ndvi_from_bands(nir_path, red_path)
+                ndvi_array_data = _ndvi_array_from_bands(nir_path, red_path)
+            elif ndvi_file:
+                ndvi_capture_content = await ndvi_file.read()
+                ndvi_measured = _compute_ndvi_from_image(ndvi_capture_content)
+                ndvi_array_data = _ndvi_array_from_image(ndvi_capture_content)
             else:
-                print(f"[upload] Cannot calc footprint (missing altitude/camera data)")
+                # No real NDVI source at all — generate one via the
+                # trained Pix2Pix model instead of a flat guessed
+                # default, so RGB-only uploads still get a genuine
+                # (if synthetic) classification, not a fabricated number.
+                synthetic = _ndvi_array_from_synthetic(content)
+                if synthetic is not None:
+                    import numpy as np
+                    ndvi_array_data = synthetic
+                    ndvi_is_synthetic = True
+                    ndvi_measured = round(float(np.mean(synthetic[0][synthetic[1]])), 4)
+                    print(f"[ndvi] synthetic (Pix2Pix) generated: avg={ndvi_measured}")
+                else:
+                    print(f"[ndvi] no bands found for '{base_name}' and synthetic model "
+                          f"unavailable, using default {ndvi_default}")
+            if ndvi_measured is not None:
+                ndvi_default = ndvi_measured
 
-    # Simpan image ke database
-    img = Image(
-        user_id=current_user.id,
-        field_id=field_id,
-        original_filename=file.filename or "unknown",
-        stored_filename=unique_name,
-        file_path=file_path,
-        file_size=file_size,
-        latitude=exif["latitude"],
-        longitude=exif["longitude"],
-        altitude=exif["altitude"],
-        camera_model=exif["camera_model"],
-        capture_date=exif["capture_date"],
-        image_width=exif["image_width"],
-        image_height=exif["image_height"],
-        gimbal_pitch=exif["gimbal_pitch"],
-        gimbal_yaw=exif["gimbal_yaw"],
-        flight_altitude=exif["flight_altitude"],
-        auto_linked=auto_linked,
-    )
-    db.add(img)
+            # Generate NDVI colormap PNG + stats jika bands tersedia
+            _stats_path = None
+            if nir_path and red_path:
+                _ndvi_out = os.path.join(upload_dir(), os.path.splitext(unique_name)[0] + '_ndvi.png')
+                _generate_ndvi_colormap(nir_path, red_path, _ndvi_out)
+                _stats_path = _ndvi_out.replace('_ndvi.png', '_ndvi_stats.json')
+
+            # 4. Create field immediately (tanpa geocode agar tidak blocking)
+            new_field = Field(
+                owner_id=current_user.id,
+                name=petak_name,
+                color="#1D9E75",
+                farmer_name=farmer_val,
+                crop_type="rice",
+                status="growing",
+                yield_t_per_ha=_ndvi_to_yield(ndvi_default),
+                boundary=coords_to_geom(footprint["coords"]),
+                damage_causes=[],
+            )
+            db.add(new_field)
+            db.flush()  # field id + image id for the analysis FKs
+            img.field_id = new_field.id
+            img.auto_linked = True
+            db.flush()
+
+            # NDVI available: georeference it so Pen Tool / NDVI Klasifikasi /
+            # damage hotspots work on it exactly like a true orthomosaic. Falls
+            # back to the simple average if this fails — never blocks the upload.
+            source = "synthetic_pix2pix" if ndvi_is_synthetic else "real_multispectral"
+            model_name = "pix2pix_v4" if ndvi_is_synthetic else None
+            geo = None
+            if ndvi_array_data is not None:
+                geo = _georeference_ndvi_array(*ndvi_array_data, footprint)
+            if geo:
+                stats = geo["stats"]
+                new_field.yield_t_per_ha = _ndvi_to_yield(stats["avg_ndvi"])
+                save_analysis(db, user_id=current_user.id, field=new_field, ndvi_source=source,
+                              stats=stats, model_name=model_name, image_id=img.id,
+                              area_ha=stats["field_area_ha"], area_source="exif_estimated",
+                              **geo["paths"])
+            elif ndvi_measured is not None:
+                save_analysis(db, user_id=current_user.id, field=new_field, ndvi_source=source,
+                              stats={"avg_ndvi": ndvi_measured}, model_name=model_name,
+                              image_id=img.id)
+
+            # Enrich NDVI stats JSON with ha per class now that field area is known
+            if _stats_path and os.path.exists(_stats_path):
+                ground_area_ha = (
+                    footprint.get("ground_w", 0) * footprint.get("ground_h", 0) / 10000
+                )
+                if ground_area_ha > 0:
+                    _enrich_stats_with_area(_stats_path, ground_area_ha)
+
+            print(f"[upload] Auto-created field: {new_field.name} (id={new_field.id}), "
+                  f"footprint: {footprint['ground_w']:.0f}m × {footprint['ground_h']:.0f}m")
+
+            # 5. Reverse geocode di background — tidak memblokir response
+            db.commit()
+            _geocode_and_update(new_field.id, exif["latitude"], exif["longitude"])
+        else:
+            print(f"[upload] Cannot calc footprint (missing altitude/camera data)")
+
     db.commit()
     db.refresh(img)
-
-    return image_to_out(img, linked_field_name)
+    return image_to_out(img, _field_name(db, img.field_id))
 
 
 @router.get("", response_model=list[ImageOut])
@@ -1129,42 +1105,42 @@ def list_images(
     Daftar semua image milik user (atau semua jika admin).
     Opsional filter by field_id.
     """
-    query = db.query(Image)
+    query = select(Image).where(Image.deleted_at.is_(None)).order_by(Image.id.desc())
 
     if current_user.role != "admin":
-        query = query.filter(Image.user_id == current_user.id)
+        query = query.where(Image.uploader_id == current_user.id)
 
     if field_id is not None:
-        query = query.filter(Image.field_id == field_id)
+        query = query.where(Image.field_id == field_id)
 
-    images = query.order_by(Image.id.desc()).all()
-
-    results = []
-    for img in images:
-        fname = None
-        if img.field_id:
-            f = db.query(Field).filter(Field.id == img.field_id).first()
-            if f:
-                fname = f.name
-        results.append(image_to_out(img, fname))
-
-    return results
+    return [image_to_out(img, _field_name(db, img.field_id)) for img in db.scalars(query)]
 
 
 @router.get("/file/{filename}")
 def serve_image(filename: str):
     """
-    Serve image file langsung dari /uploads/.
+    Serve image file langsung dari folder upload.
     Header CORS eksplisit diperlukan agar canvas.toDataURL() tidak diblokir
     (canvas menjadi 'tainted' jika gambar dimuat cross-origin tanpa CORS).
     """
-    file_path = os.path.join(UPLOAD_DIR, filename)
-    if not os.path.exists(file_path):
+    if ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Nama file tidak valid")
+    file_path = os.path.join(upload_dir(), filename)
+    if not os.path.isfile(file_path):
         raise HTTPException(status_code=404, detail="File tidak ditemukan")
     return FileResponse(file_path, headers={
         "Access-Control-Allow-Origin": "*",
         "Cross-Origin-Resource-Policy": "cross-origin",
     })
+
+
+def _get_owned_image(db: Session, image_id: int, user: User, write: bool = False) -> Image:
+    img = db.get(Image, image_id)
+    if not img or img.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Image tidak ditemukan")
+    if img.uploader_id != user.id and (write or user.role != "admin"):
+        raise HTTPException(status_code=403, detail="Akses ditolak")
+    return img
 
 
 @router.get("/{image_id}", response_model=ImageOut)
@@ -1174,19 +1150,8 @@ def get_image(
     db: Session = Depends(get_db),
 ):
     """Ambil metadata satu image."""
-    img = db.query(Image).filter(Image.id == image_id).first()
-    if not img:
-        raise HTTPException(status_code=404, detail="Image tidak ditemukan")
-    if current_user.role != "admin" and img.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Akses ditolak")
-
-    fname = None
-    if img.field_id:
-        f = db.query(Field).filter(Field.id == img.field_id).first()
-        if f:
-            fname = f.name
-
-    return image_to_out(img, fname)
+    img = _get_owned_image(db, image_id, current_user)
+    return image_to_out(img, _field_name(db, img.field_id))
 
 
 @router.delete("/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -1195,18 +1160,7 @@ def delete_image(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Hapus image (file + record database)."""
-    img = db.query(Image).filter(Image.id == image_id).first()
-    if not img:
-        raise HTTPException(status_code=404, detail="Image tidak ditemukan")
-    if current_user.role != "admin" and img.user_id != current_user.id:
-        raise HTTPException(status_code=403, detail="Akses ditolak")
-
-    # Hapus file dari disk
-    if os.path.exists(img.file_path):
-        os.remove(img.file_path)
-        print(f"[delete] Removed file: {img.file_path}")
-
-    db.delete(img)
+    """Hapus image (soft delete). File tetap di disk karena analisis NDVI merujuknya."""
+    img = _get_owned_image(db, image_id, current_user, write=True)
+    img.deleted_at = func.now()
     db.commit()
-    return None

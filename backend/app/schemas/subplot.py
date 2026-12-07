@@ -1,5 +1,5 @@
 """
-schemas/subplot.py — Pydantic models untuk Pen Tool (sub-plot masking)
+app/schemas/subplot.py — Pydantic models untuk Pen Tool (sub-plot masking)
 
 SubPlot = area yang digambar manual (point-by-point) oleh user di dalam
 sebuah Field, di-clip terhadap ortomosaik NDVI field tersebut untuk

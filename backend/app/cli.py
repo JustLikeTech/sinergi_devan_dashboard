@@ -139,7 +139,7 @@ def create_admin(db: Session, username: str, email: str, phone: str, password: s
     _check_password(password)
     if db.scalar(select(User).where(User.username == username)):
         raise SystemExit("Admin sudah ada")
-    from utils.security import hash_password  # moves into app/ in M1.5
+    from app.security import hash_password
 
     now = datetime.now(timezone.utc)
     user = User(username=username, email=email, phone=phone, full_name="Administrator",

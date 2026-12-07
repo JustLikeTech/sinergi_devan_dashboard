@@ -81,3 +81,22 @@ def scheme(db):
     db.add(s)
     db.flush()
     return s
+
+
+@pytest.fixture
+def client(db, tmp_path, monkeypatch):
+    """TestClient on app.main, sharing the savepoint session; seeded; uploads in tmp_path."""
+    from fastapi.testclient import TestClient
+
+    from app import cli
+    from app.db import get_db
+    from app.main import app as api
+
+    monkeypatch.setattr(cli, "_sha256", lambda path: None)  # skip hashing 400 MB of checkpoints
+    cli.seed(db)
+    monkeypatch.setattr(get_settings(), "upload_dir", tmp_path)
+    api.dependency_overrides[get_db] = lambda: db
+    try:
+        yield TestClient(api)
+    finally:
+        api.dependency_overrides.clear()

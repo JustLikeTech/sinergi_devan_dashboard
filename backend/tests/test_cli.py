@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from app.cli import create_admin, seed
 from app.config import BACKEND_DIR
 from app.models import AppSetting, CameraProfile, HealthClassScheme, ModelVersion, User
-from utils.security import verify_password
+from app.security import verify_password
 
 SETTING_KEYS = {"max_upload_mb", "max_batch_files", "max_avatar_mb", "default_tile_overlap_px",
                 "maintenance_message", "dashboard_alert_rules", "legal_versions", "otp",

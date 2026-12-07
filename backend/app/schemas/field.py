@@ -1,7 +1,7 @@
 """
-schemas/field.py — Pydantic models untuk Field CRUD
+app/schemas/field.py — Pydantic models untuk Field CRUD
 
-Dipakai oleh routers/fields.py untuk validasi input dan format output.
+Dipakai oleh app/api/fields.py untuk validasi input dan format output.
 
 Catatan:
   - coords, damageCauses, weather disimpan sebagai JSON di database

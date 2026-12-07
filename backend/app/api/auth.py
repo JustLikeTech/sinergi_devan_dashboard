@@ -1,5 +1,5 @@
 """
-routers/auth.py — Endpoint autentikasi
+app/api/auth.py — Endpoint autentikasi
 
 Endpoints:
     POST /api/auth/register  → daftar akun baru
@@ -11,12 +11,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from datetime import datetime, timezone
+
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from database import get_db
-from models import User
-from schemas.user import UserRegister, UserLogin, UserOut, TokenResponse
-from utils.security import (
+from app.db import get_db
+from app.models import User
+from app.schemas.user import UserRegister, UserLogin, UserOut, TokenResponse
+from app.security import (
     hash_password,
     verify_password,
     create_access_token,
@@ -85,13 +88,14 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
     """
     Daftar akun baru.
 
-    - username harus unik (huruf, angka, underscore, 3-50 karakter)
+    - username harus unik (huruf, angka, titik, underscore, 3-20 karakter; disimpan huruf kecil)
     - email harus unik dan valid
     - password minimal 6 karakter
     - role selalu "user" (field role dari body diabaikan)
     """
+    username = body.username.lower()  # users.username CHECK only allows lowercase
     # Cek username sudah dipakai
-    if db.query(User).filter(User.username == body.username).first():
+    if db.query(User).filter(User.username == username).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Username sudah dipakai",
@@ -105,11 +109,15 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
         )
 
     user = User(
-        username=body.username,
+        username=username,
         email=body.email,
-        hashed_password=hash_password(body.password),
-        full_name=body.full_name,
+        password_hash=hash_password(body.password),
+        full_name=body.full_name or username,
         role="user",  # admin tidak boleh self-register
+        user_type="petani",
+        status="active",
+        # shortcut: no 21+ checkbox in old UI; M2 register enforces age_confirmed
+        age_confirmed_at=datetime.now(timezone.utc),
     )
     db.add(user)
     db.commit()
@@ -121,14 +129,16 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
 @router.post("/login", response_model=TokenResponse)
 def login(body: UserLogin, db: Session = Depends(get_db)):
     """
-    Login dengan username + password.
+    Login dengan username (atau email) + password.
 
     Returns:
         JWT access token (berlaku sesuai JWT_TTL_HOURS) + data user.
     """
-    user = db.query(User).filter(User.username == body.username).first()
+    user = db.query(User).filter(
+        or_(User.username == body.username.lower(), User.email == body.username)
+    ).first()
 
-    if not user or not verify_password(body.password, user.hashed_password):
+    if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Username atau password salah",

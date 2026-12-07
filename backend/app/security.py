@@ -1,5 +1,5 @@
 """
-utils/security.py — Password hashing & JWT token management
+app/security.py — Password hashing & JWT token management
 
 - hash_password / verify_password: bcrypt langsung (tanpa passlib)
 - create_access_token / decode_access_token: JWT via python-jose

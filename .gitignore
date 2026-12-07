@@ -14,6 +14,7 @@ venv/
 backend/data.db
 data.db
 backend/uploads/
+backend/storage/
 backend/checkpoints/**/*.pth
 backend/ndvi_snapshots/*.npy
 
