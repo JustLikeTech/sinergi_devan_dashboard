@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from PIL import Image
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.services.sessions import get_current_user
 from app.api.synthetic_ndvi import _area_ha, _get_field, _record_field_analysis, _source_path
 from app.config import BACKEND_DIR, get_settings, upload_dir
 from app.db import get_db

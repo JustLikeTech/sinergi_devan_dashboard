@@ -26,7 +26,7 @@ from shapely.geometry import Polygon, box
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.services.sessions import get_current_user
 from app.db import get_db
 from app.models import (Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic,
                         User)

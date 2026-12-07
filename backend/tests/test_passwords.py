@@ -34,3 +34,15 @@ def test_mask_phone():
 
 def test_mask_email():
     assert mask_email("budi@contoh.id") == "b•••@contoh.id"
+
+
+def test_symbol_must_be_ascii_punctuation():
+    assert "password_no_symbol" in password_problems("Abcdef1 x")  # space
+    assert "password_no_symbol" in password_problems("Abcdefé1")  # accented letter
+    assert "password_no_symbol" not in password_problems("Abcdef1_")
+
+
+@pytest.mark.parametrize("raw", ["+62 0812 3456 7890", "0062812345678900", "620812345678", "0062 812 3456 7890"])
+def test_normalize_phone_rejects_zero_after_62_and_00(raw):
+    with pytest.raises(ValueError, match="phone_invalid"):
+        normalize_phone(raw)

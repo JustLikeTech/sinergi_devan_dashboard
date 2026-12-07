@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.services.sessions import get_current_user
 from app.api.fields import (bounds_to_geom, cascade_delete_field, coords_to_geom, geom_to_coords,
                             get_owned_field, save_analysis)
 from app.api.orthomosaic import _new_mosaic, crop_tif_to_polygon

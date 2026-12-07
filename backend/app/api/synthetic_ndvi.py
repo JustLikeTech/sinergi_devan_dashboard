@@ -19,7 +19,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.services.sessions import get_current_user
 from app.api.fields import save_analysis
 from app.config import BACKEND_DIR, get_settings, upload_dir
 from app.db import get_db

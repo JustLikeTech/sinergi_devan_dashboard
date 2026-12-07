@@ -20,6 +20,7 @@ def auth(client):
     assert r.status_code == 201, r.text
     r = client.post("/api/auth/login", json={"username": "petani1", "password": PASSWORD})
     assert r.status_code == 200, r.text
+    client.cookies.clear()  # tests pick the user by Bearer; the cookie would win
     return {"Authorization": "Bearer " + r.json()["access_token"]}
 
 
@@ -90,6 +91,7 @@ def test_field_owner_only(client, auth, db):
     client.post("/api/auth/register", json={"username": "petani2", "email": "p2@example.com",
                                             "password": PASSWORD})
     tok = client.post("/api/auth/login", json={"username": "petani2", "password": PASSWORD}).json()
+    client.cookies.clear()
     other = {"Authorization": "Bearer " + tok["access_token"]}
     assert client.get(f"/api/fields/{f['id']}", headers=other).status_code == 403
     assert client.get("/api/fields", headers=other).json() == []
@@ -206,12 +208,13 @@ def admin(db):
     from datetime import datetime, timezone
 
     from app.models import User
-    from app.security import create_access_token
+    from app.services.sessions import create_session_token
 
-    db.add(User(username="admin1", full_name="Admin", password_hash="x", role="admin",
-                status="active", age_confirmed_at=datetime.now(timezone.utc)))
+    u = User(username="admin1", full_name="Admin", password_hash="x", role="admin",
+             status="active", age_confirmed_at=datetime.now(timezone.utc))
+    db.add(u)
     db.flush()
-    return {"Authorization": "Bearer " + create_access_token({"sub": "admin1", "role": "admin"})}
+    return {"Authorization": "Bearer " + create_session_token(u)}
 
 
 class _FakeModel:

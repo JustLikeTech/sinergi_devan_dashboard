@@ -30,6 +30,8 @@ def hash_password(plain: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     """Verifikasi plaintext password terhadap hash bcrypt."""
+    if len(plain.encode("utf-8")) > 72:  # bcrypt limit; checkpw would raise
+        return False
     return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
 
 

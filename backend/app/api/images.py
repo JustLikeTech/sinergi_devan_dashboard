@@ -41,7 +41,7 @@ from shapely.geometry import Point
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.services.sessions import get_current_user
 from app.api.fields import WIB, _num, coords_to_geom, save_analysis
 from app.config import BACKEND_DIR, get_settings, upload_dir
 from app.db import get_db

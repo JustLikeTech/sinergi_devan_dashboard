@@ -1,10 +1,10 @@
 from app.models import AuditLog
-from app.security import create_access_token
+from app.services.sessions import create_session_token
 from app.services.audit import audit
 
 
 def _auth(user):
-    return {"Authorization": f"Bearer {create_access_token({'sub': user.username})}"}
+    return {"Authorization": f"Bearer {create_session_token(user)}"}
 
 
 def test_404_body_has_code(client, user):
@@ -54,3 +54,13 @@ def test_rate_limit_429(rate_limit_on):
     assert c.get("/p").status_code == 200
     r = c.get("/p")
     assert r.status_code == 429 and r.json()["code"] == "rate_limited" and "Retry-After" in r.headers
+
+
+def test_405_and_other_4xx_codes(client):
+    r = client.delete("/api/health")
+    assert r.status_code == 405 and r.json()["code"] == "method_not_allowed"
+    from fastapi import HTTPException
+
+    from app.errors import _http_error
+
+    assert b"bad_request" in _http_error(None, HTTPException(418, "x")).body

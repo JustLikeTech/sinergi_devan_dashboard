@@ -28,7 +28,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.auth import get_current_user
+from app.services.sessions import get_current_user
 from app.api.fields import (bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds,
                             geom_to_coords, get_owned_field, save_analysis)
 from app.api.images import reverse_geocode, stored_file

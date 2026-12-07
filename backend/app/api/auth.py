@@ -9,8 +9,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from datetime import datetime, timezone
 
 from sqlalchemy import or_
@@ -22,64 +21,12 @@ from app.schemas.user import UserRegister, UserLogin, UserOut, TokenResponse
 from app.security import (
     hash_password,
     verify_password,
-    create_access_token,
-    decode_access_token,
+)
+from app.services.sessions import (
+    clear_session_cookie, create_session_token, get_current_user, set_session_cookie,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
-
-# HTTPBearer: Swagger UI akan menampilkan satu input box untuk token.
-# Lebih simpel dari OAuth2PasswordBearer (yang menampilkan form username/password).
-bearer_scheme = HTTPBearer()
-
-
-# ---- Dependency: ambil current user dari token ----
-def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
-) -> User:
-    """
-    Dependency yang memvalidasi JWT token dan mengembalikan User object.
-    Dipakai oleh endpoint yang butuh autentikasi.
-    """
-    token = credentials.credentials
-    payload = decode_access_token(token)
-    if payload is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token tidak valid atau sudah kedaluwarsa",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    username: str | None = payload.get("sub")
-    if username is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token tidak valid",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = db.query(User).filter(User.username == username).first()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User tidak ditemukan",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    return user
-
-
-# ---- Dependency: hanya admin ----
-def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    """Dependency yang memastikan user adalah admin."""
-    if current_user.role != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Akses ditolak: hanya admin yang diizinkan",
-        )
-    return current_user
-
 
 # ---- Endpoints ----
 
@@ -127,7 +74,7 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(body: UserLogin, db: Session = Depends(get_db)):
+def login(body: UserLogin, response: Response, db: Session = Depends(get_db)):
     """
     Login dengan username (atau email) + password.
 
@@ -144,12 +91,20 @@ def login(body: UserLogin, db: Session = Depends(get_db)):
             detail="Username atau password salah",
         )
 
-    token = create_access_token(data={"sub": user.username, "role": user.role})
+    token = create_session_token(user)
+    set_session_cookie(response, token)
 
     return TokenResponse(
         access_token=token,
         user=UserOut.model_validate(user),
     )
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout():
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookie(response)
+    return response
 
 
 @router.get("/me", response_model=UserOut)

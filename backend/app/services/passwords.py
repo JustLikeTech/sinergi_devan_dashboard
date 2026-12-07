@@ -1,6 +1,7 @@
 """Aturan kata sandi, normalisasi dan penyamaran nomor/email."""
 
 import re
+import string
 from pathlib import Path
 
 # Compiled list of well-known weak passwords (English and Indonesian), not exhaustive.
@@ -19,7 +20,7 @@ def password_problems(pw: str) -> list[str]:
     for code, pattern in (("upper", r"[A-Z]"), ("lower", r"[a-z]"), ("digit", r"[0-9]")):
         if not re.search(pattern, pw):
             problems.append(f"password_no_{code}")
-    if not re.search(r"[^A-Za-z0-9]", pw):
+    if not any(c in string.punctuation for c in pw):
         problems.append("password_no_symbol")
     if pw.lower() in COMMON:
         problems.append("password_common")
@@ -32,7 +33,7 @@ def normalize_phone(raw: str) -> str:
         digits = digits[1:]
     elif digits.startswith("0"):
         digits = "62" + digits[1:]
-    if not re.fullmatch(r"62[0-9]{8,13}", digits):
+    if not re.fullmatch(r"62[1-9][0-9]{7,12}", digits):
         raise ValueError("phone_invalid")
     return "+" + digits
 

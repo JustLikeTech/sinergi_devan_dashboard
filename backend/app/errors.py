@@ -7,7 +7,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 STATUS_CODES = {
-    400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 409: "conflict",
+    400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict",
     413: "too_large", 422: "validation_error", 423: "account_locked", 429: "rate_limited",
     500: "server_error",
 }
@@ -20,7 +20,8 @@ class ApiError(HTTPException):
 
 
 def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    code = getattr(exc, "code", None) or STATUS_CODES.get(exc.status_code, "server_error")
+    fallback = "bad_request" if 400 <= exc.status_code < 500 else "server_error"
+    code = getattr(exc, "code", None) or STATUS_CODES.get(exc.status_code, fallback)
     detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
     return JSONResponse({"detail": detail, "code": code}, status_code=exc.status_code, headers=exc.headers)
 
