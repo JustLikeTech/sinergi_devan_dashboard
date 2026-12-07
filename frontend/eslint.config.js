@@ -26,7 +26,8 @@ module.exports = [
         API_BASE: 'readonly',
         getToken: 'readonly',
         getUser: 'readonly',
-        requireAuth: 'readonly'
+        requireAuth: 'readonly',
+        clearAuth: 'readonly'
       }
     }
   }

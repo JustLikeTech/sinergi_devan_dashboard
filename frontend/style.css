@@ -512,6 +512,49 @@ body.drawing .leaflet-interactive { cursor: crosshair !important; }
   background: #1D9E75;
   color: #fff;
 }
+#layer-toggle button.is-generating {
+  cursor: progress;
+  opacity: 0.8;
+}
+
+/* Model toggle (below layer toggle, visible only when NDVI mode is active) */
+#ndvi-model-toggle {
+  position: absolute;
+  top: 50px;
+  right: 14px;
+  z-index: 1000;
+  display: none;
+  align-items: center;
+  background: #fff;
+  border: 1px solid #e0e0db;
+  border-radius: 8px;
+  padding: 3px 4px 3px 8px;
+  gap: 2px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+#ndvi-model-toggle.visible { display: inline-flex; }
+.ndvi-model-label {
+  font-size: 10px;
+  color: #888;
+  font-weight: 500;
+  margin-right: 2px;
+  white-space: nowrap;
+}
+#ndvi-model-toggle button {
+  background: transparent;
+  border: none;
+  color: #555;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+#ndvi-model-toggle button:hover { background: #f4f4f0; color: #111; }
+#ndvi-model-toggle button.active { background: #1D9E75; color: #fff; }
+#ndvi-model-toggle button.is-generating { cursor: progress; opacity: 0.8; }
 
 /* Measure tool button (top-left) — standalone "ukur luas", separate from Pen Tool */
 #measure-tool-btn {

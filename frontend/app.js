@@ -466,6 +466,7 @@ function toggleFieldVisibility(fieldId, event) {
   // sembunyikan/tampilkan gambar itu juga — bukan cuma outline poligonnya.
   if (typeof _syncOrthoOpacity === 'function') _syncOrthoOpacity();
   if (typeof _repaintPolygons === 'function') _repaintPolygons();
+  if (!nowHidden && currentLayer === 'ndvi') ensureSyntheticNdviLayers();
 }
 
 // ---- Aktifkan & tampilkan detail satu field (Wireframe Desain 2) ----
@@ -863,6 +864,195 @@ function setLayer(layer) {
 
   // update legend
   rebuildLegend();
+
+  // Show / hide model toggle
+  var modelToggle = document.getElementById('ndvi-model-toggle');
+  if (modelToggle) modelToggle.classList.toggle('visible', layer === 'ndvi');
+
+  // RGB-only captures do not have an NDVI overlay yet. Generate it lazily
+  // when the user explicitly asks for NDVI mode, then keep it cached by the
+  // backend under the source image's stable filename for future reloads.
+  if (layer === 'ndvi') ensureSyntheticNdviLayers();
+}
+
+var currentNdviModel = 'pix2pix';  // 'pix2pix' | 'cyclegan'
+var _syntheticNdviCache = {};       // `${imgId}:${model}` → colormap_url
+var _syntheticNdviPending = {};     // `${imgId}:${model}` → Promise
+var _syntheticNdviBatch = null;
+
+function _setSyntheticNdviBusy(busy) {
+  var btn = document.querySelector('#layer-toggle button[data-layer="ndvi"]');
+  if (!btn) return;
+  btn.classList.toggle('is-generating', busy);
+  btn.textContent = busy ? 'NDVIâ€¦' : 'NDVI';
+}
+
+function setNdviModel(model) {
+  if (model !== 'pix2pix' && model !== 'cyclegan') return;
+  if (model === currentNdviModel) return;
+  currentNdviModel = model;
+
+  // Update button states
+  document.querySelectorAll('#ndvi-model-toggle button').forEach(function(btn) {
+    btn.classList.toggle('active', btn.dataset.model === model);
+  });
+
+  // Cancel any in-progress batch
+  _syntheticNdviBatch = null;
+
+  // For each image: if a cached result exists for the new model, apply it
+  // immediately; otherwise clear ndviImageUrl so generation fires again.
+  var regenNeeded = false;
+  IMAGES.forEach(function(img) {
+    if (img._hasRealNdvi) return;  // real sensor NDVI — don't touch
+    var cacheKey = img.id + ':' + model;
+    if (_syntheticNdviCache[cacheKey]) {
+      img.ndviImageUrl = _syntheticNdviCache[cacheKey];
+      overlayImageOnField(img);
+    } else {
+      img.ndviImageUrl = null;
+      // Remove stale NDVI overlay for this field so it gets recreated
+      if (img.fieldId && fieldNdviOverlays[img.fieldId]) {
+        if (typeof map !== 'undefined') map.removeLayer(fieldNdviOverlays[img.fieldId]);
+        delete fieldNdviOverlays[img.fieldId];
+      }
+      regenNeeded = true;
+    }
+  });
+
+  var label = model === 'cyclegan' ? 'CycleGAN (ResNet-9)' : 'Pix2Pix (U-Net)';
+  showToast('Model NDVI: ' + label);
+
+  if (currentLayer === 'ndvi' && regenNeeded) ensureSyntheticNdviLayers();
+}
+
+function _applySyntheticNdviResult(img, data) {
+  img.ndviImageUrl = data.colormap_url;
+  img.ndviClasses = data.ndvi_classes || null;
+
+  var field = FIELDS.find(function(item) { return item.id === img.fieldId; });
+  var stats = data.ndvi_stats || {};
+  if (field && stats.mean != null) {
+    field.avgNDVI = stats.mean;
+    field.healthCategory = deriveHealth(stats.mean);
+    var stored = data.ndvi_classes || {};
+    var areaHa = field.areaHa || 0;
+    field.damagePercent = stored.non_veg != null ? stored.non_veg : field.damagePercent;
+    field.ndviClassification = {};
+    ['non_veg', 'sparse', 'moderate', 'dense'].forEach(function(key) {
+      var pct = stored[key];
+      field.ndviClassification[key] = {
+        pct: pct,
+        ha: stored[key + '_ha'] != null ? stored[key + '_ha'] : (pct != null ? pct / 100 * areaHa : null)
+      };
+    });
+  }
+
+  // Reuse the exact field bounds/yaw path used by persisted image overlays.
+  overlayImageOnField(img);
+  if (field && polygons[field.id]) polygons[field.id].setStyle(getStyle(field, field.id === activeId));
+  if (field && activeId === field.id) activateField(field.id);
+}
+
+function _generateSyntheticNdvi(img) {
+  var model = currentNdviModel;
+  var cacheKey = img.id + ':' + model;
+
+  // Serve from in-memory cache (avoids re-inference when switching back)
+  if (_syntheticNdviCache[cacheKey]) {
+    img.ndviImageUrl = _syntheticNdviCache[cacheKey];
+    overlayImageOnField(img);
+    return Promise.resolve({ colormap_url: _syntheticNdviCache[cacheKey] });
+  }
+
+  if (_syntheticNdviPending[cacheKey]) return _syntheticNdviPending[cacheKey];
+
+  var token = getToken();
+  if (!token) return Promise.reject(new Error('Sesi habis, silakan login ulang'));
+
+  var endpoint = model === 'cyclegan'
+    ? '/api/cyclegan-ndvi/analyze'
+    : '/api/synthetic-ndvi/analyze';
+
+  var formData = new FormData();
+  formData.append('source_image_id', img.id);
+  if (img.fieldId != null) formData.append('field_id', img.fieldId);
+  if (img.latitude != null) formData.append('latitude', img.latitude);
+  if (img.longitude != null) formData.append('longitude', img.longitude);
+  if (img.flightAltitude != null) formData.append('altitude_m', img.flightAltitude);
+  if (img.gimbalYaw != null) formData.append('gimbal_yaw', img.gimbalYaw);
+
+  var request = fetch(FIELDS_API_BASE + endpoint, {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + token },
+    body: formData
+  })
+  .then(function(res) {
+    if (res.ok) return res.json();
+    return res.json().catch(function() { return {}; }).then(function(body) {
+      throw new Error(body.detail || ('NDVI ' + model + ' gagal: HTTP ' + res.status));
+    });
+  })
+  .then(function(data) {
+    _syntheticNdviCache[cacheKey] = data.colormap_url;
+    _applySyntheticNdviResult(img, data);
+    return data;
+  })
+  .finally(function() {
+    delete _syntheticNdviPending[cacheKey];
+  });
+
+  _syntheticNdviPending[cacheKey] = request;
+  return request;
+}
+
+function ensureSyntheticNdviLayers() {
+  if (_syntheticNdviBatch) return _syntheticNdviBatch;
+
+  var seenFields = {};
+  var candidates = IMAGES.filter(function(img) {
+    if (!img.fieldId || _hiddenFieldIds[img.fieldId]) return false;
+    if (seenFields[img.fieldId]) return false;
+    // Skip if this field already has a real orthomosaic NDVI layer
+    if (typeof _orthoSlots !== 'undefined' && _orthoSlots[img.fieldId + ':ndvi']) return false;
+    // Skip if already have a cached result for current model
+    if (_syntheticNdviCache[img.id + ':' + currentNdviModel]) return false;
+    // Skip if already has a real sensor NDVI (not synthetic)
+    if (img._hasRealNdvi) return false;
+    seenFields[img.fieldId] = true;
+    return true;
+  });
+  if (!candidates.length) return Promise.resolve([]);
+
+  _setSyntheticNdviBusy(true);
+  // Run one at a time, not Promise.all: the backend does CPU-only GAN
+  // inference on a 2-core machine, so concurrent requests just contend
+  // for the same cores instead of finishing faster. Sequential also lets
+  // us show real "n/total" progress instead of one opaque toast.
+  var results = [];
+  _syntheticNdviBatch = candidates.reduce(function(chain, img, index) {
+    return chain.then(function() {
+      showToast('Membuat NDVI sintetis (' + (index + 1) + '/' + candidates.length + ')â€¦');
+      return _generateSyntheticNdvi(img).then(function() {
+        results.push({ ok: true });
+      }).catch(function(error) {
+        console.error('[synthetic NDVI] image', img.id, error);
+        results.push({ ok: false, error: error });
+      });
+    });
+  }, Promise.resolve())
+  .then(function() {
+    var successes = results.filter(function(result) { return result.ok; }).length;
+    var failures = results.length - successes;
+    if (successes) showToast(successes + ' layer NDVI sintetis berhasil dibuat');
+    if (failures) showToast(failures + ' layer NDVI gagal dibuat â€” lihat console');
+    return results;
+  })
+  .finally(function() {
+    _syntheticNdviBatch = null;
+    _setSyntheticNdviBusy(false);
+  });
+  return _syntheticNdviBatch;
 }
 
 function rebuildLegend() {
@@ -1909,7 +2099,8 @@ function deleteActiveField() {
 
 // ---- Map API image response ke format JS ----
 function apiImageToJS(img) {
-  return {
+  var ndviUrl = img.ndvi_image_url || null;
+  var mapped = {
     id:               img.id,
     userId:           img.user_id,
     fieldId:          img.field_id,
@@ -1929,10 +2120,24 @@ function apiImageToJS(img) {
     autoLinked:       img.auto_linked,
     fieldName:        img.field_name,
     imageUrl:         img.image_url,
-    ndviImageUrl:     img.ndvi_image_url || null,
-    ndviClasses:      img.ndvi_classes   || null,
-    createdAt:        img.created_at
+    ndviImageUrl:     ndviUrl,
+    ndviClasses:      img.ndvi_classes || null,
+    createdAt:        img.created_at,
+    // True only for real-sensor NDVI (uploaded .tif NDVI file), not AI-generated.
+    // AI-generated files always end in '_ndvi.' or '_cyclegan_ndvi.' in the URL.
+    _hasRealNdvi: !!(ndviUrl) &&
+                  !ndviUrl.includes('_ndvi.') &&
+                  !ndviUrl.includes('_cyclegan_ndvi.'),
   };
+  // Pre-populate model caches so switching back restores saved results instantly.
+  if (ndviUrl) {
+    if (ndviUrl.includes('_cyclegan_ndvi.')) {
+      _syntheticNdviCache[img.id + ':cyclegan'] = ndviUrl;
+    } else if (ndviUrl.includes('_ndvi.')) {
+      _syntheticNdviCache[img.id + ':pix2pix'] = ndviUrl;
+    }
+  }
+  return mapped;
 }
 
 // ---- Load images dari API ----
@@ -2099,6 +2304,7 @@ function renderFieldImageOverlays() {
   IMAGES.forEach(function(img) { overlayImageOnField(img); });
 
   console.log('[overlay] Rendered', Object.keys(fieldsWithImages).length, 'permanent image overlays');
+  if (currentLayer === 'ndvi') ensureSyntheticNdviLayers();
 }
 
 // ---- Pre-rotate image pada canvas lalu overlay ke peta (sekali, permanent) ----
@@ -2823,8 +3029,8 @@ function _startOrthoPlotUpload() {
       _setUMProgress(null, 0);
       _umUploadDone = false;
       hideUploadFloat();
-      var selesaiBtn = document.getElementById('um-selesai');
-      if (selesaiBtn) { selesaiBtn.disabled = false; selesaiBtn.textContent = 'Mulai Upload'; }
+      var retryBtn = document.getElementById('um-selesai');
+      if (retryBtn) { retryBtn.disabled = false; retryBtn.textContent = 'Mulai Upload'; }
       var msg = 'Upload petak gagal';
       try { msg = JSON.parse(xhr.responseText).detail || msg; } catch(e) {}
       showToast(msg);

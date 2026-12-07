@@ -72,6 +72,13 @@
         <button type="button" data-layer="ndvi" onclick="setLayer('ndvi')">NDVI</button>
       </div>
 
+      <!-- Model toggle (shown below layer toggle when NDVI mode is active) -->
+      <div id="ndvi-model-toggle" title="Pilih model AI untuk NDVI sintetis">
+        <span class="ndvi-model-label">Model AI:</span>
+        <button type="button" data-model="pix2pix" class="active" onclick="setNdviModel('pix2pix')">Pix2Pix</button>
+        <button type="button" data-model="cyclegan" onclick="setNdviModel('cyclegan')">CycleGAN</button>
+      </div>
+
       <!-- Measure tool (top-left) — standalone area measurement on the base
            map itself, like Google Maps' "ukur luas". Independent of Area
            Masking (Pen Tool): no field required, no NDVI, pure geometry. -->

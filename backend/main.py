@@ -24,6 +24,8 @@ from routers import fields as fields_router
 from routers import images as images_router
 from routers import orthomosaic as orthomosaic_router
 from routers import subplots as subplots_router
+from routers.synthetic_ndvi import router as synthetic_ndvi_router
+from routers.cyclegan_ndvi import router as cyclegan_ndvi_router
 
 # ---- Buat semua tabel di database (jika belum ada) ----
 # Ini akan membuat file data.db dan tabel 'users' di dalamnya.
@@ -88,6 +90,8 @@ app.include_router(fields_router.router)
 app.include_router(images_router.router)
 app.include_router(orthomosaic_router.router)
 app.include_router(subplots_router.router)
+app.include_router(synthetic_ndvi_router)
+app.include_router(cyclegan_ndvi_router)
 
 
 # ---- Health check endpoint ----
