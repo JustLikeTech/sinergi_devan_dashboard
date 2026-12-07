@@ -86,7 +86,7 @@ class AuthCode(IdPk, Base):
     __table_args__ = (
         enum_check("auth_codes", "purpose", "login", "verify_phone", "verify_email",
                    "password_reset", "change_contact"),
-        enum_check("auth_codes", "channel", "whatsapp", "email", "email_link"),
+        enum_check("auth_codes", "channel", "whatsapp", "email", "email_link", "admin"),
         Index("idx_auth_codes_user_recent", "user_id", text("created_at DESC")),
     )
 

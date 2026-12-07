@@ -1,0 +1,110 @@
+import logging
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.errors import ApiError
+from app.models import AuthCode
+from app.services import codes, messaging
+from app.services.codes import consume_link_token, issue_code, issue_link_token, verify_code
+from app.services.messaging import ConsoleSender, StubSender
+
+PHONE = "+6281234567890"
+
+
+@pytest.fixture
+def sender(monkeypatch):
+    s = StubSender()
+    monkeypatch.setattr(codes, "whatsapp_sender", lambda: s)
+    monkeypatch.setattr(codes, "email_sender", lambda: s)
+    return s
+
+
+def _issue(db, user, **kw):
+    return issue_code(db, user, "login", "whatsapp", PHONE, ip="10.0.0.1", **kw)
+
+
+def _code_error(fn, *a, **kw):
+    with pytest.raises(ApiError) as e:
+        fn(*a, **kw)
+    return e.value
+
+
+def test_issue_and_verify_code(db, user, sender):
+    code = _issue(db, user)
+    assert len(code) == 6 and code.isdigit()
+    dest, text = sender.sent[0]
+    assert dest == PHONE and code in text and "5 menit" in text
+    verify_code(db, user, "login", code)
+    assert _code_error(verify_code, db, user, "login", code).code == "code_invalid"  # single use
+
+
+def test_code_hash_only_stored(db, user, sender):
+    code = _issue(db, user)
+    row = db.scalar(select(AuthCode))
+    assert row.code_hash != code and len(row.code_hash) == 64
+    assert row.destination_masked == "0812 •••• 7890"
+
+
+def test_wrong_code_counts_attempts(db, user, sender):
+    code = _issue(db, user)
+    for _ in range(5):
+        assert _code_error(verify_code, db, user, "login", "000000" if code != "000000" else "111111").code == "code_invalid"
+    assert _code_error(verify_code, db, user, "login", code).code == "code_attempts"
+
+
+def test_expired_code(db, user, sender):
+    code = _issue(db, user, ttl_seconds=-1)
+    assert _code_error(verify_code, db, user, "login", code).code == "code_expired"
+
+
+def test_resend_cooldown(db, user, sender):
+    _issue(db, user)
+    e = _code_error(_issue, db, user)
+    assert e.status_code == 429 and e.code == "code_cooldown"
+
+
+def test_hourly_limit_per_user(db, user, sender):
+    now = datetime.now(timezone.utc)
+    for m in (50, 40, 30, 20, 2):
+        db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
+                        code_hash="h", expires_at=now, created_at=now - timedelta(minutes=m)))
+    db.flush()
+    e = _code_error(_issue, db, user)
+    assert e.status_code == 429 and e.code == "code_limit"
+
+
+def test_bind_value_must_match(db, user, sender):
+    code = _issue(db, user, bind="+6281111111111")
+    assert _code_error(verify_code, db, user, "login", code, bind="+6282222222222").code == "code_invalid"
+    verify_code(db, user, "login", code, bind="+6281111111111")
+
+
+def test_admin_code_skips_limits_and_sending(db, user, sender):
+    issue_code(db, user, "password_reset", "admin", None, ip=None, created_by=user.id)
+    b = issue_code(db, user, "password_reset", "admin", None, ip=None, created_by=user.id)
+    assert sender.sent == [] and db.scalar(select(AuthCode.destination_masked)) == "-"
+    verify_code(db, user, "password_reset", b)
+
+
+def test_link_token_single_use(db, user, sender):
+    token = issue_link_token(db, user, "verify_email", "budi@contoh.id", ip="10.0.0.1")
+    assert token in sender.sent[0][1]
+    assert db.scalar(select(AuthCode.code_hash)) != token
+    assert consume_link_token(db, token, "verify_email").user_id == user.id
+    assert _code_error(consume_link_token, db, token, "verify_email").code == "link_invalid"
+    assert _code_error(consume_link_token, db, "nope", "verify_email").code == "link_invalid"
+
+
+def test_console_sender_hides_text_outside_dev(caplog):
+    with caplog.at_level(logging.INFO):
+        ConsoleSender("whatsapp").send(PHONE, "Kode Sawahku Anda: 654321.")
+    assert "654321" not in caplog.text and PHONE not in caplog.text and "0812 •••• 7890" in caplog.text
+
+
+def test_console_sender_prints_text_in_dev(caplog, monkeypatch):
+    monkeypatch.setattr(messaging.get_settings(), "env", "dev")
+    with caplog.at_level(logging.INFO):
+        ConsoleSender("whatsapp").send(PHONE, "Kode: 654321")
+    assert "[whatsapp] ke 0812 •••• 7890: Kode: 654321" in caplog.text

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     max_geotiff_mb: int = 1024
     allowed_origins: list[str] = []
     smtp_host: str | None = None
-    smtp_port: str | None = None
+    smtp_port: int | None = None
     smtp_user: str | None = None
     smtp_password: str | None = None
     smtp_from: str | None = None
