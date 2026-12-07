@@ -37,7 +37,8 @@ def _check_limits(db: Session, user: User, purpose: str, ip: str | None) -> None
     if last and now - last < timedelta(seconds=s.otp_resend_seconds):
         raise ApiError(429, "Tunggu sebentar sebelum meminta kode lagi", "code_cooldown")
     hour = AuthCode.created_at > now - timedelta(hours=1)
-    per_user = db.scalar(select(func.count()).where(AuthCode.user_id == user.id, hour))
+    per_user = db.scalar(select(func.count()).where(
+        AuthCode.user_id == user.id, AuthCode.created_by.is_(None), hour))  # admin-issued do not count
     per_ip = ip and db.scalar(select(func.count()).where(AuthCode.ip == ip, hour))
     if per_user >= MAX_SENDS_PER_HOUR or (per_ip or 0) >= MAX_SENDS_PER_IP_HOUR:
         raise ApiError(429, "Terlalu banyak permintaan kode, coba lagi nanti", "code_limit")
@@ -67,9 +68,13 @@ def issue_code(db: Session, user: User, purpose: str, channel: Literal["whatsapp
 
 
 def verify_code(db: Session, user: User, purpose: str, code: str, *, bind: str = "") -> None:
+    """Call before any other write in the request: a wrong code commits the session (attempts must
+    survive the failing request; get_db does not commit). The row is locked, so concurrent guesses
+    and double use are serialised."""
     row = db.scalar(select(AuthCode).where(
         AuthCode.user_id == user.id, AuthCode.purpose == purpose, AuthCode.channel != "email_link",
-        AuthCode.consumed_at.is_(None)).order_by(AuthCode.created_at.desc(), AuthCode.id.desc()).limit(1))
+        AuthCode.consumed_at.is_(None)).order_by(AuthCode.created_at.desc(), AuthCode.id.desc())
+        .limit(1).with_for_update())
     if row is None:
         raise ApiError(400, "Kode tidak valid", "code_invalid")
     if row.expires_at <= _now():
@@ -98,10 +103,12 @@ def issue_link_token(db: Session, user: User, purpose: str, destination: str, *,
 
 
 def consume_link_token(db: Session, token: str, purpose: str) -> AuthCode:
+    """Locks the row, so a token is single use even under concurrent requests. Unlike verify_code
+    it never commits; call it before other writes anyway, to keep both callers alike."""
     row = db.scalar(select(AuthCode).where(
         AuthCode.channel == "email_link", AuthCode.purpose == purpose,
         AuthCode.code_hash == _hmac(f"{purpose}:{token}"), AuthCode.consumed_at.is_(None),
-        AuthCode.expires_at > _now()))
+        AuthCode.expires_at > _now()).with_for_update())
     if row is None:
         raise ApiError(400, "Tautan tidak valid atau sudah kedaluwarsa", "link_invalid")
     row.consumed_at = _now()

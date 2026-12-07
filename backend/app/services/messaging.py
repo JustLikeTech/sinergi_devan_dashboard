@@ -56,5 +56,15 @@ def whatsapp_sender() -> MessageSender:
     return StubSender() if get_settings().whatsapp_provider == "stub" else ConsoleSender("whatsapp")
 
 
+_warned_no_smtp = False
+
+
 def email_sender() -> MessageSender:
-    return SmtpEmailSender() if get_settings().smtp_host else ConsoleSender("email")
+    global _warned_no_smtp
+    s = get_settings()
+    if s.smtp_host:
+        return SmtpEmailSender()
+    if s.env == "prod" and not _warned_no_smtp:
+        _warned_no_smtp = True
+        log.warning("SMTP_HOST belum diatur di produksi: email tidak terkirim")
+    return ConsoleSender("email")

@@ -108,3 +108,38 @@ def test_console_sender_prints_text_in_dev(caplog, monkeypatch):
     with caplog.at_level(logging.INFO):
         ConsoleSender("whatsapp").send(PHONE, "Kode: 654321")
     assert "[whatsapp] ke 0812 •••• 7890: Kode: 654321" in caplog.text
+
+
+def test_wrong_attempt_survives_rollback(db, user, sender):
+    code = _issue(db, user)
+    _code_error(verify_code, db, user, "login", "000000" if code != "000000" else "111111")
+    db.rollback()
+    assert db.scalar(select(AuthCode.attempts)) == 1
+
+
+def test_per_ip_limit(db, user, sender):
+    now = datetime.now(timezone.utc)
+    for i in range(20):
+        db.add(AuthCode(user_id=user.id, purpose="verify_phone", channel="whatsapp", destination_masked="x",
+                        code_hash="h", expires_at=now, ip="10.0.0.1", created_by=user.id,
+                        created_at=now - timedelta(minutes=5 + i)))
+    db.flush()
+    e = _code_error(_issue, db, user)  # created_by rows do not count for the user, but do for the IP
+    assert e.status_code == 429 and e.code == "code_limit"
+
+
+def test_admin_codes_do_not_block_user_sends(db, user, sender):
+    for _ in range(6):
+        issue_code(db, user, "password_reset", "admin", None, ip=None, created_by=user.id)
+    assert _issue(db, user)
+
+
+def test_expired_link_token(db, user, sender):
+    token = issue_link_token(db, user, "verify_email", "budi@contoh.id", ip=None)
+    db.execute(AuthCode.__table__.update().values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+    assert _code_error(consume_link_token, db, token, "verify_email").code == "link_invalid"
+
+
+def test_code_of_other_purpose_rejected(db, user, sender):
+    code = _issue(db, user)
+    assert _code_error(verify_code, db, user, "verify_phone", code).code == "code_invalid"
