@@ -4,8 +4,7 @@ utils/security.py — Password hashing & JWT token management
 - hash_password / verify_password: bcrypt langsung (tanpa passlib)
 - create_access_token / decode_access_token: JWT via python-jose
 
-SECRET_KEY: Untuk development lokal, hardcoded di sini.
-Di production, pindahkan ke environment variable.
+Secret dan masa berlaku token dibaca dari app.config (backend/.env).
 """
 
 from __future__ import annotations
@@ -15,10 +14,9 @@ from datetime import datetime, timedelta, timezone
 import bcrypt
 from jose import JWTError, jwt
 
-# ---- Konfigurasi ----
-SECRET_KEY = "sawah-monitoring-dev-secret-key-ganti-di-production"
+from app.config import get_settings
+
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_HOURS = 24
 
 
 # ---- Password hashing (bcrypt langsung, tanpa passlib) ----
@@ -43,17 +41,17 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
 
     Args:
         data: payload (minimal {"sub": username})
-        expires_delta: durasi token (default 24 jam)
+        expires_delta: durasi token (default jwt_ttl_hours)
 
     Returns:
         Encoded JWT string
     """
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(hours=ACCESS_TOKEN_EXPIRE_HOURS)
+        expires_delta or timedelta(hours=get_settings().jwt_ttl_hours)
     )
     to_encode.update({"exp": expire})
-    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+    return jwt.encode(to_encode, get_settings().jwt_secret, algorithm=ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict | None:
@@ -64,7 +62,7 @@ def decode_access_token(token: str) -> dict | None:
         Payload dict jika valid, None jika expired/invalid.
     """
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        payload = jwt.decode(token, get_settings().jwt_secret, algorithms=[ALGORITHM])
         return payload
     except JWTError:
         return None

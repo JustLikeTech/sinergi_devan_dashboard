@@ -51,3 +51,6 @@ backend/str
 Thumbs.db
 .vscode/
 .idea/
+
+# ---- Local secrets ----
+backend/.env

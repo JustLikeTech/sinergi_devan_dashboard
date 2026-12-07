@@ -88,7 +88,7 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
     - username harus unik (huruf, angka, underscore, 3-50 karakter)
     - email harus unik dan valid
     - password minimal 6 karakter
-    - role: "user" (default) atau "admin"
+    - role selalu "user" (field role dari body diabaikan)
     """
     # Cek username sudah dipakai
     if db.query(User).filter(User.username == body.username).first():
@@ -109,7 +109,7 @@ def register(body: UserRegister, db: Session = Depends(get_db)):
         email=body.email,
         hashed_password=hash_password(body.password),
         full_name=body.full_name,
-        role=body.role,
+        role="user",  # admin tidak boleh self-register
     )
     db.add(user)
     db.commit()
@@ -124,7 +124,7 @@ def login(body: UserLogin, db: Session = Depends(get_db)):
     Login dengan username + password.
 
     Returns:
-        JWT access token (berlaku 24 jam) + data user.
+        JWT access token (berlaku sesuai JWT_TTL_HOURS) + data user.
     """
     user = db.query(User).filter(User.username == body.username).first()
 

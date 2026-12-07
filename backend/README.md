@@ -119,6 +119,9 @@ backend/
 
 ### 6. Backend Config
 
+Konfigurasi dibaca dari `backend/.env` (salin dari `backend/.env.example`
+dan isi nilai sebenarnya). Jangan commit `.env`.
+
 ## Setting SwaggerUI (BE)
 
 - POST/api/auth/register
@@ -126,22 +129,19 @@ backend/
 {
   "username": "pak_suwito",
   "email": "suwito@sawah.id",
-  "password": "rahasia123",
-  "full_name": "Pak Suwito",
-  "role": "admin"
+  "password": "<your-password>",
+  "full_name": "Pak Suwito"
 }
 
 - POST /api/auth/login (Login)
 {
   "username": "pak_suwito",
-  "password": "rahasia123"
+  "password": "<your-password>"
 }
 
 - Click the green "Authorize" button (with lock icon), 
 - You should see a simple text box labeled "Value",
-- Paste this exact token
-  (e.g 
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJwYWtfc3V3aXRvIiwicm9sZSI6ImFkbWluIiwiZXhwIjoxNzc5OTU5NTUyfQ.4nQe1CnSzlseFGKPxloA9O4qrErofKcbWv2i_hHMDVQ")
+- Paste the `access_token` value returned by login
 
 - POST /api/fields, Try it out
 
