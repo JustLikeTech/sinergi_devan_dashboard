@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.errors import ApiError
 from app.models import AppSetting, AuditLog, Consent, User
-from app.schemas.user import CodeIn, LoginVerifyIn, RegisterIn, ResendIn, TokenResponse, UserLogin, UserOut
+from app.schemas.user import CodeIn, ForgotIn, LoginVerifyIn, ResetIn, RegisterIn, ResendIn, TokenResponse, UserLogin, UserOut
 from app.security import (
     hash_password,
     verify_password,
@@ -39,7 +39,7 @@ from app.services.passwords import mask_email, mask_phone, normalize_phone, pass
 from app.services.ratelimit import limiter
 from app.services.sessions import (
     clear_session_cookie, create_preauth_token, create_session_token, get_current_user, get_preauth,
-    has_trusted_device, issue_trusted_device, set_session_cookie,
+    has_trusted_device, issue_trusted_device, revoke_user_access, set_session_cookie,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -206,14 +206,18 @@ def _preauth_user(preauth: tuple[User, str], *purposes: str) -> User:
     return user
 
 
+def _find_user(db: Session, identifier: str) -> User | None:
+    ident = identifier.strip()
+    return db.scalar(select(User).where(or_(User.username == ident.lower(), User.email == ident),
+                                        User.deleted_at.is_(None)))
+
+
 @router.post("/login")
 @limiter.limit("10/minute")
 def login(request: Request, body: UserLogin, response: Response, db: Session = Depends(get_db)):
     """Petani dan admin: langsung dapat sesi. Mitra Industri: token pra-masuk + kode WhatsApp,
     kecuali dari perangkat tepercaya."""
-    ident = body.identifier.strip()
-    user = db.scalar(select(User).where(or_(User.username == ident.lower(), User.email == ident),
-                                        User.deleted_at.is_(None)))
+    user = _find_user(db, body.identifier)
     cfg = db.scalar(select(AppSetting.value).where(AppSetting.key == "lockout"))
     if user is not None and (left := _lock_seconds_left(db, user, cfg)):
         raise ApiError(423, "Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi nanti.",
@@ -287,6 +291,53 @@ def verify_email(token: str = "", db: Session = Depends(get_db)):
     db.get(User, row.user_id).email_verified_at = _now()
     db.commit()
     return RedirectResponse("/?email_verified=1", status_code=303)
+
+
+@router.post("/password/forgot")
+@limiter.limit("10/minute")
+def forgot_password(request: Request, body: ForgotIn, db: Session = Depends(get_db)):
+    """Kode WhatsApp atau tautan email; tanpa kontak terverifikasi (atau akun tak dikenal) jawabannya sama."""
+    user = _find_user(db, body.identifier)
+    ip = client_ip(request)
+    sent = None
+    if user and user.phone and user.phone_verified_at and body.channel != "email":
+        sent = {"sent": "whatsapp", "masked": mask_phone(user.phone)}
+        send = lambda: issue_code(db, user, "password_reset", "whatsapp", user.phone, ip=ip)  # noqa: E731
+    elif user and user.email and user.email_verified_at:
+        sent = {"sent": "email", "masked": mask_email(user.email)}
+        send = lambda: issue_link_token(db, user, "password_reset", user.email, ip=ip)  # noqa: E731
+    if sent:
+        try:
+            send()
+        except ApiError as e:  # within the cooldown the earlier message stays valid
+            if e.code != "code_cooldown":
+                raise
+    db.commit()
+    return sent or {"sent": None, "detail": "Hubungi admin atau ketua kelompok tani untuk mengatur ulang kata sandi."}
+
+
+@router.post("/password/reset")
+@limiter.limit("10/minute")
+def reset_password(request: Request, body: ResetIn, db: Session = Depends(get_db)):
+    """Kata sandi baru dengan kode (WhatsApp atau admin) atau tautan email; tidak membuka sesi."""
+    problems = password_problems(body.new_password)
+    if problems:
+        raise ApiError(422, "Ada kolom yang perlu diperbaiki", "validation_error", errors=[
+            {"field": "new_password", "detail": PASSWORD_MESSAGES[c], "code": c} for c in problems])
+    user = _find_user(db, body.identifier)
+    if body.token:
+        row = consume_link_token(db, body.token, "password_reset")
+        if user is None or row.user_id != user.id:
+            raise ApiError(400, "Tautan tidak valid atau sudah kedaluwarsa", "link_invalid")
+    elif user is None or not body.code:
+        raise ApiError(400, "Kode tidak valid", "code_invalid")
+    else:
+        verify_code(db, user, "password_reset", body.code)
+    user.password_hash = hash_password(body.new_password)
+    revoke_user_access(db, user)
+    audit(db, "password_reset", actor_id=user.id, entity="user", entity_id=user.id, request=request)
+    db.commit()
+    return {"detail": "Kata sandi berhasil diubah. Silakan masuk."}
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

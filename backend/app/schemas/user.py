@@ -43,6 +43,18 @@ class CodeIn(BaseModel):
     code: str
 
 
+class ForgotIn(BaseModel):
+    identifier: str
+    channel: Literal["whatsapp", "email"] | None = None
+
+
+class ResetIn(BaseModel):
+    identifier: str
+    new_password: str
+    code: str | None = None
+    token: str | None = None
+
+
 class ResendIn(BaseModel):
     channel: Literal["whatsapp", "email"]
 

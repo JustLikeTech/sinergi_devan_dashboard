@@ -1,0 +1,163 @@
+import re
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select, update
+
+from app.models import AuditLog, AuthCode, User
+from app.security import hash_password
+from app.services import codes
+from app.services.messaging import StubSender
+from app.services.sessions import DEVICE_COOKIE, create_session_token
+
+PASSWORD = "Rahasia#123"
+NEW = "BaruSekali#456"
+PHONE = "+6281111111111"
+EMAIL = "Ops@Pabrik.id"
+NO_CONTACT = "Hubungi admin atau ketua kelompok tani untuk mengatur ulang kata sandi."
+
+
+@pytest.fixture
+def sender(monkeypatch):
+    s = StubSender()
+    monkeypatch.setattr(codes, "whatsapp_sender", lambda: s)
+    monkeypatch.setattr(codes, "email_sender", lambda: s)
+    return s
+
+
+def _user(db, **kw):
+    u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PASSWORD),
+                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(timezone.utc), **kw})
+    db.add(u)
+    db.flush()
+    return u
+
+
+@pytest.fixture
+def farmer(db):
+    return _user(db)
+
+
+@pytest.fixture
+def mitra(db):
+    now = datetime.now(timezone.utc)
+    return _user(db, username="ops", user_type="mitra_industri", company_name="PT Pabrik", email=EMAIL,
+                 phone=PHONE, phone_verified_at=now, email_verified_at=now)
+
+
+def _forgot(client, identifier, **kw):
+    return client.post("/api/auth/password/forgot", json={"identifier": identifier, **kw})
+
+
+def _reset(client, identifier, new_password=NEW, **kw):
+    return client.post("/api/auth/password/reset", json={"identifier": identifier, "new_password": new_password, **kw})
+
+
+def _code(sender, destination):
+    return re.search(r"\b(\d{6})\b", [t for d, t in sender.sent if d == destination][-1]).group(1)
+
+
+def _login(client, identifier, password):
+    return client.post("/api/auth/login", json={"identifier": identifier, "password": password})
+
+
+def test_forgot_password_same_answer_for_unknown_user(client, sender, farmer):
+    a = _forgot(client, "budi")  # farmer without verified contact
+    b = _forgot(client, "tidakada")
+    assert a.status_code == b.status_code == 200
+    assert a.json() == b.json() == {"sent": None, "detail": NO_CONTACT}
+    assert sender.sent == []
+
+
+def test_reset_by_whatsapp_code(client, db, sender, mitra):
+    r = _forgot(client, EMAIL)
+    assert r.status_code == 200 and r.json() == {"sent": "whatsapp", "masked": "0811 •••• 1111"}
+    code = _code(sender, PHONE)
+    assert _reset(client, EMAIL, code="000000" if code != "000000" else "111111").status_code == 400
+    r = _reset(client, EMAIL, code=code)
+    assert r.status_code == 200 and SESSION_NOT_SET(r)
+    assert _reset(client, EMAIL, code=code).status_code == 400  # single use
+    assert db.scalar(select(AuditLog.id).where(AuditLog.action == "password_reset", AuditLog.entity_id == mitra.id))
+    db.refresh(mitra)
+    assert _login(client, "ops", NEW).json()["pre_auth_token"]  # new password works (Mitra: step 2 follows)
+    assert _login(client, "ops", PASSWORD).status_code == 401
+
+
+def SESSION_NOT_SET(r):
+    return "sawahku_session" not in r.cookies and "access_token" not in r.json()
+
+
+def test_reset_by_email_link(client, sender, mitra):
+    r = _forgot(client, "ops", channel="email")
+    assert r.json() == {"sent": "email", "masked": "O•••@Pabrik.id"}
+    text = sender.sent[-1][1]
+    assert "/reset-password?token=" in text
+    token = re.search(r"token=([\w-]+)", text).group(1)
+    assert _reset(client, "ops", token="salah").status_code == 400
+    assert _reset(client, "ops", token=token).status_code == 200
+    assert _reset(client, "ops", token=token).status_code == 400
+
+
+def test_admin_reset_code_for_farmer(client, db, sender, farmer):
+    admin = _user(db, username="admin1", role="admin")
+    h = {"Authorization": f"Bearer {create_session_token(admin)}"}
+    r = client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert re.fullmatch(r"\d{6}", body["code"]) and body["expires_at"]
+    assert sender.sent == []
+    assert db.scalar(select(AuditLog.id).where(AuditLog.action == "admin_password_reset",
+                                               AuditLog.actor_id == admin.id, AuditLog.entity_id == farmer.id))
+    assert _reset(client, "budi", code=body["code"]).status_code == 200
+    assert _login(client, "budi", NEW).status_code == 200
+    # the plain code never lands in the audit trail
+    assert body["code"] not in str(db.scalars(select(AuditLog.details)).all())
+
+
+def test_admin_cannot_reset_admin(client, db):
+    admin = _user(db, username="admin1", role="admin")
+    other = _user(db, username="admin2", role="admin")
+    h = {"Authorization": f"Bearer {create_session_token(admin)}"}
+    r = client.post(f"/api/admin/users/{other.id}/password-reset", headers=h)
+    assert r.status_code == 403 and r.json()["code"] == "forbidden"
+
+
+def test_admin_reset_requires_admin(client, db, farmer):
+    h = {"Authorization": f"Bearer {create_session_token(farmer)}"}
+    assert client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=h).status_code == 403
+
+
+def test_reset_weak_password_rejected(client, db, sender, mitra):
+    _forgot(client, EMAIL)
+    code = _code(sender, PHONE)
+    r = _reset(client, EMAIL, new_password="abc", code=code)
+    assert r.status_code == 422 and r.json()["errors"][0]["field"] == "new_password"
+    assert _reset(client, EMAIL, code=code).status_code == 200  # the code was not spent
+
+
+def test_reset_revokes_old_sessions_and_devices(client, db, sender, mitra):
+    old = {"Authorization": f"Bearer {create_session_token(mitra)}"}
+    assert client.get("/api/auth/me", headers=old).status_code == 200
+    # trusted device made through the real two-step login
+    r = _login(client, EMAIL, PASSWORD)
+    code = _code(sender, PHONE)
+    r = client.post("/api/auth/login/verify", headers={"Authorization": f"Bearer {r.json()['pre_auth_token']}"},
+                    json={"code": code, "trust_device": True})
+    assert r.status_code == 200 and DEVICE_COOKIE in client.cookies
+    client.cookies.delete("sawahku_session")
+    db.execute(update(AuthCode).values(created_at=AuthCode.created_at - timedelta(minutes=2)))
+    db.flush()
+    assert _login(client, EMAIL, PASSWORD).json().get("access_token")  # trusted: step 2 skipped
+    client.cookies.delete("sawahku_session")
+
+    _forgot(client, EMAIL)
+    assert _reset(client, EMAIL, code=_code(sender, PHONE)).status_code == 200
+
+    assert client.get("/api/auth/me", headers=old).status_code == 401
+    r = _login(client, EMAIL, NEW)
+    assert r.status_code == 200 and "pre_auth_token" in r.json() and "access_token" not in r.json()
+
+
+def test_forgot_rate_limited(client, rate_limit_on):
+    codes_ = [_forgot(client, "nobody").status_code for _ in range(11)]
+    assert codes_[-1] == 429
