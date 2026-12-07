@@ -21,13 +21,13 @@ from datetime import datetime, timedelta, timezone
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.errors import ApiError
-from app.models import AppSetting, AuditLog, Consent, User
+from app.models import AppSetting, AuditLog, AuthCode, Consent, User
 from app.schemas.user import CodeIn, ForgotIn, LoginVerifyIn, ResetIn, RegisterIn, ResendIn, TokenResponse, UserLogin, UserOut
 from app.security import (
     hash_password,
@@ -335,6 +335,9 @@ def reset_password(request: Request, body: ResetIn, db: Session = Depends(get_db
         verify_code(db, user, "password_reset", body.code)
     user.password_hash = hash_password(body.new_password)
     revoke_user_access(db, user)
+    # no other open reset code or link (e.g. a 24 h admin code) may outlive this reset
+    db.execute(update(AuthCode).where(AuthCode.user_id == user.id, AuthCode.purpose == "password_reset",
+                                      AuthCode.consumed_at.is_(None)).values(consumed_at=_now()))
     audit(db, "password_reset", actor_id=user.id, entity="user", entity_id=user.id, request=request)
     db.commit()
     return {"detail": "Kata sandi berhasil diubah. Silakan masuk."}

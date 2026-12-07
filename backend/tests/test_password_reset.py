@@ -161,3 +161,43 @@ def test_reset_revokes_old_sessions_and_devices(client, db, sender, mitra):
 def test_forgot_rate_limited(client, rate_limit_on):
     codes_ = [_forgot(client, "nobody").status_code for _ in range(11)]
     assert codes_[-1] == 429
+
+
+def _admin_h(db):
+    return {"Authorization": f"Bearer {create_session_token(_user(db, username='admin1', role='admin'))}"}
+
+
+def test_reset_consumes_other_open_codes(client, db, sender, mitra):
+    admin_code = client.post(f"/api/admin/users/{mitra.id}/password-reset", headers=_admin_h(db)).json()["code"]
+    db.execute(update(AuthCode).values(created_at=AuthCode.created_at - timedelta(minutes=2)))
+    _forgot(client, "ops", channel="email")
+    token = re.search(r"token=([\w-]+)", sender.sent[-1][1]).group(1)
+    db.execute(update(AuthCode).values(created_at=AuthCode.created_at - timedelta(minutes=2)))
+    _forgot(client, "ops")
+    assert _reset(client, "ops", code=_code(sender, PHONE)).status_code == 200
+    assert _reset(client, "ops", new_password="Lain#Sekali789", code=admin_code).status_code == 400
+    assert _reset(client, "ops", new_password="Lain#Sekali789", token=token).status_code == 400
+
+
+def test_admin_code_expires_at_is_stored_value(client, db, farmer):
+    r = client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=_admin_h(db))
+    stored = db.scalar(select(AuthCode.expires_at).where(AuthCode.user_id == farmer.id))
+    assert datetime.fromisoformat(r.json()["expires_at"]) == stored
+
+
+def test_login_code_cannot_reset_password(client, db, sender, mitra):
+    _login(client, EMAIL, PASSWORD)
+    assert _reset(client, EMAIL, code=_code(sender, PHONE)).status_code == 400
+
+
+def test_admin_code_for_other_user_rejected(client, db, farmer):
+    other = _user(db, username="siti")
+    code = client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=_admin_h(db)).json()["code"]
+    assert _reset(client, "siti", code=code).status_code == 400
+    assert other.id != farmer.id
+
+
+def test_unverified_phone_gets_generic_answer(client, db, sender):
+    _user(db, username="rina", phone=PHONE)
+    r = _forgot(client, "rina")
+    assert r.json() == {"sent": None, "detail": NO_CONTACT} and sender.sent == []
