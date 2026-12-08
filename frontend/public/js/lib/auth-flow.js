@@ -31,3 +31,14 @@ export function verifyRequest(p, code, trustDevice) {
 
 // Digits of a pasted or autofilled string; letters, spaces and dashes are dropped.
 export const otpDigits = (text) => String(text).replace(/\D/g, '').slice(0, 6);
+
+// Attributes of OTP box i (0-5). Box 0 takes a whole autofilled code, so it allows 6 characters.
+export const otpBoxAttrs = (i) => ({
+  type: 'text',
+  inputmode: 'numeric',
+  maxlength: i === 0 ? 6 : 1,
+  pattern: '[0-9]',
+  class: 'otp-box',
+  'aria-label': `Angka ke-${i + 1} dari 6`,
+  autocomplete: i === 0 ? 'one-time-code' : 'off',
+});

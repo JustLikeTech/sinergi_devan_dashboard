@@ -1,13 +1,10 @@
 // Six-box one-time code input. Paste, autofill ("123 456", "123-456") and typing all end in the same six digits.
 import { h } from '../lib/ui.js';
-import { otpDigits } from '../lib/auth-flow.js';
+import { otpDigits, otpBoxAttrs } from '../lib/auth-flow.js';
 
 // onComplete fires on paste/autofill always, and on typing the 6th digit unless submitOnType is false.
 export function createOtpInput(container, { onComplete, submitOnType = true } = {}) {
-  const boxes = Array.from({ length: 6 }, (_, i) => h('input', {
-    type: 'text', inputmode: 'numeric', maxlength: i === 0 ? 6 : 1, // box 0 takes a whole autofilled code pattern: '[0-9]', class: 'otp-box',
-    'aria-label': `Angka ke-${i + 1} dari 6`, autocomplete: i === 0 ? 'one-time-code' : 'off',
-  }));
+  const boxes = Array.from({ length: 6 }, (_, i) => h('input', otpBoxAttrs(i)));
   const value = () => boxes.map((b) => b.value).join('');
   const done = () => { if (value().length === 6) onComplete?.(value()); };
   const fill = (text) => {

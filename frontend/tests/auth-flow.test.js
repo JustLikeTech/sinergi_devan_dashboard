@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../public/js/lib/api.js';
 import {
-  secondsUntil, loginOutcome, loginFailure, verifyView, verifyRequest, otpDigits, RESEND_MS,
+  secondsUntil, loginOutcome, loginFailure, verifyView, verifyRequest, otpDigits, otpBoxAttrs, RESEND_MS,
 } from '../public/js/lib/auth-flow.js';
 import { apiErrorText } from '../public/js/lib/ui.js';
 
@@ -57,4 +57,17 @@ test('otpDigits strips non-digits and caps at 6', () => {
 test('apiErrorText: ApiError detail, anything else the generic server message', () => {
   assert.equal(apiErrorText(new ApiError(400, 'code_invalid', 'Kode salah')), 'Kode salah');
   assert.match(apiErrorText(new TypeError('x')), /^Terjadi kesalahan pada server/);
+});
+
+test('otpBoxAttrs pins the box attributes', () => {
+  for (let i = 0; i < 6; i++) {
+    const a = otpBoxAttrs(i);
+    assert.equal(a.class, 'otp-box');
+    assert.equal(a.pattern, '[0-9]');
+    assert.equal(a.inputmode, 'numeric');
+    assert.equal(a.type, 'text');
+    assert.equal(a.maxlength, i === 0 ? 6 : 1);
+    assert.equal(a.autocomplete, i === 0 ? 'one-time-code' : 'off');
+    assert.equal(a['aria-label'], `Angka ke-${i + 1} dari 6`);
+  }
 });
