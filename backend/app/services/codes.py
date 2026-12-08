@@ -44,7 +44,7 @@ def _check_limits(db: Session, user: User, purpose: str, ip: str | None) -> None
     now = _now()
     s = get_settings()
     last = db.scalar(select(func.max(AuthCode.created_at)).where(
-        AuthCode.user_id == user.id, AuthCode.purpose == purpose))
+        AuthCode.user_id == user.id, AuthCode.purpose == purpose, AuthCode.created_by.is_(None)))
     if last and now - last < timedelta(seconds=s.otp_resend_seconds):
         raise ApiError(429, "Tunggu sebentar sebelum meminta kode lagi", "code_cooldown")
     hour = AuthCode.created_at > now - timedelta(hours=1)

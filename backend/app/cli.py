@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from dotenv import dotenv_values
 from sqlalchemy import create_engine, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import BACKEND_DIR, get_settings
@@ -153,7 +154,10 @@ def create_admin(db: Session, username: str, email: str, phone: str, password: s
                 status="active", email_verified_at=now, phone_verified_at=now,
                 age_confirmed_at=now)
     db.add(user)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # message only: str(exc) would carry SQL parameters (password hash)
+        raise SystemExit("Admin gagal dibuat: username, email, atau nomor telepon sudah dipakai") from None
     return user
 
 

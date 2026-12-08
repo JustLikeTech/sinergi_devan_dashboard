@@ -1,0 +1,152 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import select
+
+from app.models import AuditLog, Field, HealthClassScheme, User
+from app.security import hash_password
+from app.services.sessions import create_session_token
+
+PW = "Rahasia#123"
+
+
+def _user(db, **kw):
+    u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PW),
+                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(timezone.utc), **kw})
+    db.add(u)
+    db.flush()
+    return u
+
+
+def _h(user):
+    return {"Authorization": f"Bearer {create_session_token(user)}"}
+
+
+@pytest.fixture
+def admin(db):
+    return _user(db, username="admin1", full_name="Admin", role="admin")
+
+
+@pytest.fixture
+def farmer(db):
+    return _user(db)
+
+
+def _actions(db, action):
+    return list(db.scalars(select(AuditLog).where(AuditLog.action == action)))
+
+
+def test_admin_list_users_no_hashes(client, db, admin, farmer):
+    _user(db, username="siti", full_name="Siti", status="suspended")
+    r = client.get("/api/admin/users", headers=_h(admin))
+    body = r.json()
+    assert r.status_code == 200 and body["total"] == 3 and (body["page"], body["limit"]) == (1, 20)
+    assert "password_hash" not in r.text and "hash" not in " ".join(body["items"][0])
+    assert [u["username"] for u in client.get("/api/admin/users?status=suspended", headers=_h(admin)).json()["items"]] == ["siti"]
+    assert client.get("/api/admin/users?q=BUD", headers=_h(admin)).json()["total"] == 1
+    assert client.get("/api/admin/users?limit=2&page=2", headers=_h(admin)).json()["items"].__len__() == 1
+    assert client.get("/api/admin/users?limit=101", headers=_h(admin)).status_code == 422
+
+
+def test_admin_suspend_user_blocks_token(client, db, admin, farmer):
+    h = _h(farmer)
+    assert client.get("/api/auth/me", headers=h).status_code == 200
+    r = client.patch(f"/api/admin/users/{farmer.id}", json={"status": "suspended"}, headers=_h(admin))
+    assert r.status_code == 200 and r.json()["status"] == "suspended"
+    assert client.get("/api/auth/me", headers=h).status_code == 401
+    assert _actions(db, "status_change")[0].entity_id == farmer.id
+
+
+def test_role_change_revokes_target_tokens(client, db, admin):
+    other = _user(db, username="admin2", role="admin")
+    h = _h(other)
+    assert client.get("/api/admin/users", headers=h).status_code == 200
+    r = client.patch(f"/api/admin/users/{other.id}", json={"role": "user"}, headers=_h(admin))
+    assert r.status_code == 200 and _actions(db, "role_change")
+    assert client.get("/api/admin/users", headers=h).status_code == 401
+
+
+def test_admin_cannot_change_self(client, admin):
+    r = client.patch(f"/api/admin/users/{admin.id}", json={"status": "suspended"}, headers=_h(admin))
+    assert r.status_code == 400 and r.json()["code"] == "self_change"
+    assert client.patch("/api/admin/users/999999", json={"role": "user"}, headers=_h(admin)).status_code == 404
+    assert client.patch(f"/api/admin/users/{admin.id}", json={"role": "boss"}, headers=_h(admin)).status_code == 422
+
+
+def test_admin_view_fields_audited(client, db, admin, farmer):
+    db.add_all([Field(owner_id=farmer.id, name="Sawah A"),
+                Field(owner_id=farmer.id, name="Lama", deleted_at=datetime.now(timezone.utc))])
+    db.flush()
+    r = client.get(f"/api/admin/users/{farmer.id}/fields", headers=_h(admin))
+    assert r.status_code == 200 and [f["name"] for f in r.json()["items"]] == ["Sawah A"]
+    (row,) = _actions(db, "admin_view")
+    assert (row.actor_id, row.entity, row.entity_id) == (admin.id, "user", farmer.id)
+    assert client.get("/api/admin/users/999999/fields", headers=_h(admin)).status_code == 404
+
+
+def test_audit_log_list(client, db, admin, farmer):
+    client.get(f"/api/admin/users/{farmer.id}/fields", headers=_h(admin))
+    r = client.get(f"/api/admin/audit-logs?action=admin_view&actor_id={admin.id}", headers=_h(admin))
+    assert r.status_code == 200 and r.json()["total"] == 1 and r.json()["items"][0]["action"] == "admin_view"
+    assert client.get("/api/admin/audit-logs?action=nope", headers=_h(admin)).json()["total"] == 0
+
+
+@pytest.mark.parametrize("key,value,ok", [
+    ("dashboard_alert_rules", {"damaged_pct_above": 20}, True),
+    ("dashboard_alert_rules", {"damaged_pct_above": 101}, False),
+    ("dashboard_alert_rules", {"damaged_pct_above": "x"}, False),
+    ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2}, True),
+    ("lockout", {"max_failures": 0}, False),
+    ("otp", {"ttl_seconds": 300}, True),
+    ("otp", {"ttl_seconds": 1.5}, False),
+    ("max_upload_mb", 30, True), ("max_upload_mb", 31, False), ("max_upload_mb", 0, False),
+    ("max_upload_mb", True, False),
+    ("max_batch_files", 50, True), ("max_batch_files", 51, False),
+    ("max_avatar_mb", 2, True), ("max_avatar_mb", 3, False),
+    ("default_tile_overlap_px", 0, True), ("default_tile_overlap_px", 129, False),
+    ("maintenance_message", None, True), ("maintenance_message", "Sedang perawatan", True),
+    ("maintenance_message", 5, False),
+    ("map_tile_url", {"url": "https://x.id/{z}/{x}/{y}.png"}, True),
+    ("map_tile_url", {"a": {"url": "https://x.id/{z}/{x}/{y}.png"}}, True),
+    ("map_tile_url", {"url": "http://x.id/t"}, False),
+    ("map_tile_url", {"a": {"name": "x"}}, False),
+    ("legal_versions", {"privacy_notice": "2027-01-01"}, True),
+    ("legal_versions", {"privacy_notice": 1}, False),
+])
+def test_setting_validation(client, db, admin, key, value, ok):
+    r = client.put(f"/api/admin/settings/{key}", json={"value": value}, headers=_h(admin))
+    if ok:
+        assert r.status_code == 200 and r.json()["value"] == value
+        assert client.get(f"/api/admin/settings/{key}", headers=_h(admin)).json()["value"] == value
+        assert _actions(db, "setting_change")
+    else:
+        assert r.status_code == 422 and r.json()["code"] == "setting_invalid"
+        assert not _actions(db, "setting_change")
+
+
+def test_setting_unknown_key_404(client, admin):
+    assert client.get("/api/admin/settings/nope", headers=_h(admin)).status_code == 404
+    assert client.put("/api/admin/settings/nope", json={"value": 1}, headers=_h(admin)).status_code == 404
+
+
+def test_activate_scheme_single_active(client, db, admin):
+    other = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
+    r = client.put(f"/api/admin/health-class-schemes/{other.id}/activate", headers=_h(admin))
+    assert r.status_code == 200
+    active = list(db.scalars(select(HealthClassScheme.code).where(HealthClassScheme.is_active)))
+    assert active == ["thesis_4"] and _actions(db, "scheme_change")
+    assert client.put(f"/api/admin/health-class-schemes/{other.id}/activate", headers=_h(admin)).status_code == 200
+    assert client.put("/api/admin/health-class-schemes/999999/activate", headers=_h(admin)).status_code == 404
+
+
+ROUTES = [("get", "/api/admin/users"), ("patch", "/api/admin/users/1"), ("get", "/api/admin/users/1/fields"),
+          ("post", "/api/admin/users/1/password-reset"), ("get", "/api/admin/audit-logs"),
+          ("get", "/api/admin/settings/max_upload_mb"), ("put", "/api/admin/settings/max_upload_mb"),
+          ("put", "/api/admin/health-class-schemes/1/activate")]
+
+
+@pytest.mark.parametrize("method,path", ROUTES)
+def test_non_admin_forbidden(client, farmer, method, path):
+    r = getattr(client, method)(path, headers=_h(farmer), **({"json": {"value": 1}} if method in ("put", "patch") else {}))
+    assert r.status_code == 403 and r.json()["code"] == "forbidden"
+    assert getattr(client, method)(path).status_code == 401

@@ -65,6 +65,11 @@ def test_resend_cooldown(db, user, sender):
     assert e.status_code == 429 and e.code == "code_cooldown"
 
 
+def test_admin_issued_code_does_not_trigger_cooldown(db, user, sender):
+    issue_code(db, user, "password_reset", "admin", None, ip=None, created_by=user.id)
+    issue_code(db, user, "password_reset", "whatsapp", PHONE, ip="10.0.0.1")  # no code_cooldown
+
+
 def test_hourly_limit_per_user(db, user, sender):
     now = datetime.now(timezone.utc)
     for m in (50, 40, 30, 20, 2):

@@ -94,6 +94,16 @@ def test_create_admin_exists(db):
     assert db.scalar(select(func.count()).select_from(User)) == 1
 
 
+@pytest.mark.parametrize("field,value", [("email", "A@sawahku.local"), ("phone", "+6281200000000")])
+def test_create_admin_duplicate_email_clean_error(db, field, value):
+    create_admin(db, **GOOD)
+    other = {**GOOD, "username": "admin2", "email": "b@sawahku.local", "phone": "+6281200000001", field: value}
+    with pytest.raises(SystemExit) as e:
+        create_admin(db, **other)
+    msg = str(e.value)
+    assert "sudah dipakai" in msg and GOOD["password"] not in msg and "INSERT" not in msg and "[SQL" not in msg
+
+
 @pytest.mark.parametrize("field,value,msg", [
     ("phone", "081200000000", r"\+62"),
     ("phone", "+62812", r"\+62"),

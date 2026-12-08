@@ -1,19 +1,21 @@
-"""app/api/admin.py — Endpoint admin (M2.9 menambah sisanya)."""
+"""app/api/admin.py — Endpoint admin: pengguna, lahan (baca saja), audit, pengaturan, skema kelas."""
 
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Request
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.errors import ApiError
-from app.models import AuthCode, User
+from app.models import AppSetting, AuditLog, AuthCode, Field, HealthClassScheme, User
 from app.services.audit import audit, client_ip
 from app.services.codes import issue_code
-from app.services.sessions import require_admin
+from app.services.sessions import require_admin, revoke_user_access
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
 ADMIN_CODE_TTL = timedelta(hours=24)
@@ -36,3 +38,168 @@ def admin_password_reset(user_id: int, request: Request, db: Session = Depends(g
     audit(db, "admin_password_reset", actor_id=admin.id, entity="user", entity_id=target.id, request=request)
     db.commit()
     return {"code": code, "expires_at": expires_at}
+
+
+def _page(db: Session, stmt, page: int, limit: int, row) -> dict:
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+    rows = db.scalars(stmt.limit(limit).offset((page - 1) * limit)).all()
+    return {"items": [row(r) for r in rows], "total": total, "page": page, "limit": limit}
+
+
+def _user_row(u: User) -> dict:
+    return {"id": u.id, "username": u.username, "full_name": u.full_name, "email": u.email, "phone": u.phone,
+            "user_type": u.user_type, "role": u.role, "status": u.status, "created_at": u.created_at,
+            "last_login_at": u.last_login_at}
+
+
+@router.get("/users")
+def list_users(status: str | None = None, user_type: str | None = None, q: str | None = None,
+               page: int = Query(1, ge=1), limit: int = Query(20, ge=1, le=100),
+               db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.id)
+    if status:
+        stmt = stmt.where(User.status == status)
+    if user_type:
+        stmt = stmt.where(User.user_type == user_type)
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where(or_(User.username.ilike(like), User.full_name.ilike(like), User.email.ilike(like)))
+    return _page(db, stmt, page, limit, _user_row)
+
+
+class UserPatch(BaseModel):
+    status: Literal["active", "suspended"] | None = None
+    role: Literal["user", "admin"] | None = None
+
+
+def _target(db: Session, user_id: int) -> User:
+    target = db.get(User, user_id)
+    if target is None or target.deleted_at is not None:
+        raise ApiError(404, "Pengguna tidak ditemukan", "not_found")
+    return target
+
+
+@router.patch("/users/{user_id}")
+def update_user(user_id: int, body: UserPatch, request: Request, db: Session = Depends(get_db),
+                admin: User = Depends(require_admin)):
+    if user_id == admin.id:
+        raise ApiError(400, "Anda tidak dapat mengubah akun sendiri", "self_change")
+    target = _target(db, user_id)
+    for field, action in (("status", "status_change"), ("role", "role_change")):
+        new = getattr(body, field)
+        old = getattr(target, field)
+        if new is None or new == old:
+            continue
+        setattr(target, field, new)
+        audit(db, action, actor_id=admin.id, entity="user", entity_id=target.id,
+              details={"from": old, "to": new}, request=request)
+        if field == "role":
+            revoke_user_access(db, target)  # a demoted admin must lose admin powers at once
+    db.commit()
+    return _user_row(target)
+
+
+@router.get("/users/{user_id}/fields")
+def user_fields(user_id: int, request: Request, db: Session = Depends(get_db),
+                admin: User = Depends(require_admin)):
+    """Baca saja, tanpa geometri; setiap tampilan dicatat."""
+    target = _target(db, user_id)
+    rows = db.scalars(select(Field).where(Field.owner_id == target.id, Field.deleted_at.is_(None))
+                      .order_by(Field.id)).all()
+    audit(db, "admin_view", actor_id=admin.id, entity="user", entity_id=target.id, request=request)
+    db.commit()
+    return {"items": [{"id": f.id, "name": f.name, "crop_type": f.crop_type, "growth_phase": f.growth_phase,
+                       "village": f.village, "district": f.district, "regency": f.regency,
+                       "province": f.province, "area_ha": f.area_ha_polygon or f.manual_area_ha,
+                       "created_at": f.created_at} for f in rows]}
+
+
+@router.get("/audit-logs")
+def audit_logs(action: str | None = None, actor_id: int | None = None, page: int = Query(1, ge=1),
+               limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db),
+               admin: User = Depends(require_admin)):
+    stmt = select(AuditLog).order_by(AuditLog.id.desc())
+    if action:
+        stmt = stmt.where(AuditLog.action == action)
+    if actor_id is not None:
+        stmt = stmt.where(AuditLog.actor_id == actor_id)
+    return _page(db, stmt, page, limit, lambda a: {
+        "id": a.id, "actor_id": a.actor_id, "action": a.action, "entity": a.entity, "entity_id": a.entity_id,
+        "details": a.details, "ip": a.ip, "request_id": a.request_id, "created_at": a.created_at})
+
+
+def _is_int(v: Any, lo: int = 1, hi: int | None = None) -> bool:
+    return type(v) is int and v >= lo and (hi is None or v <= hi)
+
+
+def _tile_layers_ok(v: Any) -> bool:
+    # a single layer {"url": ...} or named layers {"osm": {"url": ...}} as seeded
+    layers = [v] if isinstance(v, dict) and "url" in v else (list(v.values()) if isinstance(v, dict) else [])
+    return bool(layers) and all(isinstance(x, dict) and isinstance(x.get("url"), str)
+                                and x["url"].startswith("https://") for x in layers)
+
+
+def _positive_ints(v: Any) -> bool:
+    return isinstance(v, dict) and bool(v) and all(_is_int(x) for x in v.values())
+
+
+SETTING_RULES = {
+    "dashboard_alert_rules": lambda v: isinstance(v, dict) and bool(v) and all(
+        type(x) in (int, float) and 0 <= x <= 100 for x in v.values()),
+    "lockout": _positive_ints,
+    "otp": _positive_ints,
+    "trusted_device_days": _is_int,
+    "max_upload_mb": lambda v: _is_int(v, 1, 30),
+    "max_batch_files": lambda v: _is_int(v, 1, 50),
+    "max_avatar_mb": lambda v: _is_int(v, 1, 2),
+    "default_tile_overlap_px": lambda v: _is_int(v, 0, 128),
+    "maintenance_message": lambda v: v is None or isinstance(v, str),
+    "map_tile_url": _tile_layers_ok,
+    "legal_versions": lambda v: isinstance(v, dict) and bool(v) and all(isinstance(x, str) for x in v.values()),
+}
+
+
+def _setting(db: Session, key: str) -> AppSetting:
+    row = db.get(AppSetting, key)
+    if row is None:
+        raise ApiError(404, "Pengaturan tidak ditemukan", "not_found")
+    return row
+
+
+@router.get("/settings/{key}")
+def get_setting(key: str, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    row = _setting(db, key)
+    return {"key": row.key, "value": row.value, "updated_at": row.updated_at}
+
+
+class SettingIn(BaseModel):
+    value: Any = None
+
+
+@router.put("/settings/{key}")
+def put_setting(key: str, body: SettingIn, request: Request, db: Session = Depends(get_db),
+                admin: User = Depends(require_admin)):
+    row = _setting(db, key)
+    rule = SETTING_RULES.get(key)
+    if rule is None or not rule(body.value):
+        raise ApiError(422, "Nilai pengaturan tidak valid", "setting_invalid")
+    row.value = body.value
+    row.updated_by = admin.id
+    audit(db, "setting_change", actor_id=admin.id, entity="app_setting", details={"key": key}, request=request)
+    db.commit()
+    return {"key": row.key, "value": row.value, "updated_at": row.updated_at}
+
+
+@router.put("/health-class-schemes/{scheme_id}/activate")
+def activate_scheme(scheme_id: int, request: Request, db: Session = Depends(get_db),
+                    admin: User = Depends(require_admin)):
+    scheme = db.get(HealthClassScheme, scheme_id)
+    if scheme is None:
+        raise ApiError(404, "Skema tidak ditemukan", "not_found")
+    # partial unique index allows one active row: deactivate first, then activate
+    db.execute(update(HealthClassScheme).where(HealthClassScheme.is_active).values(is_active=False))
+    scheme.is_active = True
+    audit(db, "scheme_change", actor_id=admin.id, entity="health_class_scheme", entity_id=scheme.id,
+          request=request)
+    db.commit()
+    return {"id": scheme.id, "code": scheme.code, "is_active": True}

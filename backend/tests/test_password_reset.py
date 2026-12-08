@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.models import AuditLog, AuthCode, User
-from app.security import hash_password
+from app.security import hash_password, verify_password
 from app.services import codes
 from app.services.messaging import StubSender
 from app.services.sessions import DEVICE_COOKIE, create_session_token
@@ -194,7 +194,7 @@ def test_admin_code_for_other_user_rejected(client, db, farmer):
     other = _user(db, username="siti")
     code = client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=_admin_h(db)).json()["code"]
     assert _reset(client, "siti", code=code).status_code == 400
-    assert other.id != farmer.id
+    assert verify_password(PASSWORD, other.password_hash)  # siti's password untouched
 
 
 def test_unverified_phone_gets_generic_answer(client, db, sender):
