@@ -163,13 +163,18 @@ def camera_profile_for(db: Session, camera_model: str | None) -> CameraProfile |
     return None
 
 
-def gsd_m(meta: PhotoMeta, profile: CameraProfile | None) -> float | None:
+def gsd_from_numbers(profile: CameraProfile | None, width_px: int | None, altitude_rel_m: float | None,
+                     gimbal_pitch_deg: float | None, focal_length_mm: float | None) -> float | None:
     """Ground sample distance in metres; only for near-nadir shots with every input known."""
-    if (profile is None or not meta.width_px or not meta.altitude_rel_m or meta.altitude_rel_m <= 0
-            or meta.gimbal_pitch_deg is None or abs(meta.gimbal_pitch_deg + 90) > NADIR_TOLERANCE_DEG):
+    if (profile is None or not width_px or not altitude_rel_m or altitude_rel_m <= 0
+            or gimbal_pitch_deg is None or abs(gimbal_pitch_deg + 90) > NADIR_TOLERANCE_DEG):
         return None
-    focal = meta.focal_length_mm or float(profile.focal_length_mm)
-    return float(profile.sensor_width_mm) * meta.altitude_rel_m / (focal * meta.width_px)
+    focal = focal_length_mm or float(profile.focal_length_mm)
+    return float(profile.sensor_width_mm) * altitude_rel_m / (focal * width_px)
+
+
+def gsd_m(meta: PhotoMeta, profile: CameraProfile | None) -> float | None:
+    return gsd_from_numbers(profile, meta.width_px, meta.altitude_rel_m, meta.gimbal_pitch_deg, meta.focal_length_mm)
 
 
 def footprint_polygon(meta: PhotoMeta, profile: CameraProfile | None) -> Polygon | None:
