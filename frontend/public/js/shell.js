@@ -29,9 +29,12 @@ function notifyMode(mode) {
   document.dispatchEvent(new CustomEvent('sawahku:mode', { detail: { mode } }));
 }
 
+let saving = false;
 export async function setMode(mode) {
   const prev = currentMode();
-  if (mode === prev) return;
+  if (mode === prev || saving) return; // one save at a time, so a failed revert cannot desync the toggle
+  saving = true;
+  document.dispatchEvent(new CustomEvent('sawahku:mode', { detail: { mode: prev } })); // refresh disabled state
   notifyMode(mode);
   try {
     await api('/api/me', { method: 'PATCH', json: { ui_mode: mode } });
@@ -39,6 +42,9 @@ export async function setMode(mode) {
   } catch (err) {
     notifyMode(prev);
     toast(apiErrorText(err), 'd');
+  } finally {
+    saving = false;
+    document.dispatchEvent(new CustomEvent('sawahku:mode', { detail: { mode: currentMode() } }));
   }
 }
 
@@ -48,6 +54,7 @@ async function logout(button) {
     await api('/api/auth/logout', { method: 'POST' });
   } catch (err) {
     button.disabled = false;
+    button.closest('dialog')?.close(); // the modal drawer would hide the toast
     toast(apiErrorText(err), 'd');
     return;
   }
@@ -79,6 +86,7 @@ function buildDrawer(active, toggle) {
   drawer.addEventListener('close', () => {
     toggle.setAttribute('aria-expanded', 'false');
     toggle.focus();
+    if (document.activeElement !== toggle) document.getElementById('main').focus(); // toggle is hidden at >= 1024 px
   });
   toggle.addEventListener('click', () => {
     toggle.setAttribute('aria-expanded', 'true');
@@ -93,14 +101,18 @@ function modeGroup() {
   const group = h('div', { class: 'mode', role: 'group', 'aria-label': 'Mode tampilan' }, MODES.map(([mode, label]) =>
     h('button', { type: 'button', 'data-mode': mode, onclick: () => setMode(mode) }, label)));
   const sync = () => {
-    for (const b of group.children) b.setAttribute('aria-pressed', String(b.dataset.mode === currentMode()));
+    for (const b of group.children) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === currentMode()));
+      b.disabled = saving;
+    }
   };
   document.addEventListener('sawahku:mode', sync);
   sync();
   return group;
 }
 
-const initials = (name) => (name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+export const initials = (name) =>
+  (name || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
 export function updateProfileUi(profile) {
   const av = document.getElementById('shell-avatar');
@@ -120,7 +132,7 @@ function buildTop(active) {
   const top = document.getElementById('shell-top');
   top.className = 'top';
   top.append(toggle, h('h1', {}, title), modeGroup(),
-    h('a', { id: 'shell-avatar', class: 'av', href: '/app/profil', 'aria-label': 'Profil & Pengaturan' }));
+    h('a', { id: 'shell-avatar', class: 'av', href: '/app/profil', 'aria-label': 'Profil & Pengaturan' }, icon('user')));
   if (title) document.title = `${title} · Sawahku`;
   for (const el of document.querySelectorAll('[data-segera-label]')) el.textContent = label || 'ini';
   buildDrawer(active, toggle);

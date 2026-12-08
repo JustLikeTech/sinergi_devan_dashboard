@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NAV_ITEMS, activeItem, modeMessage } from '../public/js/shell.js';
+import { NAV_ITEMS, activeItem, modeMessage, initials } from '../public/js/shell.js';
 
 test('NAV_ITEMS labels and hrefs', () => {
   assert.deepEqual(NAV_ITEMS.map((i) => i.label),
@@ -20,4 +20,11 @@ test('activeItem maps app paths to nav keys', () => {
 test('modeMessage', () => {
   assert.equal(modeMessage('amateur'), 'Mode Amatir aktif.');
   assert.equal(modeMessage('professional'), 'Mode Profesional aktif.');
+});
+
+test('initials never throws', () => {
+  assert.equal(initials('Budi Santoso Putra'), 'BS');
+  assert.equal(initials('  '), '?');
+  assert.equal(initials(null), '?');
+  assert.equal(initials(' sari'), 'S');
 });

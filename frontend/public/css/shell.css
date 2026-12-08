@@ -10,8 +10,8 @@
   border: 0; border-radius: var(--r); background: none; color: var(--c-on-dark);
   font: inherit; font-weight: 600; text-align: start; text-decoration: none; cursor: pointer;
 }
-.side a:hover, .side button:hover, .drawer a:hover, .drawer button:hover { background: #1F4A30; }
-.side a[aria-current=page], .drawer a[aria-current=page] { background: #2B5A3D; color: #fff; }
+.side a:hover, .side button:hover, .drawer a:hover, .drawer button:hover { background: color-mix(in srgb, var(--c-on-dark) 14%, transparent); }
+.side a[aria-current=page], .drawer a[aria-current=page] { background: var(--c-primary); color: #fff; }
 .nav-out { margin-top: auto; }
 
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
@@ -25,7 +25,8 @@
 .av-ini { display: grid; place-items: center; background: var(--c-primary-tint); color: var(--c-primary-deep); font-weight: 800; }
 .av-name { display: none; }
 
-dialog.drawer { width: min(20rem, 85vw); max-width: none; height: 100vh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--c-primary-deep); color: var(--c-on-dark); }
+body:has(dialog.drawer[open]) { overflow: hidden; }
+dialog.drawer { overscroll-behavior: contain; width: min(20rem, 85vw); max-width: none; height: 100vh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--c-primary-deep); color: var(--c-on-dark); }
 dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
 .drawer-body { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 100%; padding: var(--sp-4); }
 .drawer-close { justify-content: flex-start; }
