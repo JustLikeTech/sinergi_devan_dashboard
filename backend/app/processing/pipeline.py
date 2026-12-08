@@ -244,7 +244,7 @@ def _snapshot(db: Session, a: NdviAnalysis):
         if ndvi is not None and a.orthomosaic_id:
             with rasterio.open(resolve(db.get(OrthoMosaic, a.orthomosaic_id).storage_path)) as ds:
                 geo = SimpleNamespace(transform=ds.transform, crs=ds.crs)
-    except (ApiError, AttributeError, OSError, rasterio.errors.RasterioIOError):
+    except (ApiError, AttributeError, OSError, ValueError, EOFError, rasterio.errors.RasterioIOError):  # incl. a corrupt .npy
         ndvi = None
     if ndvi is None:
         raise missing

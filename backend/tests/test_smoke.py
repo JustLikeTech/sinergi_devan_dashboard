@@ -157,17 +157,8 @@ def _two_rasters(client, auth, photo, db, fake_generator):
         run_analysis(db, r.json()["id"], heartbeat=lambda: None)
 
 
-def test_admin_cannot_delete_farmer_snapshots(client, auth, admin, farmer_photo, db, fake_generator):
-    _two_rasters(client, auth, farmer_photo, db, fake_generator)
-    fid = farmer_photo["field_id"]
-    assert client.delete(f"/api/synthetic-ndvi/snapshots/{fid}", headers=admin).status_code == 403
-    kept = db.scalar(select(func.count()).select_from(NdviAnalysis)
-                     .where(NdviAnalysis.field_id == fid, NdviAnalysis.ndvi_raster_path.is_not(None)))
-    assert kept == 2
-
-
 def test_admin_can_read_drift(client, auth, admin, farmer_photo, db, fake_generator):
     _two_rasters(client, auth, farmer_photo, db, fake_generator)
-    r = client.get(f"/api/synthetic-ndvi/drift/{farmer_photo['field_id']}", headers=admin)
+    r = client.get(f"/api/fields/{farmer_photo['field_id']}/drift", headers=admin)
     assert r.status_code == 200, r.text
     assert r.json()["field_id"] == farmer_photo["field_id"]

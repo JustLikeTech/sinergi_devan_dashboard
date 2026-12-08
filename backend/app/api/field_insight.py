@@ -4,12 +4,16 @@ app/api/field_insight.py: per-field analysis history (included before `fields`)
     GET /api/fields/{id}/analyses    all analyses of the field (page, limit, status), newest queued first
     GET /api/fields/{id}/timeseries  completed analyses by photo date, CycleGAN included (ndvi_source)
     GET /api/fields/{id}/compare     two completed analyses of the field side by side (a, b)
+    GET /api/fields/{id}/drift       NDVI change between two analyses (from, to; default the two newest)
 """
 
 from __future__ import annotations
 
 from typing import Literal
 
+from rasterio.transform import array_bounds
+from rasterio.warp import transform_bounds
+from rasterio.windows import Window, transform as window_transform
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -19,7 +23,11 @@ from app.api.fields import get_owned_field
 from app.db import get_db
 from app.errors import ApiError
 from app.models import Field, NdviAnalysis, User
+from app.processing.classify import scheme_classes
+from app.processing.drift import align_to, compute_ndvi_drift
+from app.processing.pipeline import _recency, placed_ndvi
 from app.services.sessions import get_current_user
+from app.services.storage import resolve
 
 router = APIRouter(prefix="/api/fields", tags=["Field insight"])
 
@@ -93,3 +101,47 @@ def field_compare(field_id: int, request: Request, a: int, b: int,
             "diff": {"ndvi_mean": _delta(_f(na.ndvi_mean), _f(nb.ndvi_mean)),
                      "damaged_pct": _delta(_f(na.damaged_pct), _f(nb.damaged_pct)),
                      "damaged_ha": _delta(_f(na.damaged_ha), _f(nb.damaged_ha)), "classes": classes}}
+
+
+def _has_file(a: NdviAnalysis) -> bool:
+    try:
+        resolve(a.ndvi_raster_path)  # raises ApiError 404 when the file is gone
+    except ApiError:
+        return False
+    return True
+
+
+def _hotspot_bounds(h: dict, transform, crs) -> list[list[float]]:
+    b = h["bbox"]
+    win = Window(b["x_min"], b["y_min"], b["x_max"] - b["x_min"] + 1, b["y_max"] - b["y_min"] + 1)
+    west, south, east, north = transform_bounds(
+        crs, "EPSG:4326", *array_bounds(win.height, win.width, window_transform(win, transform)))
+    return [[south, west], [north, east]]
+
+
+@router.get("/{field_id}/drift")
+def field_drift(field_id: int, request: Request, from_id: int | None = Query(None, alias="from"),
+                to_id: int | None = Query(None, alias="to"),
+                user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    f = get_owned_field(db, field_id, user, request=request)
+    if from_id is None or to_id is None:
+        rows = [a for a in db.scalars(select(NdviAnalysis).where(
+            NdviAnalysis.field_id == field_id, NdviAnalysis.status.in_(DONE),
+            NdviAnalysis.ndvi_source != "synthetic_cyclegan", NdviAnalysis.ndvi_raster_path.is_not(None)))
+            if _has_file(a)]
+        if len(rows) < 2:
+            raise ApiError(409, "Butuh minimal dua analisis selesai untuk lahan ini.", "drift_needs_two")
+        rows.sort(key=lambda a: (_recency(db, a), a.id))
+        before, after = rows[-2], rows[-1]
+    else:
+        before, after = _side(db, f, from_id), _side(db, f, to_id)
+    nb, tb, cb = placed_ndvi(db, before)
+    na, ta, ca = placed_ndvi(db, after)
+    aligned = tb is not None and ta is not None
+    if aligned:
+        na = align_to(na, ta, ca, nb.shape, tb, cb)
+    d = compute_ndvi_drift(nb, na, scheme_classes(db, after.scheme_id))
+    for h in d["hotspots"]:
+        h["bounds"] = _hotspot_bounds(h, tb, cb) if aligned else None
+    return {"field_id": field_id, "from_analysis_id": before.id, "to_analysis_id": after.id, "aligned": aligned,
+            "warning": None if aligned else "Foto tidak bergeoreferensi; perbandingan per piksel hanya perkiraan.", **d}

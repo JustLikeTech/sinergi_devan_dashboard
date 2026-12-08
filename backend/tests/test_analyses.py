@@ -221,13 +221,13 @@ def test_drift_skips_missing_rasters(client, db, user, me, tmp_path, fake_genera
     for _ in range(3):
         img = make_image(db, user, tmp_path, field_id=f.id)
         ids.append(finish(db, post(client, me, img).json()["id"]).id)
-    url = f"/api/synthetic-ndvi/drift/{f.id}"
+    url = f"/api/fields/{f.id}/drift"
     assert client.get(url, headers=me).status_code == 200
     (tmp_path / db.get(NdviAnalysis, ids[2]).ndvi_raster_path).unlink()
     r = client.get(url, headers=me)
-    assert r.status_code == 200 and r.json()["snapshot_after"] == "ndvi.npy"
+    assert r.status_code == 200 and r.json()["to_analysis_id"] == ids[1], r.text
     (tmp_path / db.get(NdviAnalysis, ids[1]).ndvi_raster_path).unlink()
-    assert client.get(url, headers=me).status_code == 404
+    assert client.get(url, headers=me).json()["code"] == "drift_needs_two"
 
 
 def test_thresholds_on_pct_only_keep_ha_null(client, db, user, me, tmp_path, fake_generator):
