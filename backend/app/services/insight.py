@@ -18,7 +18,11 @@ def latest_rows(db: Session, *, owner_id: int | None = None, group_id: int | Non
         where.append("field_id = ANY(:field_ids)")
         params["field_ids"] = field_ids
     sql = "SELECT * FROM v_field_latest" + (" WHERE " + " AND ".join(where) if where else "")
-    return list(db.execute(text(sql + " ORDER BY field_id"), params).mappings())
+    rows = [dict(r) for r in db.execute(text(sql + " ORDER BY field_id"), params).mappings()]
+    for r in rows:  # inline analyses store {code: {pct, ha}}; the pipeline stores a list of rows
+        if isinstance(r["class_breakdown"], dict):
+            r["class_breakdown"] = [{"class": k, **v} for k, v in r["class_breakdown"].items()]
+    return rows
 
 
 def dominant_class(breakdown: list[dict] | None) -> dict | None:
@@ -40,7 +44,8 @@ def aggregate(rows: list[RowMapping], classes: list[ClassDef]) -> dict:
         got = [b for b in (r["class_breakdown"] or []) if b.get("ha") is not None]
         pct_only += r["analysis_id"] is not None and not got
         for b in got:
-            ha[b["class"]] = ha.get(b["class"], 0.0) + b["ha"]
+            if b["class"] in ha:  # a code outside the scheme would skew total
+                ha[b["class"]] += b["ha"]
     total = sum(ha.values())
     return {
         "field_count": len(leaves),
@@ -58,6 +63,6 @@ def descendant_ids(db: Session, field_id: int) -> list[int]:
     return list(db.scalars(text("""
         WITH RECURSIVE d AS (
             SELECT id FROM fields WHERE parent_field_id = :id AND deleted_at IS NULL
-            UNION ALL
+            UNION
             SELECT f.id FROM fields f JOIN d ON f.parent_field_id = d.id WHERE f.deleted_at IS NULL)
         SELECT id FROM d"""), {"id": field_id}))

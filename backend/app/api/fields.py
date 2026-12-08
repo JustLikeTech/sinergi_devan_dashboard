@@ -20,17 +20,21 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from geoalchemy2.shape import from_shape, to_shape
 from shapely.geometry import Polygon, box
-from sqlalchemy import select
+from sqlalchemy import RowMapping, select
 from sqlalchemy.orm import Session
 
 from app.services.sessions import get_current_user
 from app.db import get_db
-from app.models import (Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic,
+from app.errors import ApiError
+from app.models import (FarmerGroupMember, Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic,
                         User)
-from app.schemas.field import FieldCreate, FieldOut, FieldUpdate
+from app.processing.classify import scheme_classes
+from app.schemas.field import FieldCreate, FieldOut, FieldUpdate, LatestOut
+from app.services.audit import audit
+from app.services.insight import aggregate, descendant_ids, dominant_class, latest_rows, pct_sehat
 
 router = APIRouter(prefix="/api/fields", tags=["Fields"])
 
@@ -81,7 +85,7 @@ def parse_date_id(s: str | None) -> date | None:
         d, m, y = s.split()
         return date(int(y), MONTHS.index(m) + 1, int(d))
     except ValueError:
-        raise HTTPException(422, f"Format tanggal tidak dikenali: '{s}' (contoh: 10 Jan 2025)")
+        raise ApiError(422, "Format tanggal tidak dikenali (contoh: 10 Jan 2025)", "invalid_date")
 
 
 def format_date_id(d: date | None) -> str | None:
@@ -131,7 +135,7 @@ def save_analysis(db: Session, *, user_id: int, field: Field | None, ndvi_source
                           .where(HealthClassScheme.code == CLASSIFIER_SCHEME))
     model_id = model_name and db.scalar(select(ModelVersion.id).where(ModelVersion.name == model_name))
     if scheme_id is None or (model_name and model_id is None):
-        raise HTTPException(503, "Data referensi belum diisi, jalankan: python -m app.cli seed")
+        raise ApiError(503, "Data referensi belum diisi, jalankan: python -m app.cli seed", "reference_missing")
     now = datetime.now(timezone.utc)
     analysis = NdviAnalysis(
         requested_by=user_id, field_id=field.id if field else None, image_id=image_id,
@@ -153,20 +157,40 @@ def save_analysis(db: Session, *, user_id: int, field: Field | None, ndvi_source
     return analysis
 
 
-def field_to_out(f: Field, db: Session) -> FieldOut:
-    """Field row + its latest analysis -> old FieldOut JSON shape."""
-    a = db.get(NdviAnalysis, f.latest_analysis_id) if f.latest_analysis_id else None
+def _latest_out(row: RowMapping) -> LatestOut | None:
+    if row["analysis_id"] is None:
+        return None
+    dom = dominant_class(row["class_breakdown"])
+    return LatestOut(
+        analysis_id=row["analysis_id"], ndvi_source=row["ndvi_source"], ndvi_mean=_num(row["ndvi_mean"]),
+        ndvi_std=_num(row["ndvi_std"]), pct_sehat=pct_sehat(row["class_breakdown"]),
+        dominant_class=dom and dom["class"], dominant_label=dom and dom.get("label"),
+        dominant_color=dom and dom.get("color"), damaged_pct=_num(row["damaged_pct"]),
+        damaged_ha=_num(row["damaged_ha"]), area_source=row["area_source"], photo_date=row["photo_date"])
+
+
+def field_to_out(f: Field, db: Session, latest: RowMapping | None = None,
+                 summary: dict | None = None) -> FieldOut:
+    """Field row + its latest analysis (v_field_latest row) -> FieldOut. Without `latest` the row
+    is read here, and the hotspots too; the list passes rows and skips the hotspots."""
+    hotspots = None
+    if latest is None:
+        latest = (latest_rows(db, field_ids=[f.id]) or [None])[0]
+        a = db.get(NdviAnalysis, f.latest_analysis_id) if latest and latest["analysis_id"] else None
+        hotspots = a.hotspots if a else None
+    has_a = latest is not None and latest["analysis_id"] is not None
     coords = geom_to_coords(f.boundary)
 
     # avg_ndvi stays None when there's genuinely no NDVI source (e.g. a pure
-    # geometry/area-only Pen Tool mask on the base map) â€” coercing to 0.0
+    # geometry/area-only Pen Tool mask on the base map) — coercing to 0.0
     # would misrepresent "no data" as a real (and alarmingly low) reading.
-    avg_ndvi = _num(a.ndvi_mean) if a else None
-    damage_percent = _num(a.damaged_pct) if a else None
+    avg_ndvi = _num(latest["ndvi_mean"]) if has_a else None
+    damage_percent = _num(latest["damaged_pct"]) if has_a else None
     yield_per_ha = _num(f.yield_t_per_ha) or 0.0
     area_ha = _num(f.manual_area_ha) or _num(f.area_ha_polygon) or 0.0
     damage_pct = damage_percent or 0.0
     damaged_area_ha = round(area_ha * damage_pct / 100, 6)
+    finished = latest["finished_at"] if has_a else None
 
     return FieldOut(
         id=f.id,
@@ -187,8 +211,7 @@ def field_to_out(f: Field, db: Session) -> FieldOut:
         yield_per_ha=yield_per_ha,
         avg_ndvi=avg_ndvi,
         damage_percent=damage_percent,
-        last_monitoring=format_date_id(a.finished_at.astimezone(WIB).date())
-        if a and a.finished_at else None,
+        last_monitoring=format_date_id(finished.astimezone(WIB).date()) if finished else None,
         damage_causes=f.damage_causes or [],
         coords=coords,
         weather=f.weather,
@@ -197,21 +220,53 @@ def field_to_out(f: Field, db: Session) -> FieldOut:
         health_category=derive_health(avg_ndvi),
         damaged_area_ha=damaged_area_ha,
         effective_area_ha=round(area_ha - damaged_area_ha, 6),
-        ndvi_classification=old_classification(a.class_breakdown) if a else None,
-        damage_hotspots=a.hotspots if a else None,
+        ndvi_classification=old_classification(latest["class_breakdown"]) if has_a else None,
+        damage_hotspots=hotspots,
+        parent_field_id=f.parent_field_id,
+        farmer_group_id=f.farmer_group_id,
+        growth_phase=f.growth_phase,
+        village=f.village,
+        manual_area_ha=_num(f.manual_area_ha),
+        import_source=f.import_source,
+        is_lahan=f.parent_field_id is None,
+        days_after_planting=(datetime.now(WIB).date() - f.planting_date).days if f.planting_date else None,
+        latest=_latest_out(latest) if has_a else None,
+        summary=summary,
         created_at=f.created_at,
         updated_at=f.updated_at,
     )
 
 
-def get_owned_field(db: Session, field_id: int, user: User, write: bool = False) -> Field:
-    """Live field the user may see (admin: read-only on other people's fields)."""
+def get_owned_field(db: Session, field_id: int, user: User, write: bool = False,
+                    request: Request | None = None) -> Field:
+    """Live field the user may see (admin: read-only on other people's fields, each read audited)."""
     f = db.get(Field, field_id)
     if not f or f.deleted_at is not None:
-        raise HTTPException(status_code=404, detail="Petak tidak ditemukan")
-    if f.owner_id != user.id and (write or user.role != "admin"):
-        raise HTTPException(status_code=403, detail="Akses ditolak")
+        raise ApiError(404, "Lahan tidak ditemukan", "not_found")
+    if f.owner_id != user.id:
+        if write or user.role != "admin":
+            raise ApiError(403, "Akses ditolak", "forbidden")
+        audit(db, "admin_view", actor_id=user.id, entity="field", entity_id=f.id, request=request)
+        db.commit()
     return f
+
+
+def _check_links(db: Session, user: User, data: dict, field: Field | None = None) -> None:
+    """parent_field_id must be the user's own live field (and no cycle); farmer_group_id a group
+    the user belongs to."""
+    parent_id = data.get("parent_field_id")
+    if parent_id is not None:
+        node = get_owned_field(db, parent_id, user, write=True)
+        seen = set()
+        while field is not None and node is not None and node.id not in seen:
+            if node.id == field.id:
+                raise ApiError(422, "Induk lahan tidak boleh petak itu sendiri atau turunannya.",
+                               "parent_cycle")
+            seen.add(node.id)
+            node = db.get(Field, node.parent_field_id) if node.parent_field_id else None
+    group_id = data.get("farmer_group_id")
+    if group_id is not None and db.get(FarmerGroupMember, (group_id, user.id)) is None:
+        raise ApiError(403, "Anda bukan anggota kelompok tani ini.", "not_group_member")
 
 
 # ============================================================
@@ -220,27 +275,53 @@ def get_owned_field(db: Session, field_id: int, user: User, write: bool = False)
 
 @router.get("", response_model=list[FieldOut])
 def list_fields(
+    response: Response,
+    crop_type: str | None = Query(None, pattern=r"^(rice|edamame)$"),
+    growth_phase: str | None = Query(None, pattern=r"^(vegetative|generative|ripening|other)$"),
+    parent_field_id: int | None = Query(None, ge=0, description="0 = hanya lahan induk"),
+    q: str | None = Query(None, max_length=100),
+    health_class: str | None = Query(None, max_length=30),
+    page: int = Query(1, ge=1, le=10000),
+    limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """
-    Daftar semua petak milik user yang login.
-    Admin bisa melihat semua petak (semua user).
-    """
-    q = select(Field).where(Field.deleted_at.is_(None)).order_by(Field.id)
-    if current_user.role != "admin":
-        q = q.where(Field.owner_id == current_user.id)
-    return [field_to_out(f, db) for f in db.scalars(q)]
+    """Daftar petak milik user yang login (admin juga hanya miliknya; milik petani lewat /api/admin)."""
+    stmt = select(Field).where(Field.owner_id == current_user.id, Field.deleted_at.is_(None)).order_by(Field.id)
+    if crop_type:
+        stmt = stmt.where(Field.crop_type == crop_type)
+    if growth_phase:
+        stmt = stmt.where(Field.growth_phase == growth_phase)
+    if parent_field_id == 0:
+        stmt = stmt.where(Field.parent_field_id.is_(None))
+    elif parent_field_id:
+        stmt = stmt.where(Field.parent_field_id == parent_field_id)
+    if q:
+        stmt = stmt.where(Field.name.icontains(q, autoescape=True) | Field.variety.icontains(q, autoescape=True)
+                          | Field.location_label.icontains(q, autoescape=True))
+    latest = {r["field_id"]: r for r in latest_rows(db, owner_id=current_user.id)}
+    # shortcut: filters health_class and pages in Python; fine below ~1000 fields per user, move dominant class into SQL when larger
+    fields = db.scalars(stmt).all()
+    if health_class:
+        fields = [f for f in fields if (d := dominant_class(latest[f.id]["class_breakdown"])) and d["class"] == health_class]
+    response.headers["X-Total-Count"] = str(len(fields))
+    return [field_to_out(f, db, latest[f.id]) for f in fields[(page - 1) * limit:page * limit]]
 
 
 @router.get("/{field_id}", response_model=FieldOut)
 def get_field(
     field_id: int,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Ambil satu petak berdasarkan ID."""
-    return field_to_out(get_owned_field(db, field_id, current_user), db)
+    """Ambil satu petak; untuk lahan induk juga ringkasan seluruh petaknya."""
+    f = get_owned_field(db, field_id, current_user, request=request)
+    summary = None
+    if ids := descendant_ids(db, f.id):
+        scheme_id = db.scalar(select(HealthClassScheme.id).where(HealthClassScheme.is_active))
+        summary = aggregate(latest_rows(db, field_ids=ids), scheme_classes(db, scheme_id)) if scheme_id else None
+    return field_to_out(f, db, summary=summary)
 
 
 @router.post("", response_model=FieldOut, status_code=status.HTTP_201_CREATED)
@@ -252,8 +333,14 @@ def create_field(
     """Buat petak baru. Otomatis dikaitkan dengan user yang login.
     avg_ndvi / damage_percent / last_monitoring / special_note dari body diabaikan:
     nilai NDVI hanya berasal dari analisis."""
+    _check_links(db, current_user, body.model_dump(include={"parent_field_id", "farmer_group_id"}))
     f = Field(
         owner_id=current_user.id,
+        parent_field_id=body.parent_field_id,
+        farmer_group_id=body.farmer_group_id,
+        growth_phase=body.growth_phase,
+        village=body.village,
+        manual_area_ha=body.manual_area_ha,
         name=body.name,
         color=body.color,
         farmer_name=body.farmer,
@@ -288,6 +375,7 @@ def update_field(
     """Update petak. Hanya field yang dikirim yang akan diubah."""
     f = get_owned_field(db, field_id, current_user, write=True)
     update_data = body.model_dump(exclude_unset=True)
+    _check_links(db, current_user, update_data, f)
 
     # Handle converted fields specially
     if "coords" in update_data:
@@ -301,7 +389,8 @@ def update_field(
     for key, value in update_data.items():
         column = RENAMED.get(key, key)
         if column in ("name", "color", "crop_type", "variety", "status", "damage_causes",
-                      "weather", *RENAMED.values()):
+                      "weather", "parent_field_id", "farmer_group_id", "growth_phase", "village",
+                      "manual_area_ha", *RENAMED.values()):
             setattr(f, column, value)
 
     db.commit()
@@ -329,10 +418,15 @@ def cascade_delete_field(field: Field, db: Session) -> None:
 @router.delete("/{field_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_field(
     field_id: int,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """Hapus petak."""
-    cascade_delete_field(get_owned_field(db, field_id, current_user, write=True), db)
+    f = get_owned_field(db, field_id, current_user, write=True)
+    children = len(descendant_ids(db, f.id))
+    cascade_delete_field(f, db)
+    audit(db, "field_delete", actor_id=current_user.id, entity="field", entity_id=f.id,
+          details={"children": children}, request=request)
     db.commit()
     return None

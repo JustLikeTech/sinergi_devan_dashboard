@@ -50,9 +50,11 @@ def test_aggregate_leaf_only(db, user, scheme):
     _leaf(db, user, scheme, "P2", [row("sehat", 100, 0.5)], lahan)
     _leaf(db, user, scheme, "P3", [row("sehat", 100)], lahan)  # no ha: pct only
     _analyse(db, user, scheme, lahan, [row("rusak", 100, 9.0)])  # Lahan's own numbers: ignored
+    db.add(Field(owner_id=user.id, name="P4", parent_field_id=lahan.id))  # leaf, never analysed
+    db.flush()
     rows = latest_rows(db, owner_id=user.id)
     out = aggregate(rows, CLASSES)
-    assert (out["field_count"], out["pct_only_count"]) == (3, 1)
+    assert (out["field_count"], out["pct_only_count"]) == (4, 1)
     by = {c["class"]: c for c in out["classes"]}
     assert (by["sehat"]["ha"], by["sehat"]["pct"]) == (1.5, 75.00)
     assert (by["rusak"]["ha"], by["rusak"]["pct"]) == (0.5, 25.00)
@@ -71,3 +73,24 @@ def test_descendant_ids(db, user):
     db.add_all([sub, gone])
     db.flush()
     assert sorted(descendant_ids(db, lahan.id)) == sorted([petak.id, sub.id])
+
+
+def test_descendant_ids_survives_cycle(db, user):
+    a = Field(owner_id=user.id, name="A")
+    db.add(a)
+    db.flush()
+    b = Field(owner_id=user.id, name="B", parent_field_id=a.id)
+    db.add(b)
+    db.flush()
+    a.parent_field_id = b.id  # bad data: a cycle
+    db.flush()
+    assert sorted(descendant_ids(db, a.id)) == sorted([a.id, b.id])
+
+
+def test_aggregate_skips_unknown_class(db, user, scheme):
+    lahan = Field(owner_id=user.id, name="Lahan")
+    db.add(lahan)
+    db.flush()
+    _leaf(db, user, scheme, "P1", [row("sehat", 50, 1.0), row("alien", 50, 1.0)], lahan)
+    out = aggregate(latest_rows(db, owner_id=user.id), CLASSES)
+    assert {c["class"]: c["pct"] for c in out["classes"]}["sehat"] == 100.0

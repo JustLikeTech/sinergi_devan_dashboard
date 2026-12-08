@@ -64,6 +64,13 @@ class FieldCreate(BaseModel):
     last_monitoring: str | None = None
     damage_causes: list[str] = []
 
+    # Hierarki dan kelompok
+    parent_field_id: int | None = None
+    farmer_group_id: int | None = None
+    growth_phase: str | None = Field(default=None, pattern=r"^(vegetative|generative|ripening|other)$")
+    village: str | None = Field(default=None, max_length=100)
+    manual_area_ha: float | None = Field(default=None, gt=0, le=10000)
+
     # Koordinat (wajib)
     coords: list[list[float]] = Field(min_length=3)
 
@@ -97,12 +104,34 @@ class FieldUpdate(BaseModel):
     last_monitoring: str | None = None
     damage_causes: list[str] | None = None
 
+    # Hierarki dan kelompok
+    parent_field_id: int | None = None
+    farmer_group_id: int | None = None
+    growth_phase: str | None = Field(default=None, pattern=r"^(vegetative|generative|ripening|other)$")
+    village: str | None = Field(default=None, max_length=100)
+    manual_area_ha: float | None = Field(default=None, gt=0, le=10000)
+
     coords: list[list[float]] | None = Field(default=None, min_length=3)
 
     weather: WeatherData | None = None
 
 
 # ---- Response ----
+
+class LatestOut(BaseModel):
+    analysis_id: int
+    ndvi_source: str | None
+    ndvi_mean: float | None
+    ndvi_std: float | None
+    pct_sehat: float | None
+    dominant_class: str | None
+    dominant_label: str | None
+    dominant_color: str | None
+    damaged_pct: float | None
+    damaged_ha: float | None
+    area_source: str | None
+    photo_date: datetime | None
+
 
 class FieldOut(BaseModel):
     id: int
@@ -143,6 +172,17 @@ class FieldOut(BaseModel):
     effective_area_ha: float
     ndvi_classification: dict[str, Any] | None
     damage_hotspots: list[dict[str, Any]] | None
+
+    parent_field_id: int | None
+    farmer_group_id: int | None
+    growth_phase: str | None
+    village: str | None
+    manual_area_ha: float | None
+    import_source: str | None
+    is_lahan: bool
+    days_after_planting: int | None
+    latest: LatestOut | None
+    summary: dict[str, Any] | None
 
     created_at: datetime
     updated_at: datetime
