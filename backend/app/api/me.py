@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, sta
 from fastapi.responses import FileResponse
 from PIL import Image as PilImage, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.auth import PASSWORD_MESSAGES, USERNAME_RE
@@ -29,6 +30,7 @@ from app.schemas.user import TokenResponse, UserOut
 from app.security import hash_password, verify_password
 from app.services.audit import audit, client_ip
 from app.services.codes import issue_code, verify_code
+from app.services.ratelimit import limiter
 from app.services.passwords import mask_email, mask_phone, normalize_phone, password_problems
 from app.services.sessions import create_session_token, get_current_user, revoke_user_access, set_session_cookie
 
@@ -36,7 +38,7 @@ router = APIRouter(prefix="/api/me", tags=["Profil"])
 
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
 AVATAR_SIZES = (400, 96)
-PilImage.MAX_IMAGE_PIXELS = 40_000_000  # bigger than any phone photo; beyond it Pillow raises a bomb error
+AVATAR_MAX_PIXELS = 40_000_000  # bigger than any phone photo; checked on the lazy header, before decoding
 
 
 def _profile(u: User) -> dict:
@@ -47,7 +49,7 @@ def _profile(u: User) -> dict:
         "email": u.email, "email_verified": u.email_verified_at is not None,
         "phone_verified": u.phone_verified_at is not None,
         "masked_phone": mask_phone(u.phone) if u.phone else None,
-        "avatar_url": "/api/me/avatar/400" if u.avatar_path else None,
+        "avatar_url": f"/api/me/avatar/400?v={u.avatar_path.partition('_')[0]}" if u.avatar_path else None,
         "password_changed_at": u.password_changed_at, "created_at": u.created_at,
     }
 
@@ -84,13 +86,19 @@ def update_profile(body: ProfileIn, request: Request, user: User = Depends(get_c
                 user.email_verified_at and user.phone_verified_at):
             raise ApiError(422, "Akun Mitra Industri butuh nama perusahaan serta email dan nomor WhatsApp terverifikasi",
                            "mitra_needs_contact")
+    if new_type == "mitra_industri" and not (data["company_name"] if "company_name" in data else user.company_name):
+        raise _bad("company_name", "company_name_required", "Nama perusahaan wajib diisi")
     old_type = user.user_type
     for key, value in data.items():
         setattr(user, key, value)
     if new_type != old_type:
         audit(db, "user_type_change", actor_id=user.id, entity="user", entity_id=user.id,
               details={"from": old_type, "to": new_type}, request=request)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # a concurrent rename won the unique index after our pre-check
+        db.rollback()
+        raise ApiError(409, "Nama pengguna sudah dipakai", "username_taken") from None
     return _profile(user)
 
 
@@ -121,16 +129,23 @@ def upload_avatar(file: UploadFile = File(...), user: User = Depends(get_current
         with PilImage.open(io.BytesIO(raw)) as probe:
             probe.verify()
         im = PilImage.open(io.BytesIO(raw))  # verify() leaves the image unusable: reopen
-        if im.format not in ("JPEG", "PNG", "WEBP"):
+        if im.format not in ("JPEG", "PNG", "WEBP") or im.width * im.height > AVATAR_MAX_PIXELS:
             raise bad_type
-        im = ImageOps.exif_transpose(im).convert("RGB")
+        im = ImageOps.exif_transpose(im).convert("RGBA")
+        flat = PilImage.new("RGBA", im.size, "white")  # transparency becomes white, not black
+        im = PilImage.alpha_composite(flat, im).convert("RGB")
     except (UnidentifiedImageError, PilImage.DecompressionBombError, OSError, SyntaxError, ValueError) as exc:
         raise bad_type from exc
     stem = uuid.uuid4().hex
     folder = upload_dir("avatars")
-    for size in AVATAR_SIZES:
-        # fit() centre-crops to the square; saving without exif= drops all metadata
-        ImageOps.fit(im, (size, size), PilImage.Resampling.LANCZOS).save(folder / f"{stem}_{size}.webp", "WEBP", quality=85)
+    try:
+        for size in AVATAR_SIZES:
+            # fit() centre-crops to the square; saving without exif= drops all metadata
+            ImageOps.fit(im, (size, size), PilImage.Resampling.LANCZOS).save(folder / f"{stem}_{size}.webp", "WEBP", quality=85)
+    except Exception:
+        for size in AVATAR_SIZES:
+            (folder / f"{stem}_{size}.webp").unlink(missing_ok=True)
+        raise
     _delete_avatar_files(user)
     user.avatar_path = f"{stem}_400.webp"
     db.commit()
@@ -205,6 +220,7 @@ def verify_contact(body: ContactVerifyIn, request: Request, user: User = Depends
 # ---- Password and preferences ----
 
 @router.post("/password")
+@limiter.limit("10/minute")
 def change_password(body: PasswordIn, request: Request, response: Response,
                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not verify_password(body.current_password, user.password_hash):

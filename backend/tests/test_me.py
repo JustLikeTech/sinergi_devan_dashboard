@@ -101,7 +101,7 @@ def test_avatar_upload_reencoded_no_exif(client, me):
     raw = _jpeg_with_exif()
     assert PilImage.open(io.BytesIO(raw)).getexif()
     r = client.post("/api/me/avatar", files={"file": ("a.jpg", raw, "image/jpeg")})
-    assert r.status_code == 200 and r.json()["avatar_url"] == "/api/me/avatar/400"
+    assert r.status_code == 200 and r.json()["avatar_url"].startswith("/api/me/avatar/400?v=")
     for size in (400, 96):
         got = client.get(f"/api/me/avatar/{size}")
         assert got.status_code == 200 and got.headers["content-type"] == "image/webp"
@@ -214,3 +214,35 @@ def test_export_has_no_hashes(client, me, db):
 def test_delete_request(client, me, db):
     assert client.post("/api/me/delete-request").status_code == 202
     assert db.scalar(select(AuditLog).where(AuditLog.action == "delete_request", AuditLog.actor_id == me.id))
+
+
+def test_avatar_pixel_cap_and_alpha(client, me):
+    buf = io.BytesIO()
+    PilImage.new("L", (7000, 7000)).save(buf, "PNG")  # tiny bytes, 49M pixels
+    assert len(buf.getvalue()) < 2 * 1024 * 1024
+    r = client.post("/api/me/avatar", files={"file": ("a.png", buf.getvalue(), "image/png")})
+    assert (r.status_code, r.json()["code"]) == (422, "avatar_type")
+    buf = io.BytesIO()
+    PilImage.new("RGBA", (40, 40), (0, 0, 0, 0)).save(buf, "PNG")
+    r = client.post("/api/me/avatar", files={"file": ("a.png", buf.getvalue(), "image/png")})
+    assert r.status_code == 200 and "?v=" in r.json()["avatar_url"]
+    assert PilImage.open(io.BytesIO(client.get("/api/me/avatar/96").content)).convert("RGB").getpixel((5, 5)) == (255, 255, 255)
+
+
+def test_pillow_global_limit_untouched():
+    assert PilImage.MAX_IMAGE_PIXELS == 89_478_485
+
+
+def test_mitra_company_name_cannot_be_blanked(client, db):
+    u = _user(db, username="ops", user_type="mitra_industri", company_name="PT A", email="o@p.id", phone=PHONE,
+              email_verified_at=datetime.now(timezone.utc), phone_verified_at=datetime.now(timezone.utc))
+    client.cookies.set(SESSION_COOKIE, create_session_token(u))
+    for blank in (None, "  "):
+        r = client.patch("/api/me", json={"company_name": blank})
+        assert (r.status_code, r.json()["errors"][0]["code"]) == (422, "company_name_required")
+
+
+def test_change_password_rate_limited(client, me, rate_limit_on):
+    codes_ = [client.post("/api/me/password", json={"current_password": "x", "new_password": "y"}).status_code
+              for _ in range(11)]
+    assert codes_[-1] == 429 and codes_[0] == 400
