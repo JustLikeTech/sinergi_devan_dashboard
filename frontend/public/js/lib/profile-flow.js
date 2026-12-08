@@ -52,3 +52,6 @@ export function contactRows(p) {
 }
 
 export const contactDone = (kind) => (kind === 'email' ? 'Email terverifikasi.' : 'Nomor WhatsApp terverifikasi.');
+
+export const PASSWORD_MISMATCH = 'Kata sandi baru tidak sama. Ketik ulang di kedua kolom.';
+export const passwordMismatch = (a, b) => (a === b ? null : PASSWORD_MISMATCH);

@@ -70,3 +70,10 @@ test('tabFromHash picks a known tab or the first', () => {
   assert.equal(tabFromHash('#nada', ids), 'profil-publik');
   assert.equal(tabFromHash('', ids), 'profil-publik');
 });
+
+test('passwordMismatch compares new and confirm', async () => {
+  const { passwordMismatch, PASSWORD_MISMATCH } = await import('../public/js/lib/profile-flow.js');
+  assert.equal(passwordMismatch('Abc#1234', 'Abc#1234'), null);
+  assert.equal(passwordMismatch('Abc#1234', 'Abc#12345'), PASSWORD_MISMATCH);
+  assert.equal(PASSWORD_MISMATCH, 'Kata sandi baru tidak sama. Ketik ulang di kedua kolom.');
+});

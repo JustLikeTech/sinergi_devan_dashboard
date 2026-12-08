@@ -1,7 +1,7 @@
 // Classic blocking script, first in <head>: applies saved preferences before first paint (R46).
 (function () {
   var html = document.documentElement;
-  var scales = [100, 125, 150, 175, 200];
+  var scales = [100, 112, 125, 150];
   var cursors = ['normal', 'large', 'xlarge'];
   function get(k) {
     try { return localStorage.getItem(k); } catch { return null; }

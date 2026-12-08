@@ -26,3 +26,8 @@ test('loadPrefs survives bad JSON', () => {
   assert.deepEqual(loadPrefs(), DEFAULT_PREFS);
   delete globalThis.localStorage;
 });
+
+test('normalizePrefs accepts the backend text scales 112, rejects 175', () => {
+  assert.equal(normalizePrefs({ text_scale: 112 }).text_scale, 112);
+  assert.equal(normalizePrefs({ text_scale: 175 }).text_scale, 100);
+});

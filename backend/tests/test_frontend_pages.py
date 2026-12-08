@@ -385,3 +385,29 @@ def test_profil_page_structure():
     labels = {t["text"].strip() for t in p.find("button")}
     assert {"Simpan Perubahan", "Batal"} <= labels
     assert (APP_ROOT / "profil.html").read_text(encoding="utf-8").count('src="/js/pages/profil.js"') == 1
+
+
+def test_profil_security_and_prefs_markup():
+    p = parse("app/profil.html")
+    named = {t["attrs"].get("name"): t for t in p.find("input") if t["attrs"].get("type") not in ("radio",)}
+    assert named["current_password"]["attrs"]["autocomplete"] == "current-password"
+    for n in ("new_password", "confirm_password"):
+        assert named[n]["attrs"]["autocomplete"] == "new-password"
+    buttons = {t["text"].strip() for t in p.find("button")}
+    assert {"Perbarui Kata Sandi", "Minta hapus akun", "Kembalikan ke bawaan"} <= buttons
+    links = {t["attrs"].get("href"): t for t in p.find("a")}
+    assert links["/auth/forgot-password"]["text"].strip() == "Lupa kata sandi saat ini?"
+    export = links["/api/me/export"]
+    assert "download" in export["attrs"] and export["text"].strip() == "Unduh data saya"
+    radios = {}
+    for t in p.find("input"):
+        if t["attrs"].get("type") == "radio":
+            radios.setdefault(t["attrs"]["name"], []).append(t["attrs"]["value"])
+    assert radios == {"text_scale": ["100", "112", "125", "150"], "cursor": ["normal", "large", "xlarge"],
+                      "ui_mode": ["amateur", "professional"]}
+    labels = {t["text"].strip() for t in p.find("label")}
+    assert {"Normal", "Besar", "Sangat besar", "Amatir", "Profesional"} <= labels
+    for n in ("high_contrast", "reduce_motion"):
+        sw = [t for t in p.find("input") if t["attrs"].get("name") == n][0]["attrs"]
+        assert sw["type"] == "checkbox" and sw["role"] == "switch"
+    assert "Contoh teks: Padi di Petak C perlu dicek minggu ini." in " ".join(t["text"] for t in p.find("p"))

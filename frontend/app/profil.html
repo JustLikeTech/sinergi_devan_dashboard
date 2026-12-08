@@ -98,11 +98,73 @@
 </section>
 
 <section role="tabpanel" id="keamanan" aria-labelledby="tab-keamanan" tabindex="0" hidden>
-<div class="card"><p class="help">Bagian ini sedang disiapkan.</p></div>
+<form id="password-form" class="card" method="post" action="/app/profil" novalidate>
+<h2>Ganti kata sandi</h2>
+<div data-form-alert hidden></div>
+<div class="fld">
+<label class="f" for="current_password">Kata sandi saat ini</label>
+<div class="inp"><input id="current_password" name="current_password" type="password" autocomplete="current-password" required></div>
+<p class="help err" id="current_password-error" hidden></p>
+<p class="help"><a href="/auth/forgot-password">Lupa kata sandi saat ini?</a></p>
+</div>
+<div class="fld">
+<label class="f" for="new_password">Kata sandi baru</label>
+<div class="inp"><input id="new_password" name="new_password" type="password" autocomplete="new-password" required></div>
+<p class="help err" id="new_password-error" hidden></p>
+</div>
+<div class="fld">
+<label class="f" for="confirm_password">Ulangi kata sandi baru</label>
+<div class="inp"><input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" required></div>
+<p class="help err" id="confirm_password-error" hidden></p>
+</div>
+<p class="help">Setelah diperbarui, perangkat lain akan dikeluarkan dari akun Anda.</p>
+<div class="row-actions"><button type="submit" class="btn" id="pw-save">Perbarui Kata Sandi</button></div>
+</form>
+
+<div class="card">
+<h2>Data dan akun</h2>
+<p class="help">Salinan data profil, lahan, foto, dan analisis Anda dalam satu berkas.</p>
+<div class="row-actions">
+<a class="btn sec" href="/api/me/export" download>Unduh data saya</a>
+<button type="button" class="btn danger" id="delete-open">Minta hapus akun</button>
+</div>
+</div>
 </section>
 
 <section role="tabpanel" id="preferensi" aria-labelledby="tab-preferensi" tabindex="0" hidden>
-<div class="card"><p class="help">Bagian ini sedang disiapkan.</p></div>
+<form id="prefs-form" class="card" novalidate>
+<h2>Tampilan</h2>
+<fieldset class="opts">
+<legend>Ukuran teks</legend>
+<label class="opt"><input type="radio" name="text_scale" value="100"> 100%</label>
+<label class="opt"><input type="radio" name="text_scale" value="112"> 112%</label>
+<label class="opt"><input type="radio" name="text_scale" value="125"> 125%</label>
+<label class="opt"><input type="radio" name="text_scale" value="150"> 150%</label>
+</fieldset>
+<fieldset class="opts">
+<legend>Ukuran kursor</legend>
+<label class="opt"><input type="radio" name="cursor" value="normal"> Normal</label>
+<label class="opt"><input type="radio" name="cursor" value="large"> Besar</label>
+<label class="opt"><input type="radio" name="cursor" value="xlarge"> Sangat besar</label>
+</fieldset>
+<div class="switch-row">
+<div><label class="f" for="high_contrast">Kontras tinggi</label><p class="help" id="high_contrast-help">Warna lebih tegas dan garis tepi lebih tebal.</p></div>
+<input type="checkbox" role="switch" class="switch" id="high_contrast" name="high_contrast" aria-describedby="high_contrast-help">
+</div>
+<div class="switch-row">
+<div><label class="f" for="reduce_motion">Kurangi animasi</label><p class="help" id="reduce_motion-help">Matikan gerakan dan transisi di layar.</p></div>
+<input type="checkbox" role="switch" class="switch" id="reduce_motion" name="reduce_motion" aria-describedby="reduce_motion-help">
+</div>
+<fieldset class="opts">
+<legend>Mode default setelah masuk</legend>
+<label class="opt"><input type="radio" name="ui_mode" value="amateur"> Amatir</label>
+<label class="opt"><input type="radio" name="ui_mode" value="professional"> Profesional</label>
+<p class="help">Sama dengan tombol mode di bagian atas layar.</p>
+</fieldset>
+<p class="sample" id="pref-sample">Contoh teks: Padi di Petak C perlu dicek minggu ini.</p>
+<p class="help" id="prefs-status" role="status" aria-live="polite"></p>
+<div class="row-actions"><button type="button" class="btn sec" id="prefs-reset">Kembalikan ke bawaan</button></div>
+</form>
 </section>
 </div>
 </main>

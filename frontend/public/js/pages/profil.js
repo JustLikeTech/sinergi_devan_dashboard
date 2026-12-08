@@ -1,4 +1,4 @@
-// Profil & Pengaturan: tabs, Profil Publik (data diri, foto, kontak). Keamanan and Preferensi arrive in M5a.11.
+// Profil & Pengaturan: tabs, Profil Publik (data diri, foto, kontak); Keamanan and Preferensi live in their own modules.
 import { ready, updateProfileUi, initials } from '../shell.js';
 import { api, ApiError } from '../lib/api.js';
 import { normalizePhone } from '../lib/validate.js';
@@ -7,6 +7,8 @@ import { secondsUntil, RESEND_MS } from '../lib/auth-flow.js';
 import {
   MITRA, formValues, profileDiff, roleProblem, checkAvatarFile, contactRows, contactDone,
 } from '../lib/profile-flow.js';
+import { init as initKeamanan } from './profil-keamanan.js';
+import { init as initPreferensi } from './profil-preferensi.js';
 import { initTabs } from '../components/tabs.js';
 import { cropAvatar } from '../components/crop-dialog.js';
 import { createOtpInput } from '../components/otp-input.js';
@@ -263,6 +265,8 @@ async function main() {
   fill();
   renderAvatar();
   renderContacts();
+  initKeamanan(document.getElementById('keamanan'), profile);
+  initPreferensi(document.getElementById('preferensi'), profile);
 }
 
 if (typeof document !== 'undefined') main();

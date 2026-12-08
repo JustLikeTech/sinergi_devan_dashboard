@@ -1,7 +1,7 @@
 // Accessibility preferences (R46): device copy in localStorage 'sawahku_prefs', account copy in users.preferences.
 export const DEFAULT_PREFS = { text_scale: 100, high_contrast: false, cursor: 'normal', reduce_motion: false };
 
-const SCALES = [100, 125, 150, 175, 200];
+const SCALES = [100, 112, 125, 150]; // same set as the backend PreferencesIn
 const CURSORS = ['normal', 'large', 'xlarge'];
 const KEY = 'sawahku_prefs';
 
