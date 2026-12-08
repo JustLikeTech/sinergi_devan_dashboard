@@ -100,7 +100,7 @@ def test_kml_multigeometry_multipart():
     inner = KML.split("<Placemark>")[2].split("</Placemark>")[0].split("</name>")[1]
     kml = KML.replace("</Placemark>\n<Placemark><name>Dua", f"{inner}</Placemark>\n<Placemark><name>Dua", 1)
     kml = kml.replace("<Polygon>", "<MultiGeometry><Polygon>", 1).replace("</Polygon>", "</Polygon></MultiGeometry>", 1)
-    assert parse_features("a.kml", kml.encode())[1][0].error_code in ("multipart", "invalid_geometry")
+    assert parse_features("a.kml", kml.encode())[1][0].error_code == "multipart"
 
 
 @pytest.mark.parametrize("head", ['<!DOCTYPE kml [<!ENTITY x "y">]>', '<!doctype kml>'])
@@ -250,3 +250,40 @@ def test_too_many_features():
     with pytest.raises(ApiError) as e:
         parse_features("a.geojson", _gj(*[sq] * 501))
     assert e.value.code == "import_invalid"
+
+
+def test_geojson_unknown_types_do_not_500():
+    f = _only(parse_features("a.geojson", _gj({"type": "Foo", "coordinates": []}))[1])
+    assert f.geom is None and f.error_code == "invalid_geometry"
+    with pytest.raises(ApiError) as e:
+        parse_features("a.geojson", b'{"type": "FeatureColection", "features": []}')
+    assert e.value.code == "import_invalid"
+
+
+def test_kml_bogus_encoding_is_422():
+    with pytest.raises(ApiError) as e:
+        parse_features("a.kml", b'<?xml version="1.0" encoding="bogus"?><kml/>')
+    assert e.value.status_code == 422 and e.value.code == "import_invalid"
+
+
+def test_nul_stripped_from_names():
+    f = _only(parse_features("a.geojson", _gj(_poly(SQ), names=["a\u0000b"]))[1])
+    assert f.name == "ab"
+    ring = [(113.6, -8.3), (113.601, -8.3), (113.601, -8.301), (113.6, -8.301), (113.6, -8.3)]
+    f = _only(parse_features("a.zip", _shp_zip([[_cw(ring)]], names=["Sawah\u0000\u0000"]))[1])
+    assert f.name == "Sawah"
+
+
+def test_finish_failure_is_per_feature(monkeypatch):
+    import app.processing.vector_io as v
+    real = v.make_valid
+    calls = []
+
+    def boom(g):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("x")
+        return real(g)
+    monkeypatch.setattr(v, "make_valid", boom)
+    a, b = parse_features("a.zip", _shp_zip([[_cw(SQ)], [_cw([(x + 0.01, y) for x, y in SQ])]]))[1]
+    assert a.error_code == "invalid_geometry" and b.error_code is None

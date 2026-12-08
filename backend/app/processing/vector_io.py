@@ -21,6 +21,7 @@ import shapely
 from pyproj import CRS, Transformer
 from pyproj.exceptions import CRSError
 from shapely import make_valid
+from shapely.errors import ShapelyError
 from shapely.geometry import MultiPolygon, Polygon, shape
 
 from app.errors import ApiError
@@ -62,12 +63,20 @@ def _name(candidates: dict) -> str | None:
     low = {str(k).lower(): v for k, v in candidates.items()}
     for key in NAME_KEYS:
         v = low.get(key)
-        if v is not None and str(v).strip():
-            return str(v).strip()
+        v = str(v).replace(chr(0), "").strip() if v is not None else ""  # Postgres rejects NUL
+        if v:
+            return v
     return None
 
 
 def _finish(index: int, name: str | None, geom, src_crs: CRS | None) -> ImportedFeature:
+    try:
+        return _finish_one(index, name, geom, src_crs)
+    except Exception:  # one bad feature (pyproj, shapely, ...) must not reject the file
+        return _err(index, name, "invalid_geometry")
+
+
+def _finish_one(index: int, name: str | None, geom, src_crs: CRS | None) -> ImportedFeature:
     """One raw shapely geometry -> reprojected, range-checked, valid single Polygon (or a feature error)."""
     if isinstance(geom, MultiPolygon):
         if len(geom.geoms) != 1:
@@ -111,11 +120,13 @@ def _parse_geojson(data: bytes) -> list[ImportedFeature]:
             feats = doc["features"]
         elif doc["type"] == "Feature":
             feats = [doc]
-        else:
+        elif doc["type"] in ("Polygon", "MultiPolygon", "Point", "MultiPoint", "LineString", "MultiLineString"):
             feats = [{"properties": {}, "geometry": doc}]
+        else:
+            raise _bad()
         if not isinstance(feats, list) or not feats or len(feats) > MAX_FEATURES:
             raise _bad()
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, ShapelyError):
         raise _bad()
     out = []
     for i, f in enumerate(feats):
@@ -123,7 +134,7 @@ def _parse_geojson(data: bytes) -> list[ImportedFeature]:
         name = _name(props) if isinstance(props, dict) else None
         try:
             g = shape(f["geometry"])
-        except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError, ShapelyError):
             out.append(_err(i, name, "invalid_geometry"))
             continue
         out.append(_finish(i, name, g, crs))
@@ -150,7 +161,7 @@ def _parse_kml(data: bytes) -> list[ImportedFeature]:
         raise _bad()
     try:
         root = ET.fromstring(text.encode("utf-8"))
-    except (ET.ParseError, ValueError):
+    except (ET.ParseError, ValueError, LookupError):
         raise _bad()
     marks = [e for e in root.iter() if _local(e.tag) == "Placemark"]
     if not marks or len(marks) > MAX_FEATURES:

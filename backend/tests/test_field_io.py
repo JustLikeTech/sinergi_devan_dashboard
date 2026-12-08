@@ -28,9 +28,9 @@ def test_import_partial_success(client, auth, db):
     [e] = body["errors"]
     assert e["index"] == 1 and e["code"] == "out_of_range" and e["name"] == "Petak 2"
     assert e["detail"].startswith("Koordinat di luar wilayah Indonesia")
+    uid = client.get("/api/me", headers=auth).json()["id"]
     rows = db.scalars(select(Field).where(Field.id.in_([c["id"] for c in body["created"]]))).all()
-    assert len(rows) == 2 and all(f.import_source == "geojson" and f.owner_id == db.scalar(
-        select(Field.owner_id).where(Field.id == rows[0].id)) for f in rows)
+    assert len(rows) == 2 and all(f.import_source == "geojson" and f.owner_id == uid for f in rows)
 
 
 def test_import_under_parent(client, auth, other):
@@ -68,3 +68,8 @@ def test_import_logs_no_coordinates(client, auth, caplog):
     caplog.set_level(logging.INFO)
     assert _post(client, auth, _gj(_poly([(y, x) for x, y in SQ]))).status_code == 201
     assert "113.6" not in caplog.text
+
+
+def test_import_nul_in_name_reaches_db(client, auth):
+    r = _post(client, auth, _gj(_sq(0), names=["a\u0000b"]))
+    assert r.status_code == 201 and r.json()["created"][0]["name"] == "ab"
