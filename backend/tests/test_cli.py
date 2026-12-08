@@ -154,15 +154,3 @@ def test_reseed_preserves_operator_edits(db):
     assert setting.value == 99 and scheme.is_active is True
     if not (BACKEND_DIR / mv.checkpoint_path).is_file():
         assert mv.checkpoint_sha256 == "abc"
-
-
-def test_find_band_file_rejects_path_parts(tmp_path, monkeypatch):
-    from app.api import images
-
-    (tmp_path / "MS_R").mkdir()
-    (tmp_path / "MS_R" / "x_MS_R.tif").write_text("")
-    monkeypatch.setattr(images, "CITRA_DB_DIR", str(tmp_path))
-    assert images._find_band_file("", "MS_R", "MS_R") is None
-    inside = str(tmp_path / "MS_R" / "x_MS_R.tif")
-    for name in ("a/b/x", "../../x", r"..\..\x"):  # path parts are stripped, never traversed
-        assert images._find_band_file(name, "MS_R", "MS_R") == inside

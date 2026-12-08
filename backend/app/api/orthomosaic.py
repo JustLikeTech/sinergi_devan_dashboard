@@ -15,6 +15,7 @@ kind di database: 'rgb' | 'ndvi_real'; di JSON tetap mosaic_type 'rgb' | 'ndvi'.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import os
@@ -31,13 +32,70 @@ from sqlalchemy.orm import Session
 from app.services.sessions import get_current_user
 from app.api.fields import (bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds,
                             geom_to_coords, get_owned_field, save_analysis)
-from app.api.images import reverse_geocode, stored_file
+from app.api.images import stored_file
 from app.config import upload_dir
 from app.db import get_db
 from app.models import Field, NdviAnalysis, OrthoMosaic, User
 from app.schemas.field import FieldOut
 
 router = APIRouter(prefix="/api/orthomosaic", tags=["Orthomosaic"])
+
+
+# Moved from app.api.images (M3.5); goes away with the orthomosaic rewrite (M3.8).
+def reverse_geocode(lat: float, lng: float) -> dict:
+    """
+    Reverse geocode GPS → Provinsi, Kabupaten, Kecamatan, location name.
+    Uses OpenStreetMap Nominatim (free, no API key).
+    Returns: {location, provinsi, kabupaten, kecamatan}
+    """
+    result = {
+        "location": None,
+        "provinsi": None,
+        "kabupaten": None,
+        "kecamatan": None,
+    }
+    try:
+        import urllib.request
+        url = (
+            f"https://nominatim.openstreetmap.org/reverse?"
+            f"lat={lat}&lon={lng}&format=json&zoom=16&addressdetails=1"
+        )
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "SawahMonitoring/1.0 (development)"
+        })
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+
+        addr = data.get("address", {})
+
+        # Provinsi
+        result["provinsi"] = addr.get("state") or addr.get("region")
+
+        # Kabupaten / Kota
+        result["kabupaten"] = (
+            addr.get("county") or addr.get("city") or
+            addr.get("city_district") or addr.get("municipality")
+        )
+
+        # Kecamatan
+        result["kecamatan"] = (
+            addr.get("suburb") or addr.get("village") or
+            addr.get("town") or addr.get("neighbourhood")
+        )
+
+        # Location name (most specific available)
+        result["location"] = (
+            addr.get("village") or addr.get("suburb") or
+            addr.get("neighbourhood") or addr.get("hamlet") or
+            data.get("display_name", "")[:100]
+        )
+
+        print(f"[geocode] {lat},{lng} -> {result}")
+
+    except Exception as e:
+        print(f"[geocode] Warning: reverse geocode failed: {e}")
+
+    return result
 
 KIND = {"rgb": "rgb", "ndvi": "ndvi_real"}           # old mosaic_type -> orthomosaics.kind
 MOSAIC_TYPE = {v: k for k, v in KIND.items()}

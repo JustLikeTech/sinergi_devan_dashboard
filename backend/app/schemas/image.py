@@ -35,7 +35,9 @@ class ImageOut(BaseModel):
     flight_altitude: float | None
 
     # Status
-    auto_linked: str
+    auto_linked: str  # "true"/"false": the old frontend compares against the string
+    metadata_status: str = "stripped"
+    missing: list[str] = []  # Indonesian labels, recomputed from the stored row
     field_name: str | None = None  # nama field yang di-link (untuk display)
 
     # URL untuk akses gambar

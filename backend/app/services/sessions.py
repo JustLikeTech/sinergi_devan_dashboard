@@ -77,6 +77,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user, _ = _user_from_token(db, request.cookies.get(SESSION_COOKIE) or _bearer(request), "session")
     if user.status != "active":
         raise _unauthorized()
+    request.state.user_id = user.id  # read by ratelimit.user_key
     return user
 
 

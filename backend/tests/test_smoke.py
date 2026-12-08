@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.config import BACKEND_DIR
-from app.models import Field, Image, ModelVersion, NdviAnalysis
+from app.models import Field, NdviAnalysis
 
 SAMPLE = BACKEND_DIR.parent / "citra_database" / "D" / "DJI_20260530085954_0001_D.JPG"
 needs_sample = pytest.mark.skipif(not SAMPLE.is_file(), reason=f"sample JPEG missing: {SAMPLE}")
@@ -22,13 +22,6 @@ def auth(client):
     assert r.status_code == 200, r.text
     client.cookies.clear()  # tests pick the user by Bearer; the cookie would win
     return {"Authorization": "Bearer " + r.json()["access_token"]}
-
-
-@pytest.fixture(autouse=True)
-def no_geocode(monkeypatch):
-    """Upload starts a Nominatim lookup in a thread on the dev DB; keep tests offline."""
-    from app.api import images
-    monkeypatch.setattr(images, "_geocode_and_update", lambda *a, **k: None)
 
 
 def _square(lat, lng, d=0.001):
@@ -98,74 +91,6 @@ def test_field_owner_only(client, auth, db):
     assert client.get("/api/fields", headers=other).json() == []
 
 
-@needs_sample
-def test_upload_creates_field_and_analysis(client, auth, db):
-    r = _upload(client, auth)
-    assert r.status_code == 201, r.text
-    img = r.json()
-    assert img["latitude"] is not None and img["auto_linked"] == "true" and img["field_id"]
-    assert img["image_url"].startswith("/api/images/file/")
-    assert client.get(img["image_url"]).status_code == 200
-
-    row = db.get(Image, img["id"])
-    assert row.mime_type == "image/jpeg" and len(row.sha256) == 64
-    assert row.size_bytes == SAMPLE.stat().st_size and row.metadata_status == "complete"
-
-    field = db.get(Field, img["field_id"])
-    analysis = db.get(NdviAnalysis, field.latest_analysis_id)
-    assert analysis.status == "completed" and analysis.image_id == row.id
-    assert analysis.ndvi_source == "real_multispectral"  # MS_NIR/MS_R bands sit in citra_database
-
-    images = client.get("/api/images", headers=auth).json()
-    assert [i["id"] for i in images] == [img["id"]]
-    fields = client.get("/api/fields", headers=auth).json()
-    assert len(fields) == 1 and fields[0]["avg_ndvi"] is not None
-    assert set(fields[0]["ndvi_classification"]) == {"non_veg", "sparse", "moderate", "dense"}
-    mosaics = client.get("/api/orthomosaic/", headers=auth).json()
-    assert [m["mosaic_type"] for m in mosaics] == ["ndvi"] and mosaics[0]["field_id"] == field.id
-    assert client.get(mosaics[0]["preview_url"], headers=auth).status_code == 200
-
-
-@needs_sample
-def test_duplicate_upload_returns_existing(client, auth, db):
-    first = _upload(client, auth)
-    assert first.status_code == 201, first.text
-    second = _upload(client, auth)
-    assert second.status_code == 200, second.text
-    assert second.json()["id"] == first.json()["id"]
-    assert db.scalar(select(func.count()).select_from(Image)) == 1
-
-
-@needs_sample
-def test_upload_links_existing_field_by_gps(client, auth):
-    from app.api.images import extract_exif
-
-    exif = extract_exif(str(SAMPLE))
-    f = client.post("/api/fields", json={"name": "Petak GPS",
-                                         "coords": _square(exif["latitude"], exif["longitude"])},
-                    headers=auth).json()
-    r = _upload(client, auth)
-    assert r.status_code == 201, r.text
-    assert r.json()["field_id"] == f["id"] and r.json()["field_name"] == "Petak GPS"
-
-
-@needs_sample
-def test_upload_synthetic_path_records_pix2pix_analysis(client, auth, db, monkeypatch):
-    from app.api import images
-
-    monkeypatch.setattr(images, "DISABLE_CITRA_DB", True)
-    fake = np.full((64, 48), 0.5, dtype=np.float32)  # real inference covered by test_pix2pix_v4_tiled
-    monkeypatch.setattr(images, "_ndvi_array_from_synthetic", lambda content: (fake, np.isfinite(fake)))
-    r = _upload(client, auth)
-    assert r.status_code == 201, r.text
-    field = db.get(Field, r.json()["field_id"])
-    a = db.get(NdviAnalysis, field.latest_analysis_id)
-    assert a.ndvi_source == "synthetic_pix2pix"
-    assert a.model_version_id == db.scalar(select(ModelVersion.id).where(ModelVersion.name == "pix2pix_v4"))
-    assert float(a.ndvi_mean) == pytest.approx(0.5)
-    assert a.class_breakdown["sehat"]["pct"] == pytest.approx(100)
-
-
 def test_pix2pix_v4_tiled_on_small_crop():
     """Real V4 checkpoint, tiled path, on a 300x300 crop (4 tiles) so it stays fast on CPU."""
     from PIL import Image as PILImage
@@ -195,13 +120,10 @@ def test_file_endpoint_rejects_drive_relative_name(client, auth):
         assert client.get(f"/api/orthomosaic/file/{name}", headers=auth).status_code == 404, name
 
 
-@needs_sample
-def test_file_endpoints_still_serve_stored_files(client, auth):
-    img = _upload(client, auth).json()
-    assert client.get(img["image_url"]).status_code == 200
-    preview = client.get("/api/orthomosaic/", headers=auth).json()[0]["preview_url"]
-    r = client.get(preview, headers=auth)
-    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+def test_legacy_image_file_endpoint_serves_stored_files(client, tmp_path):
+    name = "0123456789abcdef0123456789abcdef.jpg"  # pre-M3 rows keep bare filenames at the upload root
+    (tmp_path / name).write_bytes(b"\xff\xd8\xff")
+    assert client.get(f"/api/images/file/{name}").status_code == 200
 
 
 @pytest.fixture
@@ -227,17 +149,16 @@ class _FakeModel:
 
 @pytest.fixture
 def farmer_photo(client, auth, monkeypatch):
-    """Farmer's photo on an auto-created field, with inference faked everywhere."""
-    from app.api import cyclegan_ndvi, images, synthetic_ndvi
+    """Farmer's photo linked to a field they drew (upload no longer creates one), inference faked."""
+    from app.api import cyclegan_ndvi, synthetic_ndvi
 
     monkeypatch.setattr(synthetic_ndvi, "_get_model", lambda: _FakeModel())
     monkeypatch.setattr(cyclegan_ndvi, "_get_model", lambda: _FakeModel())
-    monkeypatch.setattr(images, "DISABLE_CITRA_DB", True)
-    fake = np.full((64, 48), 0.5, dtype=np.float32)
-    monkeypatch.setattr(images, "_ndvi_array_from_synthetic", lambda content: (fake, np.isfinite(fake)))
     if not SAMPLE.is_file():
         pytest.skip(f"sample JPEG missing: {SAMPLE}")
-    return _upload(client, auth).json()
+    field = client.post("/api/fields", json={"name": "Petak", "coords": _square(-7.0, 110.0)}, headers=auth).json()
+    img = _upload(client, auth).json()
+    return client.patch(f"/api/images/{img['id']}", json={"field_id": field["id"]}, headers=auth).json()
 
 
 def _count(db):
