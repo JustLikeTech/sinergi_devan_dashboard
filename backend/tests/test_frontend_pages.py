@@ -285,6 +285,20 @@ def test_verify_page_copy():
         assert term in html, term
 
 
+def test_forgot_page_copy():
+    html = _text("/auth/forgot-password")
+    for term in ["Lupa kata sandi", "Nama pengguna atau email", ">Kirim</button>", "Hubungi admin atau ketua kelompok tani",
+                 'href="/auth/reset-password"', "Saya punya kode dari admin"]:
+        assert term in html, term
+
+
+def test_reset_page_copy():
+    html = _text("/auth/reset-password")
+    for term in ["Atur Ulang Kata Sandi", 'name="identifier"', 'name="new_password"', 'autocomplete="new-password"',
+                 'id="otp"', "Simpan Kata Sandi Baru", "Minta kode baru"]:
+        assert term in html, term
+
+
 def test_panduan_daftar_redirect():
     assert REDIRECTS["/panduan-daftar"] == "/auth/register#panduan"
 
