@@ -143,6 +143,18 @@ def test_local_assets_exist(file):
 
 
 @pytest.mark.parametrize("file", ALL_FILES)
+def test_page_links_resolve(file):
+    known = set(PAGES) | set(APP_PAGES) | set(REDIRECTS) | {"/lama/", "/api/me/export"}
+    for t in parse(file).tags:
+        ref = t["attrs"].get("href") or ""
+        if not ref.startswith("/") or ref.startswith("//"):
+            continue
+        path = re.split(r"[#?]", ref)[0]
+        if not re.search(r"\.\w+$", path):
+            assert path in known, f"{file}: dangling link {ref}"
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
 def test_no_third_party_assets(file):
     for t in parse(file).tags:
         attr = {"script": "src", "link": "href", "img": "src", "source": "src"}.get(t["tag"])
