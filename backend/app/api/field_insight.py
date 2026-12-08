@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Literal
 
+import numpy as np
+
 from rasterio.transform import array_bounds
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window, transform as window_transform
@@ -23,9 +25,10 @@ from app.api.fields import get_owned_field
 from app.db import get_db
 from app.errors import ApiError
 from app.models import Field, NdviAnalysis, User
+from app.processing.area import pixel_area_m2
 from app.processing.classify import scheme_classes
-from app.processing.drift import align_to, compute_ndvi_drift
-from app.processing.pipeline import _recency, placed_ndvi
+from app.processing.drift import align_to, compute_ndvi_drift, resize_to_match
+from app.processing.pipeline import placed_ndvi, recency
 from app.services.sessions import get_current_user
 from app.services.storage import resolve
 
@@ -124,14 +127,18 @@ def field_drift(field_id: int, request: Request, from_id: int | None = Query(Non
                 to_id: int | None = Query(None, alias="to"),
                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     f = get_owned_field(db, field_id, user, request=request)
-    if from_id is None or to_id is None:
+    if (from_id is None) != (to_id is None):
+        raise ApiError(422, "Isi kedua parameter from dan to, atau kosongkan keduanya.", "drift_pair_incomplete")
+    if from_id is not None and from_id == to_id:
+        raise ApiError(422, "Pilih dua analisis yang berbeda.", "drift_same")
+    if from_id is None:
         rows = [a for a in db.scalars(select(NdviAnalysis).where(
             NdviAnalysis.field_id == field_id, NdviAnalysis.status.in_(DONE),
             NdviAnalysis.ndvi_source != "synthetic_cyclegan", NdviAnalysis.ndvi_raster_path.is_not(None)))
             if _has_file(a)]
         if len(rows) < 2:
             raise ApiError(409, "Butuh minimal dua analisis selesai untuk lahan ini.", "drift_needs_two")
-        rows.sort(key=lambda a: (_recency(db, a), a.id))
+        rows.sort(key=lambda a: (recency(db, a), a.id))
         before, after = rows[-2], rows[-1]
     else:
         before, after = _side(db, f, from_id), _side(db, f, to_id)
@@ -140,8 +147,19 @@ def field_drift(field_id: int, request: Request, from_id: int | None = Query(Non
     aligned = tb is not None and ta is not None
     if aligned:
         na = align_to(na, ta, ca, nb.shape, tb, cb)
+    elif na.shape != nb.shape:
+        na = resize_to_match(na, nb.shape)
+    valid_b = np.isfinite(nb)
+    common = int((valid_b & np.isfinite(na)).sum())
+    if common == 0:
+        raise ApiError(409, "Kedua foto tidak bertumpang tindih", "no_overlap")
+    overlap_pct = round(common / int(valid_b.sum()) * 100, 2)
+    overlap_ha = round(common * pixel_area_m2(tb, cb, nb.shape[1], nb.shape[0]) / 10000, 4) if aligned else None
+    warnings = [] if aligned else ["Foto tidak bergeoreferensi; perbandingan per piksel hanya perkiraan."]
+    if overlap_pct < 50:
+        warnings.append(f"Kedua foto hanya tumpang tindih {f'{overlap_pct:.1f}'.replace('.', ',')}% dari area; hasil hanya berlaku di bagian itu.")
     d = compute_ndvi_drift(nb, na, scheme_classes(db, after.scheme_id))
     for h in d["hotspots"]:
         h["bounds"] = _hotspot_bounds(h, tb, cb) if aligned else None
     return {"field_id": field_id, "from_analysis_id": before.id, "to_analysis_id": after.id, "aligned": aligned,
-            "warning": None if aligned else "Foto tidak bergeoreferensi; perbandingan per piksel hanya perkiraan.", **d}
+            "warning": " ".join(warnings) or None, "overlap_pct": overlap_pct, "overlap_ha": overlap_ha, **d}

@@ -194,14 +194,15 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
         field = db.execute(select(Field).where(Field.id == field.id).with_for_update()
                            .execution_options(populate_existing=True)).scalar_one()
         latest = db.get(NdviAnalysis, field.latest_analysis_id) if field.latest_analysis_id else None
-        if latest is None or _recency(db, a) >= _recency(db, latest):
+        if latest is None or recency(db, a) >= recency(db, latest):
             field.latest_analysis_id = a.id
     db.flush()  # inside the caller's try: a bad value fails this analysis, not the worker
 
 
-def _recency(db: Session, a: NdviAnalysis) -> datetime:
+def recency(db: Session, a: NdviAnalysis) -> datetime:
     """Which analysis describes the field's newest state: the photo's capture time, else queued_at."""
-    source = db.get(Image, a.image_id) if a.image_id else db.get(OrthoMosaic, a.orthomosaic_id)
+    source = (db.get(Image, a.image_id) if a.image_id else
+              db.get(OrthoMosaic, a.orthomosaic_id) if a.orthomosaic_id else None)
     return (source.captured_at if source is not None else None) or a.queued_at
 
 

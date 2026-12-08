@@ -33,12 +33,22 @@ def _photos(client, db, user, me, tmp_path, field, days):
     return out
 
 
-def _orthos(client, db, user, me, tmp_path, field, patch=False):
+def _geo_tif(path, lng, lat, n=200, px=0.0001):
+    with rasterio.open(path, "w", driver="GTiff", height=n, width=n, count=1, dtype="float32", crs="EPSG:4326",
+                       transform=from_origin(lng, lat, px, px)) as ds:
+        ds.write(np.tile(np.linspace(0.9, -0.9, n, dtype=np.float32), (n, 1)), 1)
+
+
+def _orthos(client, db, user, me, tmp_path, field, patch=False, lng1=110.4, wgs=False):
     from app.models import OrthoMosaic
 
     ids = []
     for i in range(2):
-        _utm_ndvi_tif(tmp_path / f"o{i}.tif", lng=110.4, lat=-7.25)
+        lng = lng1 if i else 110.4
+        if wgs and i:
+            _geo_tif(tmp_path / f"o{i}.tif", lng, -7.25)
+        else:
+            _utm_ndvi_tif(tmp_path / f"o{i}.tif", lng=lng, lat=-7.25)
         if patch and i == 1:  # a damaged patch in the later flight
             with rasterio.open(tmp_path / "o1.tif", "r+") as ds:
                 arr = ds.read(1)
@@ -80,6 +90,58 @@ def test_drift_aligned_when_georeferenced(client, db, user, me, tmp_path):
     j = r.json()
     assert j["aligned"] is True and j["warning"] is None and (j["from_analysis_id"], j["to_analysis_id"]) == (a, b)
     assert j["drift_score"] == 0.0 and j["field_id"] == f.id
+
+
+def test_drift_partial_overlap_warns(client, db, user, me, tmp_path):
+    f = _field(db, user)
+    a, b = _orthos(client, db, user, me, tmp_path, f, lng1=110.4135)  # ~1.5 km east of a 2 km raster
+    j = _drift(client, me, f.id, a, b).json()
+    assert 15 < j["overlap_pct"] < 35 and j["overlap_ha"] > 0
+    assert j["warning"] and "tumpang tindih" in j["warning"]
+    full = _drift(client, me, f.id, a, a).status_code  # same id twice is rejected
+    assert full == 422
+
+
+def test_drift_mixed_crs(client, db, user, me, tmp_path):
+    f = _field(db, user)
+    a, b = _orthos(client, db, user, me, tmp_path, f, wgs=True)  # UTM 49S vs EPSG:4326, same place
+    j = _drift(client, me, f.id, a, b).json()
+    assert j["aligned"] is True and 60 < j["overlap_pct"] <= 100
+    assert j["overlap_ha"] > 0
+
+
+def test_drift_no_overlap_409(client, db, user, me, tmp_path):
+    f = _field(db, user)
+    a, b = _orthos(client, db, user, me, tmp_path, f, lng1=111.0)
+    r = _drift(client, me, f.id, a, b)
+    assert (r.status_code, r.json()["code"]) == (409, "no_overlap")
+    assert r.json()["detail"] == "Kedua foto tidak bertumpang tindih"
+
+
+def test_drift_classes_on_common_pixels(db, env):
+    sid = db.scalar(select(HealthClassScheme.id).where(HealthClassScheme.code == "model_v4_5"))
+    before = np.full((10, 10), 0.5)
+    after = np.full((10, 10), 0.5)
+    after[:, 5:] = np.nan  # half of the after-grid is outside
+    before[:, 5:] = 0.1  # before differs only where after is missing
+    d = compute_ndvi_drift(before, after, scheme_classes(db, sid))
+    assert {c["class"]: c["pct"] for c in d["class_before"]}["sehat"] == 100.0
+
+
+def test_drift_pair_rules(client, db, user, me, tmp_path, fake_generator):
+    f = _field(db, user)
+    a, b = _photos(client, db, user, me, tmp_path, f, [0, 1])
+    r = client.get(f"/api/fields/{f.id}/drift?from={a}", headers=me)
+    assert (r.status_code, r.json()["code"]) == (422, "drift_pair_incomplete")
+    r = _drift(client, me, f.id, a, a)
+    assert (r.status_code, r.json()["code"]) == (422, "drift_same")
+
+
+def test_recency_without_source(db, user, env):
+    from app.processing.pipeline import recency
+
+    a = NdviAnalysis(requested_by=user.id, ndvi_source="synthetic_pix2pix", queued_at=T0, status="queued")
+    assert recency(db, a) == T0
 
 
 def test_drift_hotspot_bounds(client, db, user, me, tmp_path):

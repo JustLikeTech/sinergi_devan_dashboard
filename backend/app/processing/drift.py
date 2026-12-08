@@ -20,7 +20,7 @@ def _class_percentages(ndvi: np.ndarray, classes: list[ClassDef]) -> list[dict]:
     return out
 
 
-def _resize_to_match(source: np.ndarray, target_shape: tuple) -> np.ndarray:
+def resize_to_match(source: np.ndarray, target_shape: tuple) -> np.ndarray:
     from PIL import Image as PILImage
     h, w = target_shape
     return np.array(PILImage.fromarray(source.astype(np.float32)).resize((w, h), PILImage.NEAREST), dtype=np.float32)
@@ -41,10 +41,12 @@ def compute_ndvi_drift(
 ) -> dict:
     """Compare two maps and report temporal vegetation-health drift."""
     if ndvi_before.shape != ndvi_after.shape:
-        ndvi_after = _resize_to_match(ndvi_after, ndvi_before.shape)
+        ndvi_after = resize_to_match(ndvi_after, ndvi_before.shape)
     diff = ndvi_after.astype(np.float32) - ndvi_before.astype(np.float32)
     valid = ~(np.isnan(ndvi_before) | np.isnan(ndvi_after))
-    before, after = _class_percentages(ndvi_before, classes), _class_percentages(ndvi_after, classes)
+    # like-for-like: both class tables cover only the pixels valid in both rasters
+    before = _class_percentages(np.where(valid, ndvi_before, np.nan), classes)
+    after = _class_percentages(np.where(valid, ndvi_after, np.nan), classes)
     if not valid.any():
         return {"drift_score": 0.0, "net_change": 0.0, "degraded_pct": 0.0, "improved_pct": 0.0,
                 "class_before": before, "class_after": after,
