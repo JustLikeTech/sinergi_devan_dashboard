@@ -306,3 +306,54 @@ def test_old_classification_accepts_list():
     rows = [{"class": "sehat", "pct": 10.0, "ha": None}, {"class": "non_vegetasi", "pct": 90.0, "ha": None}]
     assert old_classification(rows) == {"moderate": {"pct": 10.0, "ha": None}}
     assert old_classification({"rusak": {"pct": 5, "ha": 1}}) == {"non_veg": {"pct": 5, "ha": 1}}
+
+
+def _utm_ndvi_tif(path, lng, lat, shape=(200, 200), px=10.0):
+    from pyproj import Transformer
+    from rasterio.transform import from_origin
+
+    x, y = Transformer.from_crs("EPSG:4326", "EPSG:32749", always_xy=True).transform(lng, lat)
+    with rasterio.open(path, "w", driver="GTiff", height=shape[0], width=shape[1], count=1, dtype="float32",
+                       crs="EPSG:32749", transform=from_origin(x, y, px, px)) as ds:
+        ds.write(np.tile(np.linspace(0.9, -0.9, shape[1], dtype=np.float32), (shape[0], 1)), 1)
+
+
+def _ndvi_ortho(db, user, env, **tif):
+    from app.models import OrthoMosaic
+
+    (env / "ortho").mkdir(exist_ok=True)
+    _utm_ndvi_tif(env / "ortho/n.tif", **tif)
+    ortho = OrthoMosaic(owner_id=user.id, kind="ndvi_real", storage_path="ortho/n.tif", original_filename="n.tif",
+                        size_bytes=1, sha256="0" * 64)
+    db.add(ortho)
+    db.flush()
+    return ortho
+
+
+def test_ortho_overlay_is_north_up_wgs84(db, user, env):
+    from geoalchemy2.shape import to_shape
+
+    # Lat -45: a UTM pixel grid is clearly not square in degrees there, so the overlay must be resampled.
+    ortho = _ndvi_ortho(db, user, env, lng=111.0, lat=-45.0)
+    a = run(db, queue_analysis(db, user, ortho=ortho, ndvi_source="real_multispectral"))
+    west, south, east, north = to_shape(a.overlay_bounds).bounds
+    assert 110.9 < west < east < 111.1 and -45.1 < south < north < -44.9  # lon/lat at the raster's true place
+    with PILImage.open(env / a.overlay_png_path) as png:
+        w, h = png.size
+    assert w / h == pytest.approx((east - west) / (north - south), rel=0.03)
+    assert w / h > 1.2  # the raster grid itself is square
+    assert a.hotspots is not None and a.valid_pixels == 40000
+
+
+def test_ortho_run_beats_heart_around_the_read(db, user, env, monkeypatch):
+    from app.processing import pipeline
+
+    events = []
+    real = pipeline.read_geotiff
+    monkeypatch.setattr(pipeline, "read_geotiff", lambda p: (events.append("read"), real(p))[1])
+    ortho = _ndvi_ortho(db, user, env, lng=110.4, lat=-7.25)
+    a = queue_analysis(db, user, ortho=ortho, ndvi_source="real_multispectral")
+    db.commit()
+    run_analysis(db, a.id, heartbeat=lambda: events.append("hb"))
+    i = events.index("read")
+    assert events[i - 1] == "hb" and events[i + 1] == "hb" and events.count("hb") >= 4

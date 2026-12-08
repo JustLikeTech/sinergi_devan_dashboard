@@ -39,6 +39,7 @@ def border_black_mask(rgb: np.ndarray) -> np.ndarray:
 
 
 def read_geotiff(path: Path) -> GeoRaster:
+    # shortcut: loads the whole raster, switch to windowed reads if memory becomes a problem
     with rasterio.open(path) as ds:
         data = ds.read().astype(np.float32)
         valid = ds.dataset_mask() > 0  # GeoTIFF nodata value and alpha band

@@ -14,9 +14,10 @@ WARNING_NO_AREA = "Luas tidak dapat dihitung: metadata foto tidak lengkap. Ditam
 def pixel_area_m2(transform, crs, width: int, height: int) -> float:
     """Area of the pixel at the raster centre, measured in EPSG:32749 (shoelace on its 4 corners)."""
     cx, cy = width // 2, height // 2
-    pts = [transform * p for p in ((cx, cy), (cx + 1, cy), (cx + 1, cy + 1), (cx, cy + 1))]
+    pts = [transform @ p for p in ((cx, cy), (cx + 1, cy), (cx + 1, cy + 1), (cx, cy + 1))]
     t = Transformer.from_crs(crs, "EPSG:32749", always_xy=True)
-    xy = [t.transform(x, y) for x, y in pts]
+    (x0, y0), *rest = [t.transform(x, y) for x, y in pts]
+    xy = [(0.0, 0.0)] + [(x - x0, y - y0) for x, y in rest]  # relative: UTM magnitudes would cancel away a 10 cm pixel
     return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(xy, xy[1:] + xy[:1]))) / 2
 
 

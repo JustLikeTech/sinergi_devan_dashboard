@@ -16,7 +16,6 @@ from PIL import Image as PILImage
 from pyproj import Transformer
 from rasterio.features import geometry_mask
 from rasterio.transform import array_bounds
-from rasterio.warp import transform_bounds
 from shapely.geometry import box
 from shapely.ops import transform as shp_transform
 from sqlalchemy import select
@@ -29,7 +28,7 @@ from app.processing.area import choose_area
 from app.processing.classify import breakdown, scheme_classes
 from app.processing.inference import PipelineError, load_generator, predict_tiled
 from app.processing.metadata import camera_profile_for
-from app.processing.overlay import hotspots, north_up, write_overlay
+from app.processing.overlay import hotspots, north_up, to_wgs84_north_up, write_overlay
 from app.processing.raster import border_black_mask, find_band_files, ndvi_from_bands, read_band, read_geotiff
 from app.services.appsettings import get_setting
 from app.services.storage import resolve
@@ -85,7 +84,9 @@ def _inside_field(field: Field, geo) -> np.ndarray:
 def _load(db: Session, a: NdviAnalysis, image, ortho, field, heartbeat):
     """-> (ndvi float32 (H,W), valid bool (H,W), GeoRaster or None)."""
     if ortho is not None:
+        heartbeat()  # a big read can take longer than the stale-job window allows without a beat
         geo = _read(read_geotiff, _stored(ortho.storage_path))
+        heartbeat()
         if a.ndvi_source == "real_multispectral":
             ndvi, valid = geo.bands[0], geo.valid.copy()  # ndvi_real: band 1 is NDVI
         else:
@@ -110,18 +111,27 @@ def _load(db: Session, a: NdviAnalysis, image, ortho, field, heartbeat):
     return _generate(db, a, rgb, heartbeat), ~border_black_mask(rgb), None
 
 
-def _place(class_index: np.ndarray, ndvi_out: np.ndarray, geo, image):
-    """-> (index, transform, crs, geo_ndvi, bounds): the class map and NDVI on the grid the overlay is drawn on.
-    `geo` is anything with .transform/.crs (GeoRaster); a georeferenced JPEG is rotated north-up."""
+def _place(class_index: np.ndarray, geo, image):
+    """-> (index, transform, crs, bounds): the class map on the north-up grid the overlay and hotspots use.
+    `geo` is anything with .transform/.crs (GeoRaster); a GeoTIFF is resampled to EPSG:4326, a georeferenced
+    JPEG is rotated north-up on its footprint, bounds = the EPSG:4326 envelope (None when not georeferenced)."""
     if geo is not None and geo.crs is not None:
-        # shortcut: overlay stays on the raster grid; fine for field-sized UTM rasters, reproject if it drifts
-        bounds = transform_bounds(geo.crs, "EPSG:4326", *array_bounds(*class_index.shape, geo.transform))
-        return class_index, geo.transform, geo.crs, ndvi_out, bounds
+        index, transform = to_wgs84_north_up(class_index, geo.transform, geo.crs)
+        return index, transform, "EPSG:4326", array_bounds(*index.shape, transform)
     if image is not None and image.footprint is not None:
-        footprint, yaw = to_shape(image.footprint), image.gimbal_yaw_deg
-        index, transform = north_up(class_index, footprint, yaw)
-        return index, transform, "EPSG:4326", north_up(ndvi_out, footprint, yaw)[0], array_bounds(*index.shape, transform)
-    return class_index, None, None, None, None
+        index, transform = north_up(class_index, to_shape(image.footprint), image.gimbal_yaw_deg)
+        return index, transform, "EPSG:4326", array_bounds(*index.shape, transform)
+    return class_index, None, None, None
+
+
+def _georeferenced_ndvi(ndvi_out: np.ndarray, geo, image):
+    """-> (array, transform, crs) for ndvi.tif: the input CRS for a GeoTIFF, EPSG:4326 for a JPEG footprint."""
+    if geo is not None and geo.crs is not None:
+        return ndvi_out, geo.transform, geo.crs
+    if image is not None and image.footprint is not None:
+        arr, transform = north_up(ndvi_out, to_shape(image.footprint), image.gimbal_yaw_deg)
+        return arr, transform, "EPSG:4326"
+    return None
 
 
 def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[], None]) -> None:
@@ -151,17 +161,21 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     ndvi_out = np.where(bd.class_index >= 0, ndvi, np.nan).astype(np.float32)
     np.save(out_dir / "ndvi.npy", ndvi_out)
 
-    index, transform, crs, geo_ndvi, bounds = _place(bd.class_index, ndvi_out, geo, image)
+    heartbeat()
+    index, transform, crs, bounds = _place(bd.class_index, geo, image)
     write_overlay(index, classes, out_dir / "overlay.png")
+    heartbeat()
 
     batch = db.get(UploadBatch, a.batch_id) if a.batch_id else None
-    a.ndvi_geotiff_path = None
-    if batch is not None and (batch.settings or {}).get("save_geotiff") and geo_ndvi is not None:
-        with rasterio.open(out_dir / "ndvi.tif", "w", driver="GTiff", height=geo_ndvi.shape[0],
-                           width=geo_ndvi.shape[1], count=1, dtype="float32", crs=crs,
-                           transform=transform, nodata=np.nan) as ds:
-            ds.write(geo_ndvi, 1)
-        a.ndvi_geotiff_path = f"{rel}/ndvi.tif"
+    placed = (_georeferenced_ndvi(ndvi_out, geo, image)
+              if batch is not None and (batch.settings or {}).get("save_geotiff") else None)
+    if placed is not None:
+        arr, tif_transform, tif_crs = placed
+        with rasterio.open(out_dir / "ndvi.tif", "w", driver="GTiff", height=arr.shape[0], width=arr.shape[1],
+                           count=1, dtype="float32", crs=tif_crs, transform=tif_transform, nodata=np.nan) as ds:
+            ds.write(arr, 1)
+        heartbeat()
+    a.ndvi_geotiff_path = f"{rel}/ndvi.tif" if placed is not None else None
 
     stats = bd.stats
     a.ndvi_raster_path, a.overlay_png_path = f"{rel}/ndvi.npy", f"{rel}/overlay.png"
@@ -238,7 +252,7 @@ def recompute(db: Session, analysis: NdviAnalysis, lower_bounds: dict[str, float
         raise missing
     classes = scheme_classes(db, a.scheme_id, lower_bounds)
     bd = breakdown(ndvi, np.isfinite(ndvi), classes, None if a.total_area_ha is None else float(a.total_area_ha))
-    index, transform, crs, _, _ = _place(bd.class_index, ndvi, geo, image)
+    index, transform, crs, _ = _place(bd.class_index, geo, image)
     name = f"overlay-{uuid.uuid4().hex[:8]}.png"
     out_dir = upload_dir("analyses") / str(a.id)
     out_dir.mkdir(parents=True, exist_ok=True)
