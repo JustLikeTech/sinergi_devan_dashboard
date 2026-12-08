@@ -54,3 +54,18 @@ for _path, _file in APP_PAGES.items():
     router.add_api_route(_path, _protected(_path, _file), methods=["GET", "HEAD"])
 for _path, _target in REDIRECTS.items():
     router.add_api_route(_path, _redirect(_target), methods=["GET", "HEAD"])
+
+
+def _app_fallback(path: str, request: Request, db: Session = Depends(get_db)):
+    """Anything else under /app/ (file paths such as /app/segera.html) obeys the same session rule."""
+    if get_optional_user(request, db) is None:
+        return RedirectResponse("/auth/login?next=" + quote(request.url.path, safe=""), status_code=303)
+    app_dir = (WEB_ROOT / "app").resolve()
+    target = (app_dir / path).resolve()
+    if target.is_file() and target.is_relative_to(app_dir):
+        return FileResponse(target, headers={"Cache-Control": "no-cache"})
+    return FileResponse(WEB_ROOT / "404.html", status_code=404, media_type="text/html")
+
+
+# Registered after the explicit rows so those win.
+router.add_api_route("/app/{path:path}", _app_fallback, methods=["GET", "HEAD"])

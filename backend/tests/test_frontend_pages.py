@@ -79,6 +79,17 @@ def test_app_page_with_session(client, db, user):
     assert client.get("/app/dasbor", follow_redirects=False).status_code == 303
 
 
+def test_app_file_paths_need_session(client, user):
+    for path in ("/app/segera.html", "/app/", "/app/x/y", "/app/%2e%2e/index.html"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?next="), path
+    client.cookies.set(SESSION_COOKIE, create_session_token(user))
+    assert client.get("/app/segera.html").status_code == 200
+    assert client.get("/app/nada.html").status_code == 404
+    assert client.get("/app/%2e%2e/index.html").status_code == 404
+    assert client.get("/css/x.css").status_code == 404  # static mount still reachable, no redirect
+
+
 def test_redirects(client):
     for src, dst in REDIRECTS.items():
         r = client.get(src, follow_redirects=False)
@@ -163,7 +174,8 @@ def test_buttons_named(file):
 
 @pytest.mark.parametrize("file", ALL_FILES)
 def test_password_forms_post(file):
-    for f in parse(file).find("form"):
-        has_pw = any(i["attrs"].get("type") == "password" and f in i["anc"] for i in parse(file).find("input"))
+    p = parse(file)
+    for f in p.find("form"):
+        has_pw = any(i["attrs"].get("type") == "password" and f in i["anc"] for i in p.find("input"))
         if has_pw:
             assert f["attrs"].get("method", "").lower() == "post", file
