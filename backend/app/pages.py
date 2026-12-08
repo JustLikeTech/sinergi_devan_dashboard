@@ -17,15 +17,16 @@ from app.db import get_db
 from app.services.sessions import get_optional_user
 
 WEB_ROOT: Path = BACKEND_DIR.parent / "frontend" / "public"
+APP_ROOT: Path = WEB_ROOT.parent / "app"  # outside WEB_ROOT: only the guarded routes below can serve it
 PAGES: dict[str, str] = {"/": "index.html"}
-APP_PAGES: dict[str, str] = {"/app/dasbor": "app/segera.html"}
+APP_PAGES: dict[str, str] = {"/app/dasbor": "segera.html"}  # relative to APP_ROOT
 REDIRECTS: dict[str, str] = {"/app": "/app/dasbor"}
 
 router = APIRouter(include_in_schema=False)
 
 
-def _html(file: str) -> FileResponse:
-    return FileResponse(WEB_ROOT / file, media_type="text/html", headers={"Cache-Control": "no-cache"})
+def _html(file: str, root: Path = WEB_ROOT) -> FileResponse:
+    return FileResponse(root / file, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 def _public(file: str):
@@ -38,7 +39,7 @@ def _protected(path: str, file: str):
     def endpoint(request: Request, db: Session = Depends(get_db)):
         if get_optional_user(request, db) is None:
             return RedirectResponse("/auth/login?next=" + quote(path, safe=""), status_code=303)
-        return _html(file)
+        return _html(file, APP_ROOT)
     return endpoint
 
 
@@ -60,7 +61,7 @@ def _app_fallback(path: str, request: Request, db: Session = Depends(get_db)):
     """Anything else under /app/ (file paths such as /app/segera.html) obeys the same session rule."""
     if get_optional_user(request, db) is None:
         return RedirectResponse("/auth/login?next=" + quote(request.url.path, safe=""), status_code=303)
-    app_dir = (WEB_ROOT / "app").resolve()
+    app_dir = APP_ROOT.resolve()
     target = (app_dir / path).resolve()
     if target.is_file() and target.is_relative_to(app_dir):
         return FileResponse(target, headers={"Cache-Control": "no-cache"})

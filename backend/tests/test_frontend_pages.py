@@ -5,11 +5,11 @@ from html.parser import HTMLParser
 import pytest
 
 from app import pages
-from app.pages import APP_PAGES, PAGES, REDIRECTS, WEB_ROOT
+from app.pages import APP_PAGES, APP_ROOT, PAGES, REDIRECTS, WEB_ROOT
 from app.services import codes
 from app.services.sessions import SESSION_COOKIE, create_session_token
 
-ALL_FILES = sorted(set(PAGES.values()) | set(APP_PAGES.values()))
+ALL_FILES = sorted(set(PAGES.values()) | {f"app/{f}" for f in APP_PAGES.values()})  # "app/" = APP_ROOT
 VOID = {"meta", "link", "input", "img", "br", "hr", "source"}
 
 
@@ -50,7 +50,8 @@ class Page(HTMLParser):
 
 def parse(file: str) -> Page:
     p = Page()
-    p.feed((WEB_ROOT / file).read_text(encoding="utf-8"))
+    path = APP_ROOT / file.removeprefix("app/") if file.startswith("app/") else WEB_ROOT / file
+    p.feed(path.read_text(encoding="utf-8"))
     return p
 
 
@@ -83,6 +84,10 @@ def test_app_file_paths_need_session(client, user):
     for path in ("/app/segera.html", "/app/", "/app/x/y", "/app/%2e%2e/index.html"):
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?next="), path
+    # variants that reach the static mount instead of the guarded route must not find the page
+    for path in ("/APP/segera.html", "/app%5csegera.html", "/app\segera.html", "/lama/%2e%2e/app/segera.html"):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code in (303, 404) and '<main id="main"></main>' not in r.text, path
     client.cookies.set(SESSION_COOKIE, create_session_token(user))
     assert client.get("/app/segera.html").status_code == 200
     assert client.get("/app/nada.html").status_code == 404
