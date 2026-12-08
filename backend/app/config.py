@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     cyclegan_checkpoint: Path = BACKEND_DIR / "checkpoints" / "cyclegan" / "latest_net_G_A.pth"
     max_upload_mb: int = 30
     max_geotiff_mb: int = 1024
+    torch_threads: int = 4
     allowed_origins: list[str] = []
     smtp_host: str | None = None
     smtp_port: int | None = None
