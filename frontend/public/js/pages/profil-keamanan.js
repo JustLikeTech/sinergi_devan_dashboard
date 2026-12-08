@@ -64,23 +64,26 @@ export function init(panel) {
   });
 
   const del = panel.querySelector('#delete-open');
-  del.addEventListener('click', (e) => confirmDelete(e.currentTarget, () => { del.disabled = true; }));
+  del.addEventListener('click', (e) => del.getAttribute('aria-disabled') === 'true' || confirmDelete(e.currentTarget, () => { del.setAttribute('aria-disabled', 'true'); }));
 
   // The href stays as the no-JS fallback; with JS the 401 redirect and error text are handled here.
   const exportLink = panel.querySelector('#export-link');
   const exportErr = panel.querySelector('#export-error');
   exportLink.addEventListener('click', async (e) => {
     e.preventDefault();
+    if (exportLink.getAttribute('aria-busy') === 'true') return;
     exportErr.hidden = true;
+    exportLink.setAttribute('aria-busy', 'true');
     try {
       const data = await api('/api/me/export');
       const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'sawahku-data-saya.json' });
       a.click();
-      URL.revokeObjectURL(a.href);
+      setTimeout(() => URL.revokeObjectURL(a.href), 0); // Safari may start the download after click() returns
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) return; // api() already sends the user to login
-      exportErr.textContent = apiErrorText(err);
+      exportErr.textContent = apiErrorText(err); // a listed 401 code also redirects to login via api()
       exportErr.hidden = false;
+    } finally {
+      exportLink.removeAttribute('aria-busy');
     }
   });
 }

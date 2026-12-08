@@ -20,12 +20,14 @@ if (typeof document !== 'undefined') {
   const otpRow = document.getElementById('otp-row');
   const otp = createOtpInput(document.getElementById('otp'), { onComplete: () => form.new_password.focus(), submitOnType: false });
   otpRow.hidden = Boolean(token);
+  const $note = document.getElementById('sent-note');
   const masked = sessionStorage.getItem(RESET_MASK_KEY);
   if (masked && !token) {
-    const note = document.getElementById('sent-note');
-    note.textContent = `Kode dikirim ke ${masked}`;
-    note.hidden = false;
+    $note.textContent = `Kode dikirim ke ${masked}`;
+    $note.hidden = false;
   }
+  document.querySelector('a[href="/auth/forgot-password"]')?.addEventListener('click', () => sessionStorage.removeItem(RESET_MASK_KEY));
+  form.identifier.addEventListener('input', () => { $note.hidden = true; }); // the note names the old account's number
   (identifier && !token ? form.new_password : form.identifier).focus();
 
   form.addEventListener('submit', async (e) => {

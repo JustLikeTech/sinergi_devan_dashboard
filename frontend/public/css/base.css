@@ -56,7 +56,7 @@ html.hc .btn:disabled, html.hc .btn[aria-disabled=true] { background: var(--c-bg
 .switch::after { content: ""; position: absolute; top: 50%; left: .25rem; width: 1.25rem; height: 1.25rem; margin-top: -.625rem; border-radius: 50%; background: var(--c-control); transition: transform var(--dur); }
 .switch:checked { background: var(--c-primary); border-color: var(--c-primary); }
 .switch:checked::after { background: var(--c-surface); transform: translateX(1.25rem); }
-.switch::before { content: ""; position: absolute; inset: -.375rem -.25rem; } /* 44px hit area around the 32px pill */
+.switch::before { content: ""; position: absolute; inset: -.5rem -.25rem; } /* 44px hit area: the padding box is 28px tall (border-box, 2px border) */
 .switch:disabled { opacity: .6; cursor: not-allowed; }
 
 /* Containers and feedback */
