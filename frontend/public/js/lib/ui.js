@@ -80,10 +80,23 @@ export function showFieldErrors(form, errors, fieldMap = {}) {
     links.push(h('li', {}, h('a', { href: `#${input.id}` }, e.detail)));
     first ||= input;
   }
-  if (!first) return;
+  if (!first) return 0;
   form.prepend(h('div', { class: 'error-summary alert alert-d', role: 'alert', tabindex: '-1' },
     h('p', {}, h('strong', {}, 'Ada kolom yang perlu diperbaiki')), h('ul', {}, links)));
   first.focus();
+  return links.length;
+}
+
+// Field errors when every one maps to an input; otherwise one alert with err.detail, so the user never sees nothing.
+export function showApiError(form, err, fieldMap = {}) {
+  const n = err.errors?.length ? showFieldErrors(form, err.errors, fieldMap) : 0;
+  if (n > 0 && n === err.errors.length) return;
+  let el = form.querySelector('[data-form-alert]');
+  if (!el) {
+    el = h('div', { 'data-form-alert': true, hidden: true });
+    form.prepend(el);
+  }
+  showAlert(el, 'd', err.detail);
 }
 
 export function showAlert(el, kind, title, body = '') {
@@ -94,10 +107,10 @@ export function showAlert(el, kind, title, body = '') {
 }
 
 export function setBusy(button, busy) {
-  if (busy) {
+  if (busy && button.getAttribute('aria-busy') !== 'true') {
     button.dataset.label = button.textContent;
     button.textContent = 'Memproses…';
-  } else if (button.dataset.label !== undefined) {
+  } else if (!busy && button.dataset.label !== undefined) {
     button.textContent = button.dataset.label;
   }
   button.disabled = busy;
@@ -121,6 +134,7 @@ if (typeof document !== 'undefined') {
   const mount = () => document.body.prepend(banner);
   if (document.body) mount();
   else document.addEventListener('DOMContentLoaded', mount);
+  banner.hidden = navigator.onLine !== false;
   window.addEventListener('offline', () => { banner.hidden = false; });
   window.addEventListener('online', () => { banner.hidden = true; });
 }

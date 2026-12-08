@@ -46,7 +46,10 @@ export async function api(path, { method = 'GET', json, form, token } = {}) {
   } catch {
     data = null;
   }
-  if (res.ok) return data;
+  if (res.ok) {
+    if (data === null) throw new ApiError(res.status, 'server_error', SERVER_MSG);
+    return data;
+  }
 
   const ra = parseInt(res.headers.get('Retry-After'), 10);
   const err = data && typeof data === 'object' && typeof data.detail === 'string'

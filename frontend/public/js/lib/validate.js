@@ -28,7 +28,7 @@ export function parseCode(text) {
 }
 
 export function safeNext(next) {
-  const ok = typeof next === 'string' && /^\/app\/[A-Za-z0-9\-_/#?=&.%]*$/.test(next)
+  const ok = typeof next === 'string' && /^\/app\/[A-Za-z0-9\-_/#?=&.%]+$/.test(next)
     && !next.includes('//') && !next.includes('\\') && !next.includes('..');
   return ok ? next : '/app/dasbor';
 }

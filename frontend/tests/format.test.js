@@ -14,3 +14,13 @@ test('numbers and countdown', () => {
   assert.equal(formatCountdown(299), '04:59');
   assert.equal(formatCountdown(-3), '00:00');
 });
+
+test('invalid input gives an empty string, never NaN or throws', () => {
+  for (const bad of [null, undefined, 'bukan tanggal']) assert.equal(formatDateWib(bad), '');
+  for (const bad of [null, undefined, NaN, 'x']) {
+    assert.equal(formatDecimal(bad), '');
+    assert.equal(formatPct(bad), '');
+  }
+  assert.equal(formatCountdown(NaN), '00:00');
+  assert.equal(formatCountdown(null), '00:00');
+});

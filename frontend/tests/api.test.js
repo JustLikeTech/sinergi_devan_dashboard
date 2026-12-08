@@ -84,3 +84,10 @@ test('api form leaves content-type unset', async () => {
   assert.equal(o.body, fd);
   assert.equal(o.headers['Content-Type'], undefined);
 });
+
+test('api 2xx non-json body becomes a clear ApiError', async () => {
+  stub(async () => new Response('<html>ok</html>', { status: 200, headers: { 'Content-Type': 'text/html' } }));
+  const e = await fail(api('/api/x'));
+  assert.equal(e.code, 'server_error');
+  assert.equal(e.detail, SERVER_MSG);
+});

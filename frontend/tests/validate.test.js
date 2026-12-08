@@ -29,6 +29,6 @@ test('parseCode', () => {
 test('safeNext rejects external and non-app targets', () => {
   assert.equal(safeNext('/app/profil#keamanan'), '/app/profil#keamanan');
   assert.equal(safeNext('/app/lahan?x=1'), '/app/lahan?x=1');
-  for (const bad of [null, '', '//evil.example', 'https://evil.example', '/\\evil', '/app/../auth/login', '/auth/login', '/app'])
+  for (const bad of [null, '', '//evil.example', 'https://evil.example', '/\\evil', '/app/../auth/login', '/auth/login', '/app', '/app/'])
     assert.equal(safeNext(bad), '/app/dasbor', String(bad));
 });
