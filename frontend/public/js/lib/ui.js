@@ -1,0 +1,126 @@
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) {
+    if (c == null || c === false) continue;
+    el.append(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+  }
+  return el;
+}
+
+export function icon(name) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'ic');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const use = document.createElementNS(SVG_NS, 'use');
+  use.setAttribute('href', `/img/icons.svg#${name}`);
+  svg.append(use);
+  return svg;
+}
+
+let toastTimer = null;
+export function toast(message, kind = 'ok') {
+  let el = document.getElementById('toast');
+  if (!el) {
+    el = h('div', { id: 'toast', role: 'status', 'aria-live': 'polite' });
+    document.body.append(el);
+  }
+  el.className = `toast toast-${kind}`;
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+function errorFor(input) {
+  return document.getElementById(`${input.id}-error`);
+}
+
+export function clearFieldErrors(form) {
+  form.querySelector('.error-summary')?.remove();
+  for (const input of form.querySelectorAll('[aria-invalid]')) {
+    input.removeAttribute('aria-invalid');
+    const err = errorFor(input);
+    if (err) {
+      err.textContent = '';
+      err.hidden = true;
+      const ids = (input.getAttribute('aria-describedby') || '').split(' ').filter((i) => i && i !== err.id);
+      if (ids.length) input.setAttribute('aria-describedby', ids.join(' '));
+      else input.removeAttribute('aria-describedby');
+    }
+  }
+}
+
+export function showFieldErrors(form, errors, fieldMap = {}) {
+  clearFieldErrors(form);
+  const links = [];
+  let first = null;
+  for (const e of errors || []) {
+    const name = fieldMap[e.field] || e.field;
+    const input = form.querySelector(`[name="${CSS.escape(name)}"]`);
+    if (!input) continue;
+    input.setAttribute('aria-invalid', 'true');
+    const err = errorFor(input);
+    if (err) {
+      err.textContent = e.detail;
+      err.hidden = false;
+      const ids = new Set((input.getAttribute('aria-describedby') || '').split(' ').filter(Boolean));
+      ids.add(err.id);
+      input.setAttribute('aria-describedby', [...ids].join(' '));
+    }
+    links.push(h('li', {}, h('a', { href: `#${input.id}` }, e.detail)));
+    first ||= input;
+  }
+  if (!first) return;
+  form.prepend(h('div', { class: 'error-summary alert alert-d', role: 'alert', tabindex: '-1' },
+    h('p', {}, h('strong', {}, 'Ada kolom yang perlu diperbaiki')), h('ul', {}, links)));
+  first.focus();
+}
+
+export function showAlert(el, kind, title, body = '') {
+  el.className = `alert alert-${kind}`;
+  el.replaceChildren(h('p', {}, h('strong', {}, title)), ...(body ? [h('p', {}, body)] : []));
+  el.setAttribute('role', kind === 'd' ? 'alert' : 'status');
+  el.hidden = false;
+}
+
+export function setBusy(button, busy) {
+  if (busy) {
+    button.dataset.label = button.textContent;
+    button.textContent = 'Memproses…';
+  } else if (button.dataset.label !== undefined) {
+    button.textContent = button.dataset.label;
+  }
+  button.disabled = busy;
+  button.setAttribute('aria-busy', String(busy));
+}
+
+export function confirmLeave(isDirty) {
+  const handler = (e) => {
+    if (isDirty()) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  };
+  window.addEventListener('beforeunload', handler);
+  return () => window.removeEventListener('beforeunload', handler);
+}
+
+if (typeof document !== 'undefined') {
+  const banner = h('div', { id: 'offline-banner', class: 'offline-banner', role: 'status', hidden: true },
+    'Anda sedang offline. Sawahku butuh data seluler atau Wi-Fi.');
+  const mount = () => document.body.prepend(banner);
+  if (document.body) mount();
+  else document.addEventListener('DOMContentLoaded', mount);
+  window.addEventListener('offline', () => { banner.hidden = false; });
+  window.addEventListener('online', () => { banner.hidden = true; });
+}
