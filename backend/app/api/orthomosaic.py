@@ -29,6 +29,7 @@ import numpy as np
 import rasterio
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
+from starlette.concurrency import run_in_threadpool
 from PIL import Image as PILImage
 from pydantic import BaseModel
 from rasterio.warp import Resampling, transform_bounds
@@ -197,7 +198,10 @@ def _describe(path: Path, kind: str, preview: Path) -> dict:
                     "nodata_value": ds.nodata}
             _write_preview(ds, kind, preview)
             return info
-    except rasterio.errors.RasterioError:
+    except ApiError:
+        raise
+    except Exception:  # rasterio, pyproj or PIL on a corrupt or odd file: the file is the problem, not the server
+        log.warning("GeoTIFF tidak dapat dibaca", exc_info=True)
         raise ApiError(422, "File GeoTIFF rusak atau tidak dapat dibaca", "invalid_geotiff") from None
 
 
@@ -213,12 +217,15 @@ async def store_ortho(db: Session, user: User, file: UploadFile, kind: str,
     stored = await storage.save_upload(file, "ortho", ".tif", get_settings().max_geotiff_mb * 1024 * 1024, {"tiff"})
     if existing := _existing(db, user.id, stored.sha256):
         storage.remove_quietly(stored.rel_path)
+        if existing.kind != kind:
+            raise ApiError(409, "File ini sudah diunggah sebagai jenis lain.", "kind_mismatch")
         existing.deleted_at = None
         db.flush()
         return existing, False
     preview_rel = f"ortho/ortho_{uuid.uuid4().hex}_preview.png"
     try:
-        info = _describe(storage.resolve(stored.rel_path), kind, upload_dir("ortho") / os.path.basename(preview_rel))
+        info = await run_in_threadpool(_describe, storage.resolve(stored.rel_path), kind,
+                                       upload_dir("ortho") / os.path.basename(preview_rel))
         row = OrthoMosaic(
             owner_id=user.id, field_id=field_id, kind=kind, storage_path=stored.rel_path, preview_path=preview_rel,
             original_filename=os.path.basename((file.filename or "mosaic.tif").replace("\\", "/")),
@@ -294,15 +301,25 @@ async def upload_mosaic(
     kind = _kind(kind)
     if field_id is not None:
         get_owned_field(db, field_id, current_user, write=True)
-    row, created = await store_ortho(db, current_user, file, kind, field_id)
-    db.commit()
+    created = False
+    try:
+        row, created = await store_ortho(db, current_user, file, kind, field_id)
+        db.commit()
+    except BaseException:
+        db.rollback()
+        if created:
+            _drop(row)
+        raise
     if not created:
         response.status_code = status.HTTP_200_OK
     return _to_out(row)
 
 
 @router.post("/upload-plot", response_model=PlotOut, status_code=status.HTTP_201_CREATED)
+@limiter.shared_limit("30/hour", scope="uploads", key_func=user_key)
 async def upload_plot(
+    request: Request,
+    response: Response,
     name: str = Form(...),
     farmer: str | None = Form(None),
     rgb_file: UploadFile = File(...),
@@ -319,19 +336,19 @@ async def upload_plot(
         created += [rgb] if new else []
         b = geom_to_bounds(rgb.bounds)
         coords = [[b["north"], b["west"]], [b["north"], b["east"]], [b["south"], b["east"]], [b["south"], b["west"]]]
-        geo = reverse_geocode((b["north"] + b["south"]) / 2, (b["east"] + b["west"]) / 2)
+        geo = await run_in_threadpool(reverse_geocode, (b["north"] + b["south"]) / 2, (b["east"] + b["west"]) / 2)
         field = Field(
             owner_id=current_user.id, name=name, color="#888888", farmer_name=farmer or None,
             location_label=geo.get("location"), province=geo.get("provinsi"), regency=geo.get("kabupaten"),
             district=geo.get("kecamatan"), boundary=coords_to_geom(coords), import_source="manual")
         db.add(field)
         db.flush()
-        rgb.field_id = field.id
+        if new:
+            rgb.field_id = field.id
         analysis = None
         if ndvi_file is not None:
             ndvi, new = await store_ortho(db, current_user, ndvi_file, "ndvi_real", field.id)
             created += [ndvi] if new else []
-            ndvi.field_id = field.id
             analysis = queue_analysis(db, current_user, ortho=ndvi, ndvi_source="real_multispectral",
                                       field_id=field.id)
         db.commit()

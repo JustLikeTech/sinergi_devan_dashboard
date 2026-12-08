@@ -264,3 +264,100 @@ def test_upload_plot_rgb_only_and_failure_cleanup(client, auth, db, tmp_path, mo
     assert r.status_code == 422 and r.json()["code"] == "no_crs"
     assert len(list((tmp_path / "ortho").glob("*"))) == before  # the stored RGB of the failed call is gone
     assert db.scalar(select(func.count()).select_from(Field).where(Field.name == "Petak C")) == 0
+
+
+def _plot(client, headers, rgb: bytes, ndvi: bytes | None = None, name="Petak"):
+    files = {"rgb_file": ("rgb.tif", rgb, "image/tiff")}
+    if ndvi is not None:
+        files["ndvi_file"] = ("ndvi.tif", ndvi, "image/tiff")
+    return client.post("/api/orthomosaic/upload-plot", headers=headers, data={"name": name}, files=files)
+
+
+def test_upload_plot_shares_the_hourly_limit(client, auth, rate_limit_on, tmp_path, monkeypatch):
+    from app.api import orthomosaic
+
+    monkeypatch.setattr(orthomosaic, "reverse_geocode", lambda lat, lng: {})
+    data = make_tif(tmp_path)
+    for _ in range(29):
+        assert client.post("/api/batches", headers=auth, json={}).status_code == 201
+    assert _plot(client, auth, data).status_code == 201  # 30th
+    r = upload(client, auth, data)
+    assert r.status_code == 429 and r.json()["code"] == "rate_limited"
+    assert _plot(client, auth, data).status_code == 429
+
+
+def test_kind_mismatch_on_duplicate(client, auth, db, tmp_path):
+    data = make_tif(tmp_path)
+    first = upload(client, auth, data).json()
+    r = upload(client, auth, data, kind="ndvi_real")
+    assert r.status_code == 409 and r.json()["code"] == "kind_mismatch"
+    assert len(list((tmp_path / "ortho").glob("*.tif"))) == 1  # the new copy was removed
+    assert db.get(OrthoMosaic, first["id"]).kind == "rgb"
+
+
+def test_upload_plot_duplicates_keep_their_field(client, auth, db, tmp_path, monkeypatch):
+    from app.api import orthomosaic
+
+    monkeypatch.setattr(orthomosaic, "reverse_geocode", lambda lat, lng: {})
+    rgb, ndvi = make_tif(tmp_path), make_tif(tmp_path, kind="ndvi", name="n.tif")
+    old = _plot(client, auth, rgb, ndvi, name="Lama").json()
+    again = _plot(client, auth, rgb, ndvi, name="Baru")
+    assert again.status_code == 201, again.text
+    new_id = again.json()["id"]
+    assert new_id != old["id"]
+    rows = db.scalars(select(OrthoMosaic)).all()
+    assert len(rows) == 2 and {m.field_id for m in rows} == {old["id"]}  # no mosaic was re-pointed
+    a = db.get(NdviAnalysis, again.json()["analysis_id"])
+    assert a.field_id == new_id and a.orthomosaic_id == next(m.id for m in rows if m.kind == "ndvi_real")
+    # a kind clash inside upload-plot rolls the whole call back
+    r = _plot(client, auth, ndvi, name="Salah")
+    assert r.status_code == 409 and r.json()["code"] == "kind_mismatch"
+    assert db.scalar(select(func.count()).select_from(Field).where(Field.name == "Salah")) == 0
+
+
+def test_commit_failure_removes_files(client, auth, db, tmp_path, monkeypatch):
+    data = make_tif(tmp_path)
+
+    def boom():
+        raise RuntimeError("commit gagal")
+
+    monkeypatch.setattr(db, "commit", boom)
+    with pytest.raises(RuntimeError):
+        upload(client, auth, data)
+    assert not list((tmp_path / "ortho").glob("*"))
+
+
+def test_non_rasterio_describe_failure_is_422(client, auth, db, tmp_path, monkeypatch):
+    from app.api import orthomosaic
+
+    def bad(*args, **kwargs):
+        raise ValueError("proj gagal")
+
+    monkeypatch.setattr(orthomosaic, "transform_bounds", bad)
+    r = upload(client, auth, make_tif(tmp_path))
+    assert r.status_code == 422 and r.json()["code"] == "invalid_geotiff"
+    assert not list((tmp_path / "ortho").glob("*"))
+    assert db.scalar(select(func.count()).select_from(OrthoMosaic)) == 0
+
+
+def test_raster_and_geocode_work_runs_in_threadpool(client, auth, tmp_path, monkeypatch):
+    import asyncio
+
+    from app.api import orthomosaic
+
+    on_loop = {}
+
+    def probe(name, fn):
+        def wrapped(*args):
+            try:
+                asyncio.get_running_loop()
+                on_loop[name] = True
+            except RuntimeError:  # no running loop here: a worker thread
+                on_loop[name] = False
+            return fn(*args)
+        return wrapped
+
+    monkeypatch.setattr(orthomosaic, "_describe", probe("describe", orthomosaic._describe))
+    monkeypatch.setattr(orthomosaic, "reverse_geocode", probe("geocode", lambda lat, lng: {}))
+    assert _plot(client, auth, make_tif(tmp_path)).status_code == 201
+    assert on_loop == {"describe": False, "geocode": False}
