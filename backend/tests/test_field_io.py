@@ -73,3 +73,82 @@ def test_import_logs_no_coordinates(client, auth, caplog):
 def test_import_nul_in_name_reaches_db(client, auth):
     r = _post(client, auth, _gj(_sq(0), names=["a\u0000b"]))
     assert r.status_code == 201 and r.json()["created"][0]["name"] == "ab"
+
+
+# ---- M4.5: GET /api/fields/export ----
+import csv  # noqa: E402
+import io  # noqa: E402
+from datetime import date, datetime, timedelta, timezone  # noqa: E402
+
+from tests.test_fields import _analyse, _mk, _rows  # noqa: E402
+
+HEADER = ("ID;Petak;Lahan induk;Luas (ha);Varietas;Tanam;Fase;HST;NDVI rata-rata;Simpangan baku;"
+          "% Sehat;Kelas dominan;Analisis terakhir")
+
+
+def _csv(client, h, qs=""):
+    r = client.get("/api/fields/export?format=csv" + qs, headers=h)
+    assert r.status_code == 200, r.text
+    return r, list(csv.reader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
+
+
+def test_export_csv_columns(client, auth, db):
+    f = _mk(client, auth, "Petak A", variety="Inpari", manual_area_ha=1.25, growth_phase="vegetative")
+    _analyse(db, f["id"], _rows(80, 20))
+    r, rows = _csv(client, auth)
+    assert r.headers["content-type"] == "text/csv; charset=utf-8"
+    today = datetime.now(timezone(timedelta(hours=7))).strftime("%Y%m%d")
+    assert r.headers["content-disposition"] == f'attachment; filename="sawahku-petak-{today}.csv"'
+    assert r.content.startswith("\ufeff".encode())
+    assert r.content.decode("utf-8-sig").split("\r\n")[0] == HEADER
+    row = dict(zip(rows[0], rows[1]))
+    assert row["Luas (ha)"] == "1,2500" and row["Petak"] == "Petak A" and row["Varietas"] == "Inpari"
+    assert row["NDVI rata-rata"] == "0,5000" and row["% Sehat"] == "80,00" and row["Kelas dominan"] == "Sehat"
+    assert row["Analisis terakhir"].endswith(" WIB")
+
+
+def test_csv_escapes_formula(client, auth):
+    names = ['=HYPERLINK("http://x")', "+1", "-1", "@SUM(A1)"]
+    for n in names:
+        _mk(client, auth, n)
+    _, rows = _csv(client, auth)
+    assert [r[1] for r in rows[1:]] == ["'" + n for n in names]
+
+
+def test_export_geojson(client, auth, db):
+    f = _mk(client, auth, "Petak A")
+    db.add(Field(owner_id=db.get(Field, f["id"]).owner_id, name="Tanpa batas"))
+    db.flush()
+    _analyse(db, f["id"], _rows(80, 20))
+    r = client.get("/api/fields/export?format=geojson", headers=auth)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/geo+json")
+    body = r.json()
+    assert body["type"] == "FeatureCollection" and len(body["features"]) == 2
+    a, b = body["features"]
+    assert a["type"] == "Feature" and set(a["properties"]) == {
+        "id", "name", "parent_field_id", "area_ha", "variety", "planting_date", "growth_phase", "ndvi_mean",
+        "dominant_class", "photo_date"}
+    ring = a["geometry"]["coordinates"][0]
+    assert ring[0] == ring[-1] and ring[0][0] > 100 and ring[0][1] < 0  # [lng, lat]
+    assert a["properties"]["dominant_class"] == "sehat" and b["geometry"] is None
+
+
+def test_export_only_own(client, auth, other, admin):
+    _mk(client, auth, "Milik A")
+    _mk(client, other, "Milik B")
+    _mk(client, admin, "Milik Admin")
+    for h, mine in ((auth, "Milik A"), (admin, "Milik Admin")):
+        _, rows = _csv(client, h)
+        assert [r[1] for r in rows[1:]] == [mine]
+        feats = client.get("/api/fields/export?format=geojson", headers=h).json()["features"]
+        assert [x["properties"]["name"] for x in feats] == [mine]
+
+
+def test_export_filters_and_bad_format(client, auth):
+    _mk(client, auth, "Padi", crop_type="rice")
+    _mk(client, auth, "Edamame", crop_type="edamame")
+    _, rows = _csv(client, auth, "&crop_type=rice")
+    assert [r[1] for r in rows[1:]] == ["Padi"]
+    assert client.get("/api/fields/export?format=xml", headers=auth).status_code == 422
+    assert client.get("/api/fields/export", headers=auth).status_code == 422
+    assert client.get("/api/fields/export?format=csv").status_code == 401

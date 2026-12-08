@@ -46,6 +46,8 @@ OLD_CLASS_KEYS = {"non_veg": "rusak", "sparse": "kurang_sehat", "moderate": "seh
                   "dense": "sangat_sehat"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 WIB = timezone(timedelta(hours=7))
+CROP_RE = r"^(rice|edamame)$"
+PHASE_RE = r"^(vegetative|generative|ripening|other)$"
 
 # Old JSON key -> fields column, where the name changed.
 RENAMED = {"farmer": "farmer_name", "location": "location_label", "provinsi": "province",
@@ -274,21 +276,11 @@ def _check_links(db: Session, user: User, data: dict, field: Field | None = None
 # Endpoints
 # ============================================================
 
-@router.get("", response_model=list[FieldOut])
-def list_fields(
-    response: Response,
-    crop_type: str | None = Query(None, pattern=r"^(rice|edamame)$"),
-    growth_phase: str | None = Query(None, pattern=r"^(vegetative|generative|ripening|other)$"),
-    parent_field_id: int | None = Query(None, ge=0, description="0 = hanya lahan induk"),
-    q: str | None = Query(None, max_length=100),
-    health_class: str | None = Query(None, max_length=30),
-    page: int = Query(1, ge=1, le=10000),
-    limit: int = Query(100, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Daftar petak milik user yang login (admin juga hanya miliknya; milik petani lewat /api/admin)."""
-    stmt = select(Field).where(Field.owner_id == current_user.id, Field.deleted_at.is_(None)).order_by(Field.id)
+def filtered_fields(db: Session, user: User, crop_type=None, growth_phase=None, parent_field_id=None,
+                    q=None, health_class=None) -> tuple[list[Field], dict]:
+    """The user's own live fields after the list filters, plus their v_field_latest rows by field id.
+    Shared by the list and the export."""
+    stmt = select(Field).where(Field.owner_id == user.id, Field.deleted_at.is_(None)).order_by(Field.id)
     if crop_type:
         stmt = stmt.where(Field.crop_type == crop_type)
     if growth_phase:
@@ -300,11 +292,29 @@ def list_fields(
     if q:
         stmt = stmt.where(Field.name.icontains(q, autoescape=True) | Field.variety.icontains(q, autoescape=True)
                           | Field.location_label.icontains(q, autoescape=True))
-    latest = {r["field_id"]: r for r in latest_rows(db, owner_id=current_user.id)}
+    latest = {r["field_id"]: r for r in latest_rows(db, owner_id=user.id)}
     # shortcut: filters health_class and pages in Python; fine below ~1000 fields per user, move dominant class into SQL when larger
     fields = db.scalars(stmt).all()
     if health_class:
         fields = [f for f in fields if (d := dominant_class(latest[f.id]["class_breakdown"])) and d["class"] == health_class]
+    return fields, latest
+
+
+@router.get("", response_model=list[FieldOut])
+def list_fields(
+    response: Response,
+    crop_type: str | None = Query(None, pattern=CROP_RE),
+    growth_phase: str | None = Query(None, pattern=PHASE_RE),
+    parent_field_id: int | None = Query(None, ge=0, description="0 = hanya lahan induk"),
+    q: str | None = Query(None, max_length=100),
+    health_class: str | None = Query(None, max_length=30),
+    page: int = Query(1, ge=1, le=10000),
+    limit: int = Query(100, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Daftar petak milik user yang login (admin juga hanya miliknya; milik petani lewat /api/admin)."""
+    fields, latest = filtered_fields(db, current_user, crop_type, growth_phase, parent_field_id, q, health_class)
     response.headers["X-Total-Count"] = str(len(fields))
     return [field_to_out(f, db, latest[f.id]) for f in fields[(page - 1) * limit:page * limit]]
 
