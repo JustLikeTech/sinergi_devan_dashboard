@@ -18,7 +18,7 @@ from app.api.analyses import DONE, _f, _list_item, analysis_out
 from app.api.fields import get_owned_field
 from app.db import get_db
 from app.errors import ApiError
-from app.models import NdviAnalysis, User
+from app.models import Field, NdviAnalysis, User
 from app.services.sessions import get_current_user
 
 router = APIRouter(prefix="/api/fields", tags=["Field insight"])
@@ -58,10 +58,13 @@ def field_timeseries(field_id: int, request: Request, ndvi_source: Source | None
                      for c in r["class_breakdown"] or []]} for r in rows]}
 
 
-def _side(db: Session, field_id: int, analysis_id: int) -> NdviAnalysis:
+def _side(db: Session, field: Field, analysis_id: int) -> NdviAnalysis:
     a = db.get(NdviAnalysis, analysis_id)
-    if a is None:
+    other = db.get(Field, a.field_id) if a is not None and a.field_id is not None else None
+    # Another owner's analysis looks exactly like a missing one (no existence oracle).
+    if a is None or other is None or other.owner_id != field.owner_id:
         raise ApiError(404, "Analisis tidak ditemukan", "not_found")
+    field_id = field.id
     if a.field_id != field_id:
         raise ApiError(422, "Kedua analisis harus milik lahan yang sama", "not_same_field")
     if a.status not in DONE:
@@ -76,8 +79,8 @@ def _delta(a: float | None, b: float | None) -> float | None:
 @router.get("/{field_id}/compare")
 def field_compare(field_id: int, request: Request, a: int, b: int,
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    get_owned_field(db, field_id, user, request=request)
-    na, nb = _side(db, field_id, a), _side(db, field_id, b)
+    f = get_owned_field(db, field_id, user, request=request)
+    na, nb = _side(db, f, a), _side(db, f, b)
     ca = {c["class"]: c for c in na.class_breakdown or []}
     cb = {c["class"]: c for c in nb.class_breakdown or []}
     classes = []

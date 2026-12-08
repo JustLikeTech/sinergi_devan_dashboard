@@ -87,3 +87,27 @@ def test_admin_insight_audited(client, auth, admin, db):
         assert client.get(f"/api/fields/{f}/{path}", headers=admin).status_code == 200
     rows = list(db.scalars(select(AuditLog).where(AuditLog.action == "admin_view")))
     assert len(rows) == 3 and {r.entity for r in rows} == {"field"}
+
+
+def test_compare_no_cross_user_oracle(client, auth, other, db):
+    f = _mk(client, auth, "A")["id"]
+    g = _mk(client, other, "Z", -8.5)["id"]
+    a, theirs = _an(db, f, 1), _an(db, g, 2)
+    r1 = client.get(f"/api/fields/{f}/compare?a={a.id}&b={theirs.id}", headers=auth)
+    r2 = client.get(f"/api/fields/{f}/compare?a={a.id}&b=999999", headers=auth)
+    assert (r1.status_code, r1.json()) == (404, r2.json()) and r2.status_code == 404
+    assert r1.json()["code"] == "not_found"
+
+
+def test_insight_non_owner_forbidden(client, auth, other, db):
+    f = _mk(client, auth, "A")["id"]
+    a, b = _an(db, f, 1), _an(db, f, 2)
+    assert client.get(f"/api/fields/{f}/timeseries", headers=other).status_code == 403
+    assert client.get(f"/api/fields/{f}/compare?a={a.id}&b={b.id}", headers=other).status_code == 403
+
+
+def test_compare_cyclegan_allowed(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    a, b = _an(db, f, 1), _an(db, f, 2, source="synthetic_cyclegan")
+    r = client.get(f"/api/fields/{f}/compare?a={a.id}&b={b.id}", headers=auth)
+    assert r.status_code == 200 and r.json()["b"]["ndvi_source"] == "synthetic_cyclegan"
