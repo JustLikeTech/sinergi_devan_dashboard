@@ -1,5 +1,5 @@
 import { api, ApiError } from './api.js';
-import { h, toast } from './ui.js';
+import { h, toast, showAlert } from './ui.js';
 
 const NAME = 'sawahku_consent';
 const CHOICES = ['accept_all', 'reject_non_essential', 'custom'];
@@ -37,24 +37,27 @@ export async function saveConsent(choice, flags = {}) {
 }
 
 // Switch list shared by the modal and the cookie page.
+let instances = 0;
 export function buildConsentSwitches(initial = {}) {
   const inputs = {};
+  const p = `ck${++instances}-`; // unique ids: the page form and the modal can coexist
   const row = (title, text, input, descId) => h('li', { class: 'consent-row' },
     h('div', {}, h('label', { for: input.id }, h('strong', {}, title)), h('p', { id: descId }, text)), input);
   const rows = [row('Wajib', 'Selalu Aktif: sesi masuk, keamanan, dan penyimpanan pilihan cookie.',
-    h('input', { type: 'checkbox', class: 'switch', id: 'ck-required', checked: true, disabled: true, 'aria-describedby': 'ck-required-d' }), 'ck-required-d')];
+    h('input', { type: 'checkbox', class: 'switch', id: p + 'required', checked: true, disabled: true, 'aria-describedby': p + 'required-d' }), p + 'required-d')];
   for (const c of CATEGORIES) {
-    inputs[c.key] = h('input', { type: 'checkbox', class: 'switch', id: 'ck-' + c.key, checked: initial[c.key] === true, 'aria-describedby': `ck-${c.key}-d` });
-    rows.push(row(c.title, c.text, inputs[c.key], `ck-${c.key}-d`));
+    inputs[c.key] = h('input', { type: 'checkbox', class: 'switch', id: p + c.key, checked: initial[c.key] === true, 'aria-describedby': `${p}${c.key}-d` });
+    rows.push(row(c.title, c.text, inputs[c.key], `${p}${c.key}-d`));
   }
   return { node: h('ul', { class: 'consent-rows' }, rows), flags: () => Object.fromEntries(FLAGS.map((f) => [f, inputs[f].checked])) };
 }
 
-async function persist(choice, flags, onDone) {
+async function persist(choice, flags, onDone, onError) {
   try {
     await saveConsent(choice, flags);
   } catch (err) {
-    toast(err instanceof ApiError ? err.detail : 'Pilihan cookie gagal disimpan. Coba lagi.', 'd');
+    const msg = err instanceof ApiError ? err.detail : 'Pilihan cookie gagal disimpan. Coba lagi.';
+    if (onError) onError(msg); else toast(msg, 'd');
     return;
   }
   toast('Pilihan cookie disimpan.');
@@ -73,15 +76,24 @@ function removeBanner() {
 export function openConsentModal() {
   const opener = document.activeElement;
   const sw = buildConsentSwitches(parseConsentCookie(document.cookie) ?? {});
-  const close = () => { dlg.close(); dlg.remove(); if (opener?.isConnected) opener.focus(); };
-  const done = () => { close(); removeBanner(); };
+  const close = () => {
+    dlg.close();
+    dlg.remove();
+    // The opener may be gone (banner removed): fall back to the main content.
+    const main = document.getElementById('main');
+    if (opener?.isConnected) opener.focus();
+    else if (main) { main.setAttribute('tabindex', '-1'); main.focus(); }
+  };
+  const err = h('div', { class: 'alert', hidden: true });
+  const save = (choice, flags) => () => persist(choice, flags(), close, (m) => showAlert(err, 'd', m));
   const dlg = h('dialog', { class: 'modal', 'aria-modal': 'true', 'aria-labelledby': 'ck-title' },
     h('h2', { id: 'ck-title' }, 'Preferensi Cookie'),
     h('p', {}, 'Pilih cookie yang boleh dipakai Sawahku. Pilihan dapat diubah kapan saja.'),
     sw.node,
+    err,
     h('div', { class: 'consent-acts' },
-      h('button', { type: 'button', class: 'btn', onclick: () => persist('custom', sw.flags(), done) }, 'Simpan Preferensi'),
-      h('button', { type: 'button', class: 'btn sec', onclick: () => persist('accept_all', {}, done) }, 'Terima Semua'),
+      h('button', { type: 'button', class: 'btn', onclick: save('custom', sw.flags) }, 'Simpan Preferensi'),
+      h('button', { type: 'button', class: 'btn sec', onclick: save('accept_all', () => ({})) }, 'Terima Semua'),
       h('button', { type: 'button', class: 'btn sec', onclick: close }, 'Batal')));
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
   dlg.addEventListener('keydown', (e) => {
@@ -95,7 +107,7 @@ export function openConsentModal() {
 }
 
 function showBanner() {
-  const quick = (choice) => () => persist(choice, {}, removeBanner);
+  const quick = (choice) => () => persist(choice, {});
   banner = h('section', { class: 'cookie-banner on-dark', role: 'region', 'aria-label': 'Persetujuan cookie' },
     h('p', {}, 'Sawahku memakai cookie wajib agar situs berjalan (sesi masuk dan pilihan tampilan). Cookie lain hanya dipakai bila Anda setuju. ',
       h('a', { href: '/legal/cookie' }, 'Preferensi Cookie')),
@@ -110,6 +122,7 @@ function showBanner() {
 }
 
 if (typeof document !== 'undefined') {
+  document.addEventListener('sawahku:consent', removeBanner); // any save, from any control, clears the banner
   document.addEventListener('click', (e) => { if (e.target.closest?.('[data-open-consent]')) openConsentModal(); });
   if (parseConsentCookie(document.cookie) === null) showBanner();
 }
