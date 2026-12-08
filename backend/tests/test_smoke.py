@@ -103,7 +103,8 @@ def test_pix2pix_v4_tiled_on_small_crop():
         model = _get_model()
     except Exception as exc:  # checkpoint is git-ignored
         pytest.skip(f"Pix2Pix V4 checkpoint unavailable: {exc}")
-    crop = PILImage.open(SAMPLE).convert("RGB").crop((0, 0, 300, 300))
+    with PILImage.open(SAMPLE) as im:
+        crop = im.convert("RGB").crop((0, 0, 300, 300))
     ndvi = model.predict_full_res(crop)
     assert ndvi.shape == (300, 300) and np.isfinite(ndvi).all()
     assert -1.0 <= float(ndvi.min()) and float(ndvi.max()) <= 1.0

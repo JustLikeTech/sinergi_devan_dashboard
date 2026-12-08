@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 import os
@@ -38,6 +39,7 @@ from app.db import get_db
 from app.models import Field, NdviAnalysis, OrthoMosaic, User
 from app.schemas.field import FieldOut
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/orthomosaic", tags=["Orthomosaic"])
 
 
@@ -90,10 +92,10 @@ def reverse_geocode(lat: float, lng: float) -> dict:
             data.get("display_name", "")[:100]
         )
 
-        print(f"[geocode] {lat},{lng} -> {result}")
+        log.info("Geocode berhasil")
 
     except Exception as e:
-        print(f"[geocode] Warning: reverse geocode failed: {e}")
+        log.warning("Geocode gagal: %s", type(e).__name__)
 
     return result
 
