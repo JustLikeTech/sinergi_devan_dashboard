@@ -30,7 +30,9 @@ PAGES: dict[str, str] = {
     "/auth/forgot-password": "auth/forgot-password.html",
     "/auth/reset-password": "auth/reset-password.html",
 }
-APP_PAGES: dict[str, str] = {"/app/dasbor": "segera.html"}  # relative to APP_ROOT
+APP_PAGES: dict[str, str] = {  # relative to APP_ROOT; M5b screens share the "Segera hadir" page (R37)
+    f"/app/{key}": "segera.html" for key in ("dasbor", "lahan", "unggah", "analisis", "kelompok")
+}
 REDIRECTS: dict[str, str] = {
     "/app": "/app/dasbor",
     "/tentang": "/#tentang",

@@ -1,0 +1,43 @@
+/* Logged-in app shell (wireframe screen 04): sidebar from 1024 px, drawer below (R47). */
+.app-col { min-width: 0; min-height: 100vh; }
+.app-col > main { padding: var(--sp-4); }
+.side { display: none; }
+.logo { display: flex; align-items: center; gap: var(--sp-3); font-weight: 800; color: inherit; text-decoration: none; }
+
+.nav-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.side a, .side button, .drawer a, .drawer button.nav-out, .drawer-close {
+  display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 3rem; padding: 0 var(--sp-3);
+  border: 0; border-radius: var(--r); background: none; color: var(--c-on-dark);
+  font: inherit; font-weight: 600; text-align: start; text-decoration: none; cursor: pointer;
+}
+.side a:hover, .side button:hover, .drawer a:hover, .drawer button:hover { background: #1F4A30; }
+.side a[aria-current=page], .drawer a[aria-current=page] { background: #2B5A3D; color: #fff; }
+.nav-out { margin-top: auto; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
+.top h1 { flex: 1 1 8rem; margin: 0; font-size: var(--fs-3); }
+.menu-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 2.75rem; min-height: 2.75rem; padding: 0 var(--sp-3); border: 2px solid var(--c-control); border-radius: var(--r); background: var(--c-surface); color: var(--c-ink); font: inherit; font-weight: 600; cursor: pointer; }
+.mode { display: flex; border: 2px solid var(--c-control); border-radius: var(--r); overflow: hidden; }
+.mode button { min-height: 2.75rem; min-width: 2.75rem; padding: 0 var(--sp-3); border: 0; background: var(--c-surface); color: var(--c-ink); font: inherit; cursor: pointer; }
+.mode button[aria-pressed=true] { background: var(--c-primary); color: var(--c-surface); font-weight: 700; }
+.av { display: flex; align-items: center; gap: var(--sp-2); min-height: 2.75rem; color: var(--c-ink); text-decoration: none; font-weight: 600; }
+.av img, .av-ini { width: 2.75rem; height: 2.75rem; border-radius: 50%; object-fit: cover; }
+.av-ini { display: grid; place-items: center; background: var(--c-primary-tint); color: var(--c-primary-deep); font-weight: 800; }
+.av-name { display: none; }
+
+dialog.drawer { width: min(20rem, 85vw); max-width: none; height: 100vh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--c-primary-deep); color: var(--c-on-dark); }
+dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
+.drawer-body { display: flex; flex-direction: column; gap: var(--sp-2); min-height: 100%; padding: var(--sp-4); }
+.drawer-close { justify-content: flex-start; }
+.drawer-body .nav-out { margin-top: auto; }
+
+.segera { max-width: 40rem; }
+
+@media (min-width: 48em) { .av-name { display: inline; } }
+@media (min-width: 64em) {
+  .side { position: fixed; inset: 0 auto 0 0; z-index: 1; width: 15.5rem; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-5) var(--sp-3); overflow-y: auto; background: var(--c-primary-deep); color: var(--c-on-dark); }
+  .side .logo { margin: 0 var(--sp-2) var(--sp-5); }
+  .app-col { margin-left: 15.5rem; }
+  .menu-btn { display: none; }
+  .app-col > main { padding: var(--sp-6); }
+}

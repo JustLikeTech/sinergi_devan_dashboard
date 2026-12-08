@@ -334,3 +334,27 @@ def test_cookie_banner_loaded(path):
     assert src, path
     js = (WEB_ROOT / src.group(1).lstrip("/")).read_text(encoding="utf-8")
     assert "consent.js" in js, f"{path}: {src.group(1)} does not load consent.js"
+
+
+APP_FILES = sorted({f"app/{f}" for f in APP_PAGES.values()})
+
+
+@pytest.mark.parametrize("file", APP_FILES)
+def test_app_pages_have_shell_slots(file):
+    p = parse(file)
+    skip = [a for a in p.find("a") if a["attrs"].get("href") == "#main"]
+    assert skip and skip[0]["text"].strip() == "Langsung ke konten utama"
+    assert {t["attrs"].get("id") for t in p.tags} >= {"shell-nav", "shell-top", "main"}
+    assert any(t["attrs"].get("id") == "main" and t["tag"] == "main" for t in p.tags)
+    assert any(t["attrs"].get("type") == "module" for t in p.find("script"))
+    assert any(t["attrs"].get("href") == "/css/shell.css" for t in p.find("link"))
+
+
+def test_segera_routes():
+    for path in ("/app/dasbor", "/app/lahan", "/app/unggah", "/app/analisis", "/app/kelompok"):
+        assert APP_PAGES[path] == "segera.html", path
+
+
+def test_segera_links_lama():
+    text = (APP_ROOT / "segera.html").read_text(encoding="utf-8")
+    assert 'href="/lama/"' in text and "sedang dibangun" in text
