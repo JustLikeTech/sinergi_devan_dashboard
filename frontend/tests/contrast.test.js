@@ -44,3 +44,10 @@ test('UI pairs reach 3:1', () => check(root, [
 test('high contrast reaches 7:1', () => check(hc, [
   ['c-ink', 'c-surface'], ['c-muted', 'c-surface'], ['c-primary', 'c-surface'],
 ], 7));
+
+test('field help and error text stay at body size (>= 1rem)', () => {
+  const base = readFileSync(new URL('../public/css/base.css', import.meta.url), 'utf8');
+  const rules = base.split('\n').filter((l) => l.startsWith('.help'));
+  assert.ok(rules.length >= 2);
+  for (const r of rules) assert.ok(!r.includes('font-size'), r);
+});
