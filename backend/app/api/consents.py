@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_db
+from app.errors import ApiError
 from app.models import AppSetting, CookieConsent, User
 from app.services.audit import client_ip
 from app.services.sessions import get_optional_user
@@ -21,6 +22,7 @@ router = APIRouter(prefix="/api/consents", tags=["Persetujuan"])
 CONSENT_COOKIE = "sawahku_consent"
 ANON_COOKIE = "sawahku_anon"
 CHOICES = ("accept_all", "reject_non_essential", "custom")
+MAX_COOKIE_LEN = 1024
 FLAGS = ("functional", "analytics", "marketing")
 
 
@@ -33,9 +35,12 @@ class CookieConsentIn(BaseModel):
 
 def _cookie_consent(request: Request) -> dict | None:
     """The visitor's cookie, or None when absent, malformed or tampered."""
+    raw = request.cookies.get(CONSENT_COOKIE) or ""
+    if len(raw) > MAX_COOKIE_LEN:
+        return None
     try:
-        data = json.loads(request.cookies.get(CONSENT_COOKIE) or "")
-    except ValueError:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):  # deep nesting raises RecursionError
         return None
     if (not isinstance(data, dict) or data.get("choice") not in CHOICES
             or not all(type(data.get(f)) is bool for f in FLAGS)
@@ -69,7 +74,9 @@ def put_cookie_consent(body: CookieConsentIn, request: Request, response: Respon
                        user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     flags = {f: getattr(body, f) if body.choice == "custom" else body.choice == "accept_all" for f in FLAGS}
     versions = db.scalar(select(AppSetting.value).where(AppSetting.key == "legal_versions"))
-    version = versions["cookie_policy"]
+    version = versions.get("cookie_policy") if isinstance(versions, dict) else None
+    if not version:
+        raise ApiError(500, "Versi kebijakan cookie belum diatur", "server_error")
     anon_id = None if user else _anon_id(request)
     if user or anon_id:
         db.add(CookieConsent(user_id=user.id if user else None, anon_id=anon_id, choice=body.choice,

@@ -61,9 +61,24 @@ def test_accept_all_forces_true(client):
 
 
 def test_tampered_cookies_ignored(client, db):
-    for bad in ("not json", '{"choice": "x"}', '[1]', '{"functional": 1, "analytics": true, "marketing": true, "choice": "custom"}'):
+    for bad in ("not json", '{"choice": "x"}', '[1]', "[" * 500 + "]" * 500, "[" * 5000, "x" * 2000, '{"functional": 1, "analytics": true, "marketing": true, "choice": "custom"}'):
         client.cookies.set("sawahku_consent", bad)
         assert client.get(URL).json() == {"choice": None}
     client.cookies.set("sawahku_anon", "not-a-uuid")
     assert client.put(URL, json=BODY).status_code == 200
     assert db.scalar(select(CookieConsent)) is None
+
+
+def test_invalid_session_cookie_is_visitor(client, db):
+    client.cookies.set(SESSION_COOKIE, "garbage.token.value")
+    assert client.get(URL).status_code == 200
+    assert client.put(URL, json=BODY).status_code == 200
+    assert db.scalar(select(CookieConsent)) is None
+
+
+def test_logged_in_put_ignores_anon_id(client, db):
+    u = _login(client, db)
+    client.cookies.set("sawahku_anon", str(uuid.uuid4()))
+    assert client.put(URL, json=BODY).status_code == 200
+    row = db.scalar(select(CookieConsent))
+    assert (row.user_id, row.anon_id) == (u.id, None)
