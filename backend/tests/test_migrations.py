@@ -1,6 +1,7 @@
 """Alembic migration 0001: round trip, app-role grants, dashboard views, model parity."""
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import psycopg
 import pytest
@@ -41,6 +42,8 @@ def test_v_field_latest_picks_latest_completed(db, user, scheme, field_with_imag
     newer = _analysis(db, user, scheme, f, img, "completed_pct_only", t + timedelta(days=1),
                       ndvi_mean=0.7)
     _analysis(db, user, scheme, f, img, "queued")
+    f.latest_analysis_id = newer.id
+    db.flush()
     rows = db.execute(text("SELECT analysis_id, ndvi_mean, photo_date FROM v_field_latest "
                            "WHERE field_id = :f"), {"f": f.id}).all()
     assert len(rows) == 1
@@ -51,10 +54,34 @@ def test_v_field_latest_picks_latest_completed(db, user, scheme, field_with_imag
                       {"f": f.id}).scalar() == 2
 
 
+def test_view_latest_follows_latest_analysis_id(db, user, scheme, field_with_image):
+    f, img = field_with_image
+    t = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    older_finish = _analysis(db, user, scheme, f, img, "completed", t)
+    _analysis(db, user, scheme, f, img, "completed", t + timedelta(days=1))
+    f.latest_analysis_id = older_finish.id  # the pointer wins over finished_at
+    db.flush()
+    row = db.execute(text("SELECT analysis_id FROM v_field_latest WHERE field_id = :f"),
+                     {"f": f.id}).one()
+    assert row.analysis_id == older_finish.id
+
+
+def test_view_latest_has_ndvi_std(db, user, scheme, field_with_image):
+    f, img = field_with_image
+    a = _analysis(db, user, scheme, f, img, "completed", datetime.now(timezone.utc), ndvi_std=0.1234)
+    f.latest_analysis_id = a.id
+    db.flush()
+    row = db.execute(text("SELECT ndvi_std FROM v_field_latest WHERE field_id = :f"),
+                     {"f": f.id}).one()
+    assert row.ndvi_std == Decimal("0.1234")
+
+
 def test_v_user_overview_flags_by_alert_rule(db, user, scheme, field_with_image):
     f, img = field_with_image
-    _analysis(db, user, scheme, f, img, "completed", datetime.now(timezone.utc),
-              damaged_pct=30, damaged_ha=0.6)
+    a = _analysis(db, user, scheme, f, img, "completed", datetime.now(timezone.utc),
+                  damaged_pct=30, damaged_ha=0.6)
+    f.latest_analysis_id = a.id
+    db.flush()
     q = text("SELECT * FROM v_user_overview WHERE user_id = :u")
     row = db.execute(q, {"u": user.id}).one()
     assert (row.field_count, float(row.total_ha), float(row.damaged_ha)) == (1, 2.0, 0.6)
@@ -70,8 +97,11 @@ def test_overview_counts_leaf_fields_once(db, user, scheme, field_with_image):
     db.add(petak)
     db.flush()
     t = datetime.now(timezone.utc)
-    _analysis(db, user, scheme, lahan, img, "completed", t, damaged_pct=50, damaged_ha=1.0)
-    _analysis(db, user, scheme, petak, img, "completed", t, damaged_pct=40, damaged_ha=0.2)
+    lahan.latest_analysis_id = _analysis(db, user, scheme, lahan, img, "completed", t,
+                                         damaged_pct=50, damaged_ha=1.0).id
+    petak.latest_analysis_id = _analysis(db, user, scheme, petak, img, "completed", t,
+                                         damaged_pct=40, damaged_ha=0.2).id
+    db.flush()
     row = db.execute(text("SELECT * FROM v_user_overview WHERE user_id = :u"),
                      {"u": user.id}).one()
     assert (float(row.total_ha), float(row.damaged_ha), row.fields_flagged) == (0.5, 0.2, 1)

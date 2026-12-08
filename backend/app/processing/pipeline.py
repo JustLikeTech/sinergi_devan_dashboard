@@ -190,7 +190,7 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     a.status = "completed" if total is not None else "completed_pct_only"
     a.error_message = None
     a.finished_at = datetime.now(timezone.utc)
-    if field is not None:
+    if field is not None and a.ndvi_source != "synthetic_cyclegan":  # R18: comparison only
         field = db.execute(select(Field).where(Field.id == field.id).with_for_update()
                            .execution_options(populate_existing=True)).scalar_one()
         latest = db.get(NdviAnalysis, field.latest_analysis_id) if field.latest_analysis_id else None

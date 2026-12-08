@@ -133,6 +133,19 @@ def test_latest_analysis_set(db, user, env, fake_generator):
     assert db.get(Field, f.id).latest_analysis_id == undated.id  # no capture time: queued_at (now) is newest
 
 
+def test_cyclegan_never_latest(db, user, env, fake_generator):
+    f = Field(owner_id=user.id, name="Petak C")
+    db.add(f)
+    db.flush()
+    first = run(db, queue_analysis(db, user, image=make_image(db, user, env, field_id=f.id)))
+    assert db.get(Field, f.id).latest_analysis_id == first.id
+    img = make_image(db, user, env, field_id=f.id,
+                     captured_at=datetime(2099, 1, 1, tzinfo=timezone.utc))  # newest photo
+    cg = run(db, queue_analysis(db, user, image=img, ndvi_source="synthetic_cyclegan"))
+    assert cg.status == "completed_pct_only"
+    assert db.get(Field, f.id).latest_analysis_id == first.id
+
+
 def test_save_geotiff_only_with_georef(db, user, env, fake_generator):
     batch = UploadBatch(owner_id=user.id, code="Batch #2026-12-08-01", settings={"save_geotiff": True})
     db.add(batch)
