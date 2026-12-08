@@ -102,33 +102,18 @@ def _existing(db: Session, user_id: int, sha256: str) -> Image | None:
     return db.scalars(select(Image).where(Image.uploader_id == user_id, Image.sha256 == sha256)).first()
 
 
-@router.post("/upload", response_model=ImageOut, status_code=status.HTTP_201_CREATED)
-@limiter.limit("30/hour", key_func=user_key)
-async def upload_image(
-    request: Request,
-    response: Response,
-    file: UploadFile = File(...),
-    field_id: int | None = Form(None),
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    """Simpan foto drone JPEG apa adanya, baca metadata, tautkan ke petak (field_id atau GPS)."""
-    if field_id is not None:
-        get_owned_field(db, field_id, current_user, write=True)
+async def store_jpeg(db: Session, user: User, file: UploadFile, field_id: int | None = None) -> tuple[Image, bool]:
+    """Store one JPEG for `user`; returns (image, created). A duplicate (same sha256) returns the existing
+    image, restored if it was soft-deleted, with created=False. The caller validated `field_id` ownership."""
     max_mb = get_setting(db, "max_upload_mb", get_settings().max_upload_mb)
     stored = await storage.save_upload(file, "images", ".jpg", int(max_mb) * 1024 * 1024, {"jpeg"})
 
-    def drop_and_return_existing() -> Image | None:
-        storage.remove_quietly(stored.rel_path)
-        return _existing(db, current_user.id, stored.sha256)
-
-    def reuse(existing: Image) -> ImageOut:
+    def reuse(existing: Image) -> tuple[Image, bool]:
         existing.deleted_at = None  # re-uploading a deleted photo restores it
         db.commit()
-        response.status_code = status.HTTP_200_OK
-        return image_to_out(existing, db)
+        return existing, False
 
-    if existing := _existing(db, current_user.id, stored.sha256):
+    if existing := _existing(db, user.id, stored.sha256):
         storage.remove_quietly(stored.rel_path)
         return reuse(existing)
 
@@ -137,10 +122,10 @@ async def upload_image(
         profile = camera_profile_for(db, meta.camera_model)
         poly = footprint_polygon(meta, profile)
         has_gps = meta.lat is not None and meta.lng is not None
-        field = None if field_id is not None else (find_matching_field(meta.lat, meta.lng, db, current_user.id)
+        field = None if field_id is not None else (find_matching_field(meta.lat, meta.lng, db, user.id)
                                                    if has_gps else None)
         img = Image(
-            uploader_id=current_user.id, field_id=field_id or (field.id if field else None),
+            uploader_id=user.id, field_id=field_id or (field.id if field else None),
             auto_linked=field is not None, storage_path=stored.rel_path,
             original_filename=os.path.basename((file.filename or "unknown").replace("\\", "/")),
             mime_type="image/jpeg", size_bytes=stored.size_bytes, sha256=stored.sha256,
@@ -156,7 +141,8 @@ async def upload_image(
         db.commit()
     except IntegrityError:  # a parallel upload of the same file won the (uploader_id, sha256) race
         db.rollback()
-        if existing := drop_and_return_existing():
+        storage.remove_quietly(stored.rel_path)
+        if existing := _existing(db, user.id, stored.sha256):
             return reuse(existing)
         raise
     except BaseException:
@@ -165,6 +151,25 @@ async def upload_image(
         raise
     log.info("Foto diunggah id=%s status=%s auto_linked=%s", img.id, img.metadata_status, img.auto_linked)
     db.refresh(img)
+    return img, True
+
+
+@router.post("/upload", response_model=ImageOut, status_code=status.HTTP_201_CREATED)
+@limiter.shared_limit("30/hour", scope="uploads", key_func=user_key)
+async def upload_image(
+    request: Request,
+    response: Response,
+    file: UploadFile = File(...),
+    field_id: int | None = Form(None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Simpan foto drone JPEG apa adanya, baca metadata, tautkan ke petak (field_id atau GPS)."""
+    if field_id is not None:
+        get_owned_field(db, field_id, current_user, write=True)
+    img, created = await store_jpeg(db, current_user, file, field_id)
+    if not created:
+        response.status_code = status.HTTP_200_OK
     return image_to_out(img, db)
 
 

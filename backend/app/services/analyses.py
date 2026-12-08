@@ -40,6 +40,19 @@ def _model(db: Session, ndvi_source: str, model_version_id: int | None) -> Model
     return model
 
 
+def check_tile_and_thresholds(db: Session, model: ModelVersion | None, scheme_id: int,
+                              tile_size_px: int | None, user_thresholds: dict | None) -> int:
+    """Validate tile size and class thresholds against the model/scheme; returns the tile size to use."""
+    tile = 256 if tile_size_px is None else tile_size_px
+    if tile not in (model.supported_tile_sizes if model else [256]):
+        raise ApiError(422, "Ukuran tile tidak didukung model ini", "invalid_tile_size")
+    if user_thresholds is not None:
+        if not isinstance(user_thresholds, dict):
+            raise ApiError(422, "Format batas kelas tidak valid", "invalid_thresholds")
+        validate_lower_bounds(scheme_classes(db, scheme_id), user_thresholds)
+    return tile
+
+
 def queue_analysis(db: Session, user: User, *, image: Image | None = None, ortho: OrthoMosaic | None = None,
                    ndvi_source: str = "synthetic_pix2pix", model_version_id: int | None = None,
                    field_id: int | None = None, manual_area_ha: float | None = None,
@@ -78,13 +91,7 @@ def queue_analysis(db: Session, user: User, *, image: Image | None = None, ortho
 
     if manual_area_ha is not None and (isinstance(manual_area_ha, bool) or not 0 < manual_area_ha <= MAX_MANUAL_HA):
         raise ApiError(422, f"Luas manual harus lebih dari 0 dan paling besar {MAX_MANUAL_HA} ha", "invalid_area")
-    tile = 256 if tile_size_px is None else tile_size_px
-    if tile not in (model.supported_tile_sizes if model else [256]):
-        raise ApiError(422, "Ukuran tile tidak didukung model ini", "invalid_tile_size")
-    if user_thresholds is not None:
-        if not isinstance(user_thresholds, dict):
-            raise ApiError(422, "Format batas kelas tidak valid", "invalid_thresholds")
-        validate_lower_bounds(scheme_classes(db, scheme_id), user_thresholds)
+    tile = check_tile_and_thresholds(db, model, scheme_id, tile_size_px, user_thresholds)
 
     analysis = NdviAnalysis(
         requested_by=user.id, field_id=field_id, image_id=image.id if image is not None else None,
