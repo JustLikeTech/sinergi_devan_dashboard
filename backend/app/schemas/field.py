@@ -12,9 +12,12 @@ Catatan:
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# One [lat, lng] point: exactly two finite numbers.
+Point = Annotated[list[Annotated[float, Field(allow_inf_nan=False)]], Field(min_length=2, max_length=2)]
 
 
 # ---- Nested types (untuk weather) ----
@@ -72,7 +75,7 @@ class FieldCreate(BaseModel):
     manual_area_ha: float | None = Field(default=None, gt=0, le=10000)
 
     # Koordinat (wajib)
-    coords: list[list[float]] = Field(min_length=3)
+    coords: list[Point] = Field(min_length=3)
 
     # Cuaca (opsional)
     weather: WeatherData | None = None
@@ -111,9 +114,16 @@ class FieldUpdate(BaseModel):
     village: str | None = Field(default=None, max_length=100)
     manual_area_ha: float | None = Field(default=None, gt=0, le=10000)
 
-    coords: list[list[float]] | None = Field(default=None, min_length=3)
+    coords: list[Point] | None = Field(default=None, min_length=3)
 
     weather: WeatherData | None = None
+
+    @field_validator("name", "crop_type", "coords")
+    @classmethod
+    def _not_null(cls, v):  # omit the key to leave it unchanged; null would hit a NOT NULL column
+        if v is None:
+            raise ValueError("tidak boleh kosong")
+        return v
 
 
 # ---- Response ----

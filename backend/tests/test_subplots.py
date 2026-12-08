@@ -158,3 +158,10 @@ def test_no_legacy_crop_code():
     import app.api.orthomosaic as o
 
     assert not hasattr(o, "crop_tif_to_polygon") and not hasattr(o, "_new_mosaic")
+
+
+def test_zone_rejects_bad_points(client, auth):
+    from tests.test_fields import _mk
+    f = _mk(client, auth, "A")["id"]
+    r = client.post(f"/api/fields/{f}/subplots", headers=auth, json={"coords": [[1], [2], [3]]})
+    assert r.status_code == 422

@@ -21,15 +21,19 @@ def latest_rows(db: Session, *, owner_id: int | None = None, group_id: int | Non
         params["field_ids"] = field_ids
     sql = "SELECT * FROM v_field_latest" + (" WHERE " + " AND ".join(where) if where else "")
     rows = [dict(r) for r in db.execute(text(sql + " ORDER BY field_id"), params).mappings()]
-    legacy = [r for r in rows if isinstance(r["class_breakdown"], dict)]
-    if legacy:  # inline analyses store {code: {pct, ha}}; the pipeline stores rows with label and color
-        look = {c.code: c for c in db.scalars(select(HealthClass).join(HealthClassScheme).where(
-            HealthClassScheme.is_active).order_by(HealthClass.sort_order))}
-        for r in legacy:
-            r["class_breakdown"] = [{"class": k, "label": look[k].label_id if k in look else None,
-                                     "color": look[k].color_hex if k in look else None, **v}
-                                    for k, v in r["class_breakdown"].items()]
+    for r in rows:
+        r["class_breakdown"] = list_breakdown(db, r["class_breakdown"])
     return rows
+
+
+def list_breakdown(db: Session, breakdown):
+    """Inline analyses store {code: {pct, ha}}; the pipeline stores rows with label and color."""
+    if not isinstance(breakdown, dict):
+        return breakdown
+    look = {c.code: c for c in db.scalars(select(HealthClass).join(HealthClassScheme).where(
+        HealthClassScheme.is_active).order_by(HealthClass.sort_order))}
+    return [{"class": k, "label": look[k].label_id if k in look else None,
+             "color": look[k].color_hex if k in look else None, **v} for k, v in breakdown.items()]
 
 
 def dominant_class(breakdown: list[dict] | None) -> dict | None:
@@ -82,10 +86,15 @@ def alerts(db: Session, rows: list[RowMapping]) -> list[dict]:
     above, rise = float(rule["damaged_pct_above"]), float(rule["damaged_pct_increase"])
     leaves = [r for r in rows if r["is_leaf"] and r["analysis_id"] is not None and r["damaged_pct"] is not None]
     history: dict[int, list] = {}
+    # Same order as the latest pointer (pipeline.recency, then id).
     for h in db.execute(text(
-            "SELECT field_id, analysis_id, photo_date, damaged_pct FROM v_field_timeseries"
-            " WHERE field_id = ANY(:ids) AND ndvi_source <> 'synthetic_cyclegan' AND damaged_pct IS NOT NULL"
-            " ORDER BY photo_date, analysis_id"), {"ids": [r["field_id"] for r in leaves]}).mappings():
+            "SELECT a.field_id, a.id AS analysis_id, a.image_id, a.orthomosaic_id, a.damaged_pct"
+            " FROM ndvi_analyses a LEFT JOIN images i ON i.id = a.image_id"
+            " LEFT JOIN orthomosaics o ON o.id = a.orthomosaic_id"
+            " WHERE a.field_id = ANY(:ids) AND a.status IN ('completed', 'completed_pct_only')"
+            " AND a.ndvi_source <> 'synthetic_cyclegan' AND a.damaged_pct IS NOT NULL"
+            " ORDER BY COALESCE(i.captured_at, o.captured_at, a.queued_at), a.id"),
+            {"ids": [r["field_id"] for r in leaves]}).mappings():
         history.setdefault(h["field_id"], []).append(h)
     out = []
     for r in leaves:
@@ -95,10 +104,13 @@ def alerts(db: Session, rows: list[RowMapping]) -> list[dict]:
         if pct > above:
             out.append({"kind": "damaged_high", **base,
                         "message": f"Rusak {f'{pct:.1f}'.replace('.', ',')}% dari luas tanam: periksa petak {r['name']}"})
-        ids = [h["analysis_id"] for h in history.get(r["field_id"], [])]
-        if r["analysis_id"] in ids and ids.index(r["analysis_id"]) > 0:
-            prev = history[r["field_id"]][ids.index(r["analysis_id"]) - 1]
-            if pct - float(prev["damaged_pct"]) > rise:
+        hist = history.get(r["field_id"], [])
+        i = next((n for n, h in enumerate(hist) if h["analysis_id"] == r["analysis_id"]), None)
+        # a re-analysis of the same photo is not a "previous" photo
+        prev = [h for h in hist[:i] if (h["image_id"], h["orthomosaic_id"]) !=
+                (hist[i]["image_id"], hist[i]["orthomosaic_id"])] if i is not None else []
+        if prev:
+            if pct - float(prev[-1]["damaged_pct"]) > rise:
                 out.append({"kind": "damaged_increase", **base,
                             "message": f"Rusak naik lebih dari {rise:g}% sejak foto terakhir: periksa petak {r['name']}"})
     return sorted(out, key=lambda a: -a["damaged_pct"])

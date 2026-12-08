@@ -17,7 +17,7 @@ def _an(db, field_id, day, source="synthetic_pix2pix", status="completed", schem
     db.add(img)
     db.flush()
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == source.removeprefix("synthetic_")))
-    a = NdviAnalysis(model_version_id=mv.id, requested_by=f.owner_id, field_id=f.id, image_id=img.id, ndvi_source=source, scheme_id=s.id,
+    a = NdviAnalysis(model_version_id=mv.id if mv else None, requested_by=f.owner_id, field_id=f.id, image_id=img.id, ndvi_source=source, scheme_id=s.id,
                      status=status, queued_at=datetime(2026, 2, day, tzinfo=timezone.utc),
                      finished_at=datetime.now(timezone.utc) if status == "completed" else None,
                      ndvi_mean=0.5, damaged_pct=10, damaged_ha=0.1, class_breakdown=rows)
@@ -77,7 +77,7 @@ def test_field_analyses_paginated(client, auth, other, db):
     assert r.status_code == 200 and len(r.json()["items"]) == 1 and r.json()["total"] == 3
     assert r.json()["items"][0]["queued_at"].startswith("2026-02-03")
     assert client.get(f"/api/fields/{f}/analyses?status=failed", headers=auth).json()["total"] == 0
-    assert client.get(f"/api/fields/{f}/analyses", headers=other).status_code == 403
+    assert client.get(f"/api/fields/{f}/analyses", headers=other).status_code == 404
 
 
 def test_admin_insight_audited(client, auth, admin, db):
@@ -99,11 +99,11 @@ def test_compare_no_cross_user_oracle(client, auth, other, db):
     assert r1.json()["code"] == "not_found"
 
 
-def test_insight_non_owner_forbidden(client, auth, other, db):
+def test_insight_non_owner_not_found(client, auth, other, db):
     f = _mk(client, auth, "A")["id"]
     a, b = _an(db, f, 1), _an(db, f, 2)
-    assert client.get(f"/api/fields/{f}/timeseries", headers=other).status_code == 403
-    assert client.get(f"/api/fields/{f}/compare?a={a.id}&b={b.id}", headers=other).status_code == 403
+    assert client.get(f"/api/fields/{f}/timeseries", headers=other).status_code == 404
+    assert client.get(f"/api/fields/{f}/compare?a={a.id}&b={b.id}", headers=other).status_code == 404
 
 
 def test_compare_cyclegan_allowed(client, auth, db):
@@ -183,3 +183,25 @@ def test_bulk_limits(client, auth, rate_limit_on):
     assert _bulk(client, auth, [f, f]).status_code == 422
     codes = [_bulk(client, auth, [f]).status_code for _ in range(11)]
     assert codes[10] == 429 and 429 not in codes[:10]
+
+
+def test_bulk_skips_real_multispectral_latest(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    real = _an(db, f, 1, source="real_multispectral")
+    db.get(Field, f).latest_analysis_id = real.id
+    db.flush()
+    r = _bulk(client, auth, [f]).json()
+    assert r["queued"] == [] and [s["code"] for s in r["skipped"]] == ["real_ndvi"]
+
+
+def test_legacy_dict_breakdown_in_timeseries_and_compare(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    legacy = {"sehat": {"pct": 60.0, "ha": 0.6}, "rusak": {"pct": 40.0, "ha": 0.4}}
+    a, b = _an(db, f, 1, rows=legacy), _an(db, f, 2, rows=_rows(sehat=50, rusak=50))
+    pts = client.get(f"/api/fields/{f}/timeseries", headers=auth)
+    assert pts.status_code == 200
+    got = sorted(pts.json()["points"][0]["classes"], key=lambda c: c["class"])  # jsonb reorders dict keys
+    assert got == [{"class": "rusak", "pct": 40.0, "ha": 0.4}, {"class": "sehat", "pct": 60.0, "ha": 0.6}]
+    r = client.get(f"/api/fields/{f}/compare?a={a.id}&b={b.id}", headers=auth)
+    assert r.status_code == 200
+    assert {c["class"]: c["delta"] for c in r.json()["diff"]["classes"]} == {"sehat": -10.0, "rusak": 10.0}

@@ -32,6 +32,7 @@ from app.processing.classify import scheme_classes
 from app.processing.drift import align_to, compute_ndvi_drift, resize_to_match
 from app.processing.pipeline import placed_ndvi, recency
 from app.services.analyses import queue_analysis
+from app.services.insight import list_breakdown
 from app.services.ratelimit import limiter, user_key
 from app.services.sessions import get_current_user
 from app.services.storage import resolve
@@ -70,7 +71,7 @@ def field_timeseries(field_id: int, request: Request, ndvi_source: Source | None
          "model": r["model"], "ndvi_mean": _f(r["ndvi_mean"]), "damaged_pct": _f(r["damaged_pct"]),
          "damaged_ha": _f(r["damaged_ha"]),
          "classes": [{"class": c["class"], "pct": c.get("pct"), "ha": c.get("ha")}
-                     for c in r["class_breakdown"] or []]} for r in rows]}
+                     for c in list_breakdown(db, r["class_breakdown"]) or []]} for r in rows]}
 
 
 def _side(db: Session, field: Field, analysis_id: int) -> NdviAnalysis:
@@ -96,8 +97,8 @@ def field_compare(field_id: int, request: Request, a: int, b: int,
                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     f = get_owned_field(db, field_id, user, request=request)
     na, nb = _side(db, f, a), _side(db, f, b)
-    ca = {c["class"]: c for c in na.class_breakdown or []}
-    cb = {c["class"]: c for c in nb.class_breakdown or []}
+    ca = {c["class"]: c for c in list_breakdown(db, na.class_breakdown) or []}
+    cb = {c["class"]: c for c in list_breakdown(db, nb.class_breakdown) or []}
     classes = []
     for code in [*cb, *(k for k in ca if k not in cb)]:  # b's scheme first, then a-only
         pa, pb = ca.get(code, {}).get("pct"), cb.get(code, {}).get("pct")
@@ -206,6 +207,10 @@ def bulk_reanalyze(request: Request, response: Response, body: BulkReanalyzeIn,
         # missing, deleted, someone else's and admin-vs-farmer all look alike: no existence oracle
         if f is None or f.deleted_at is not None or f.owner_id != user.id:
             skip(fid, "forbidden", "Anda tidak memiliki akses ke lahan ini")
+            continue
+        latest = db.get(NdviAnalysis, f.latest_analysis_id) if f.latest_analysis_id else None
+        if latest is not None and latest.ndvi_source == "real_multispectral":
+            skip(fid, "real_ndvi", "NDVI terukur tidak diganti dengan estimasi.")
             continue
         src = _latest_source(db, f)
         if src is None or (isinstance(src, OrthoMosaic) and src.kind == "ndvi_real"):

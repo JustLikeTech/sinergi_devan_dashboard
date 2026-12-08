@@ -126,3 +126,57 @@ def test_group_summary_members_only(client, auth, other, admin, db):
     stranger = _login(client, "petani3")
     r = client.get(f"/api/dashboard/group/{g}", headers=stranger)
     assert r.status_code == 404 and r.json()["code"] == "not_found"
+
+
+def _undated(db, field_id, sha, queued_day, finished, damaged, image=None):
+    """An analysis whose photo has no capture time: ordered by queued_at (pipeline.recency)."""
+    f = db.get(Field, field_id)
+    s = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
+    if image is None:
+        image = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
+                      mime_type="image/jpeg", size_bytes=10, sha256=sha.ljust(64, "0"), metadata_status="complete")
+        db.add(image)
+        db.flush()
+    mv = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix"))
+    a = NdviAnalysis(model_version_id=mv.id, requested_by=f.owner_id, field_id=f.id, image_id=image.id,
+                     ndvi_source="synthetic_pix2pix", scheme_id=s.id, status="completed", ndvi_mean=0.5,
+                     queued_at=datetime(2026, 2, queued_day, tzinfo=timezone.utc), finished_at=finished,
+                     damaged_pct=damaged, damaged_ha=0.1, class_breakdown=_rows(100 - damaged, damaged, 1.0))
+    db.add(a)
+    db.flush()
+    return a
+
+
+def test_alert_previous_follows_recency_order(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    _undated(db, f, "a1", 1, datetime(2026, 3, 1, tzinfo=timezone.utc), 5)  # older photo, finished last
+    new = _undated(db, f, "a2", 5, datetime(2026, 2, 6, tzinfo=timezone.utc), 18)
+    db.get(Field, f).latest_analysis_id = new.id
+    db.flush()
+    items = client.get("/api/dashboard/alerts", headers=auth).json()["items"]
+    assert [i["kind"] for i in items] == ["damaged_increase"]
+
+
+def test_reanalysis_of_same_photo_is_not_previous(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    first = _undated(db, f, "b1", 1, datetime(2026, 2, 2, tzinfo=timezone.utc), 5)
+    again = _undated(db, f, "b1", 2, datetime(2026, 2, 3, tzinfo=timezone.utc), 18, image=db.get(Image, first.image_id))
+    db.get(Field, f).latest_analysis_id = again.id
+    db.flush()
+    assert client.get("/api/dashboard/alerts", headers=auth).json()["items"] == []
+
+
+def test_real_overlay_follows_recency(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    newer_photo = _an(db, f, 10, 10, source="real_multispectral", overlay=True)
+    _an(db, f, 5, 10, source="real_multispectral", overlay=True, latest=False)  # higher id, older photo
+    feat = client.get("/api/dashboard/map", headers=auth).json()["features"][0]["properties"]
+    assert f"/api/analyses/{newer_photo.id}/overlay" in feat["real_overlay"]["url"]
+
+
+def test_group_flagged_matches_alerts(client, auth, other, db):
+    g = client.post("/api/groups", json={"name": "Tani"}, headers=auth).json()["id"]
+    f = _mk(client, auth, "Bersama", farmer_group_id=g)["id"]
+    _an(db, f, 1, 5)
+    _an(db, f, 2, 18)  # rise only: the view's damaged_high count says 0
+    assert client.get(f"/api/dashboard/group/{g}", headers=auth).json()["fields_flagged"] == 1

@@ -13,10 +13,12 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.schemas.field import Point
+
 
 class SubPlotCreate(BaseModel):
     plot_id: str | None = Field(default=None, max_length=100)
-    coords: list[list[float]] = Field(min_length=3)
+    coords: list[Point] = Field(min_length=3)
     create_petak: bool = False
 
 

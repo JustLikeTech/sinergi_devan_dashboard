@@ -96,7 +96,7 @@ def test_parent_must_be_own_live_field(client, auth, other):
     theirs = _mk(client, other, "Milik B")
     r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6),
                                          "parent_field_id": theirs["id"]}, headers=auth)
-    assert r.status_code == 403 and r.json()["code"] == "forbidden"
+    assert r.status_code == 404 and r.json()["code"] == "not_found"
     gone = _mk(client, auth, "Gone", -8.6)
     client.delete(f"/api/fields/{gone['id']}", headers=auth)
     r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6),
@@ -228,5 +228,31 @@ def test_split_three_parts_rejected(client, auth, db):
 
 def test_split_other_user_forbidden(client, auth, other, admin):
     f = _mk(client, auth, "X")
-    assert _split(client, other, f["id"]).status_code == 403
+    assert _split(client, other, f["id"]).status_code == 404
     assert _split(client, admin, f["id"]).status_code == 403
+
+
+def test_foreign_field_looks_missing(client, auth, other, admin):
+    f = _mk(client, auth, "Petani")["id"]
+    missing = client.get("/api/fields/999999", headers=other)
+    assert missing.status_code == 404
+    for call in (lambda: client.get(f"/api/fields/{f}", headers=other),
+                 lambda: client.put(f"/api/fields/{f}", json={"name": "Z"}, headers=other),
+                 lambda: client.delete(f"/api/fields/{f}", headers=other)):
+        r = call()
+        assert (r.status_code, r.json()) == (404, missing.json())
+    assert client.put(f"/api/fields/{f}", json={"name": "Z"}, headers=admin).status_code == 403
+
+
+def test_update_rejects_null_and_bad_points(client, auth):
+    f = _mk(client, auth, "Petani")["id"]
+    for body in ({"name": None}, {"crop_type": None}, {"coords": None}, {"coords": [[1], [2], [3]]},
+                 {"coords": [[1, 2, 3], [2, 3, 4], [3, 4, 5]]}):
+        assert client.put(f"/api/fields/{f}", json=body, headers=auth).status_code == 422, body
+    assert client.put(f"/api/fields/{f}", json={"color": "#fff"}, headers=auth).status_code == 200
+
+
+def test_create_rejects_bad_points(client, auth):
+    for coords in ([[1], [2], [3]], [[1, 2], [2, 3], [3, "x"]]):
+        r = client.post("/api/fields", json={"name": "X", "coords": coords}, headers=auth)
+        assert r.status_code == 422, coords

@@ -40,7 +40,7 @@ def test_import_under_parent(client, auth, other):
     assert r.status_code == 201
     got = client.get(f"/api/fields/{r.json()['created'][0]['id']}", headers=auth).json()
     assert got["parent_field_id"] == mine["id"]
-    assert _post(client, auth, _gj(_sq(0)), parent_field_id=str(theirs["id"])).status_code == 403
+    assert _post(client, auth, _gj(_sq(0)), parent_field_id=str(theirs["id"])).status_code == 404
 
 
 def test_import_limits(client, auth, monkeypatch):

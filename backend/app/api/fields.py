@@ -212,7 +212,9 @@ def get_owned_field(db: Session, field_id: int, user: User, write: bool = False,
     if not f or f.deleted_at is not None:
         raise ApiError(404, "Lahan tidak ditemukan", "not_found")
     if f.owner_id != user.id:
-        if write or user.role != "admin":
+        if user.role != "admin":  # same answer as a missing field: no existence oracle
+            raise ApiError(404, "Lahan tidak ditemukan", "not_found")
+        if write:
             raise ApiError(403, "Akses ditolak", "forbidden")
         audit(db, "admin_view", actor_id=user.id, entity="field", entity_id=f.id, request=request)
         db.commit()

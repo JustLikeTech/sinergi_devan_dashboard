@@ -86,7 +86,7 @@ def test_field_owner_only(client, auth, db):
     tok = client.post("/api/auth/login", json={"username": "petani2", "password": PASSWORD}).json()
     client.cookies.clear()
     other = {"Authorization": "Bearer " + tok["access_token"]}
-    assert client.get(f"/api/fields/{f['id']}", headers=other).status_code == 403
+    assert client.get(f"/api/fields/{f['id']}", headers=other).status_code == 404
     assert client.get("/api/fields", headers=other).json() == []
 
 

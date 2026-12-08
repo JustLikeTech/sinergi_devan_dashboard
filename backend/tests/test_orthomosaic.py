@@ -215,7 +215,7 @@ def test_upload_field_must_be_own(client, auth, other, db, tmp_path):
     f = Field(owner_id=db.scalar(select(User.id).where(User.username == "petani2")), name="Petak lain")
     db.add(f)
     db.flush()
-    assert upload(client, auth, make_tif(tmp_path), field_id=f.id).status_code == 403
+    assert upload(client, auth, make_tif(tmp_path), field_id=f.id).status_code == 404
     assert upload(client, other, make_tif(tmp_path), field_id=f.id).status_code == 201
 
 

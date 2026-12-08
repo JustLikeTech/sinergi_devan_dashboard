@@ -12,13 +12,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from geoalchemy2.shape import to_shape
 from shapely.geometry import mapping
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.api.analyses import DONE, analysis_out
 from app.api.groups import _member_out, group_for_member
 from app.db import get_db
-from app.models import FarmerGroupMember, Field, HealthClassScheme, NdviAnalysis, User
+from app.models import FarmerGroupMember, Field, HealthClassScheme, Image, NdviAnalysis, OrthoMosaic, User
 from app.processing.classify import scheme_classes
 from app.services.insight import aggregate, alerts, dominant_class, latest_rows, pct_sehat
 from app.services.sessions import get_current_user
@@ -66,10 +66,12 @@ def dashboard_map(user: User = Depends(get_current_user), db: Session = Depends(
     overlays = {a.id: analysis_out(db, a, user)["overlay"]
                 for a in db.scalars(select(NdviAnalysis).where(NdviAnalysis.id.in_(wanted)))}
     real: dict[int, dict | None] = {}
-    for a in db.scalars(select(NdviAnalysis).where(
+    for a in db.scalars(select(NdviAnalysis).outerjoin(Image, Image.id == NdviAnalysis.image_id)
+            .outerjoin(OrthoMosaic, OrthoMosaic.id == NdviAnalysis.orthomosaic_id).where(
             NdviAnalysis.field_id.in_([f.id for f in fields]), NdviAnalysis.ndvi_source == "real_multispectral",
             NdviAnalysis.status.in_(DONE), NdviAnalysis.overlay_png_path.is_not(None))
-            .order_by(NdviAnalysis.id.desc())):
+            .order_by(func.coalesce(Image.captured_at, OrthoMosaic.captured_at, NdviAnalysis.queued_at).desc(),
+                      NdviAnalysis.id.desc())):
         if a.field_id not in real:
             real[a.field_id] = analysis_out(db, a, user)["overlay"]
     features = []
@@ -99,7 +101,7 @@ def group_summary(group_id: int, request: Request, user: User = Depends(get_curr
                          .order_by(FarmerGroupMember.joined_at, User.id)).all()
     return {"group_id": group_id, "field_count": v["field_count"], "lahan_count": v["lahan_count"],
             "total_ha": _num(v["total_ha"]), "damaged_ha": _num(v["damaged_ha"]),
-            "fields_flagged": v["fields_flagged"], "latest_photo_date": v["latest_photo_date"],
+            "fields_flagged": len({a["field_id"] for a in alerts(db, rows)}), "latest_photo_date": v["latest_photo_date"],
             "latest_upload_at": v["latest_upload_at"], "classes": agg["classes"],
             "pct_only_count": agg["pct_only_count"],
             "fields": [{"field_id": r["field_id"], "name": r["name"], "owner_username": owners[r["owner_id"]],
