@@ -22,7 +22,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from geoalchemy2.shape import from_shape, to_shape
-from shapely.geometry import Polygon, box
+from shapely.geometry import LineString, Polygon, box
+from shapely.ops import split as shp_split
 from sqlalchemy import RowMapping, select
 from sqlalchemy.orm import Session
 
@@ -32,7 +33,7 @@ from app.errors import ApiError
 from app.models import (FarmerGroupMember, Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic,
                         User)
 from app.processing.classify import scheme_classes
-from app.schemas.field import FieldCreate, FieldOut, FieldUpdate, LatestOut
+from app.schemas.field import FieldCreate, FieldOut, FieldUpdate, LatestOut, SplitIn
 from app.services.audit import audit
 from app.services.insight import aggregate, descendant_ids, dominant_class, latest_rows, pct_sehat
 
@@ -430,3 +431,42 @@ def delete_field(
           details={"children": children}, request=request)
     db.commit()
     return None
+
+
+@router.post("/{field_id}/split", response_model=list[FieldOut], status_code=status.HTTP_201_CREATED)
+def split_field(
+    field_id: int,
+    body: SplitIn,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Potong petak dengan garis menjadi dua petak anak (A = bagian barat); petak asal tetap ada."""
+    f = get_owned_field(db, field_id, current_user, write=True)
+    if f.boundary is None:
+        raise ApiError(422, "Petak ini belum punya batas.", "no_boundary")
+    bad = ApiError(422, "Garis harus memotong petak menjadi tepat dua bagian.", "split_invalid")
+    try:
+        parts = list(shp_split(to_shape(f.boundary), LineString(body.line.coordinates)).geoms)
+    except Exception:  # degenerate line (e.g. identical points)
+        raise bad
+    if len(parts) != 2 or not all(isinstance(p, Polygon) for p in parts):
+        raise bad
+    parts.sort(key=lambda p: (p.centroid.x, p.centroid.y))
+    kids = []
+    for suffix, part in zip("AB", parts):
+        kid = Field(
+            owner_id=f.owner_id, parent_field_id=f.id, farmer_group_id=f.farmer_group_id,
+            name=f"{f.name[:98]} {suffix}", color=f.color, farmer_name=f.farmer_name, crop_type=f.crop_type,
+            variety=f.variety, status=f.status, growth_phase=f.growth_phase, village=f.village,
+            location_label=f.location_label, province=f.province, regency=f.regency, district=f.district,
+            planting_date=f.planting_date, expected_harvest_date=f.expected_harvest_date,
+            yield_t_per_ha=f.yield_t_per_ha, boundary=from_shape(part, srid=4326), import_source="manual",
+        )
+        db.add(kid)
+        kids.append(kid)
+    db.flush()
+    audit(db, "field_split", actor_id=current_user.id, entity="field", entity_id=f.id,
+          details={"children": [k.id for k in kids]}, request=request)
+    db.commit()
+    return [field_to_out(k, db) for k in kids]

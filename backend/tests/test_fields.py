@@ -171,3 +171,62 @@ def test_legacy_breakdown_gets_label_and_color(client, auth, db):
 def test_admin_own_list_not_audited(client, admin, db):
     assert client.get("/api/fields", headers=admin).status_code == 200
     assert not list(db.scalars(select(AuditLog).where(AuditLog.action == "admin_view")))
+
+
+# ---------------- M4.3 split ----------------
+VLINE = [[113.6, -8.302], [113.6, -8.298]]
+
+
+def _split(client, h, fid, line=VLINE):
+    return client.post(f"/api/fields/{fid}/split", json={"line": {"type": "LineString", "coordinates": line}},
+                       headers=h)
+
+
+def _count(db):
+    return len(db.scalars(select(Field)).all())
+
+
+def test_split_two_children(client, auth, db):
+    u = db.scalar(select(User).where(User.username == "petani1"))
+    g = FarmerGroup(name="KT Split", created_by=u.id)
+    db.add(g)
+    db.flush()
+    db.add(FarmerGroupMember(group_id=g.id, user_id=u.id))
+    db.flush()
+    f = _mk(client, auth, "Utara", crop_type="edamame", variety="Sabrang", planted="01 Jan 2026", farmer_group_id=g.id)
+    r = _split(client, auth, f["id"])
+    assert r.status_code == 201, r.text
+    a, b = r.json()
+    assert (a["name"], b["name"]) == ("Utara A", "Utara B")
+    assert a["parent_field_id"] == b["parent_field_id"] == f["id"]
+    for c in (a, b):
+        assert abs(c["area_ha"] - f["area_ha"] / 2) <= f["area_ha"] * 0.01
+        assert (c["crop_type"], c["variety"], c["planted"], c["import_source"]) == \
+            ("edamame", "Sabrang", f["planted"], "manual")
+    assert abs(a["area_ha"] + b["area_ha"] - f["area_ha"]) < 0.0001
+    assert min(p[1] for p in a["coords"]) < min(p[1] for p in b["coords"])  # A is west
+    assert client.get(f"/api/fields/{f['id']}", headers=auth).status_code == 200
+
+
+def test_split_line_not_crossing(client, auth, db):
+    f = _mk(client, auth, "X")
+    n = _count(db)
+    r = _split(client, auth, f["id"], [[113.6, -8.302], [113.6, -8.3]])
+    assert r.status_code == 422 and r.json()["code"] == "split_invalid"
+    assert _count(db) == n
+
+
+def test_split_three_parts_rejected(client, auth, db):
+    f = _mk(client, auth, "X")
+    n = _count(db)
+    zig = [[113.5995, -8.302], [113.5995, -8.298], [113.6, -8.298], [113.6, -8.302],
+           [113.6005, -8.302], [113.6005, -8.298]]
+    r = _split(client, auth, f["id"], zig)
+    assert r.status_code == 422 and r.json()["code"] == "split_invalid"
+    assert _count(db) == n
+
+
+def test_split_other_user_forbidden(client, auth, other, admin):
+    f = _mk(client, auth, "X")
+    assert _split(client, other, f["id"]).status_code == 403
+    assert _split(client, admin, f["id"]).status_code == 403

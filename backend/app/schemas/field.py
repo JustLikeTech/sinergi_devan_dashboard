@@ -188,3 +188,12 @@ class FieldOut(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class LineStringIn(BaseModel):
+    type: str = Field(pattern=r"^LineString$")
+    coordinates: list[list[float]] = Field(min_length=2)
+
+
+class SplitIn(BaseModel):
+    line: LineStringIn
