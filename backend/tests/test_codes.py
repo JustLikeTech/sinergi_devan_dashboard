@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from app.errors import ApiError
-from app.models import AuthCode
+from app.models import AppSetting, AuthCode
 from app.services import codes, messaging
 from app.services.codes import consume_link_token, issue_code, issue_link_token, verify_code
 from app.services.messaging import ConsoleSender, StubSender
@@ -160,3 +160,36 @@ def test_send_failure_logs_only_exception_type(db, user, monkeypatch, caplog):
         _issue(db, user)
     assert "budi@contoh.id" not in caplog.text and "RuntimeError" in caplog.text
     assert all(r.exc_info is None for r in caplog.records)
+
+
+def _otp(db, **v):
+    db.add(AppSetting(key="otp", value={"ttl_seconds": 300, "resend_seconds": 60, "max_sends_per_hour": 5, **v}))
+    db.flush()
+
+
+def test_otp_setting_changes_cooldown(db, user, sender):
+    _otp(db, resend_seconds=30)
+    now = datetime.now(timezone.utc)
+    db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
+                    code_hash="h", expires_at=now, created_at=now - timedelta(seconds=45)))
+    db.flush()
+    _issue(db, user)  # 45 s ago is past the 30 s cooldown (default 60 s would refuse)
+
+
+def test_otp_setting_changes_hourly_limit_and_ttl(db, user, sender):
+    _otp(db, max_sends_per_hour=2, ttl_seconds=120)
+    now = datetime.now(timezone.utc)
+    for m in (50, 40):
+        db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
+                        code_hash="h", expires_at=now, created_at=now - timedelta(minutes=m)))
+    db.flush()
+    assert _code_error(_issue, db, user).code == "code_limit"
+    db.execute(AuthCode.__table__.delete().where(AuthCode.created_at < now - timedelta(minutes=45)))
+    _issue(db, user)
+    row = db.scalar(select(AuthCode).order_by(AuthCode.id.desc()).limit(1))
+    assert 100 < (row.expires_at - row.created_at).total_seconds() <= 120
+
+
+def test_verify_code_returns_consumed_row(db, user, sender):
+    row = verify_code(db, user, "login", _issue(db, user))
+    assert row.channel == "whatsapp" and row.consumed_at is not None

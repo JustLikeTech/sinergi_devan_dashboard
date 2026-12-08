@@ -12,6 +12,8 @@ Lalu buka:
 Skema database dibuat oleh Alembic (`alembic upgrade head`), bukan di sini.
 """
 
+import logging
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -22,10 +24,13 @@ from app.api import admin, auth, cyclegan_ndvi, consents, fields, images, me, or
 from app.config import BACKEND_DIR, get_settings
 from app.db import get_db
 from app.errors import install_error_handlers
+from app.logmask import TokenMaskFilter
 from app.middleware import RequestIdMiddleware
 from app.services.ratelimit import limiter
 
 VERSION = "0.5.0"
+
+logging.getLogger("uvicorn.access").addFilter(TokenMaskFilter())
 
 app = FastAPI(
     title="Sawahku API",

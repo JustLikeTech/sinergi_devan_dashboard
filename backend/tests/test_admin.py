@@ -192,3 +192,14 @@ def test_non_admin_forbidden(client, farmer, method, path):
     r = getattr(client, method)(path, headers=_h(farmer), **({"json": {"value": 1}} if method in ("put", "patch") else {}))
     assert r.status_code == 403 and r.json()["code"] == "forbidden"
     assert getattr(client, method)(path).status_code == 401
+
+
+def test_restore_suspended_unverified_mitra_goes_pending(client, db, admin):
+    m = _user(db, username="mitra1", user_type="mitra_industri", status="suspended", company_name="PT A",
+              email="a@pt.id", phone="+6281111111111")
+    r = client.patch(f"/api/admin/users/{m.id}", json={"status": "active"}, headers=_h(admin))
+    assert r.status_code == 200 and db.get(User, m.id).status == "pending"
+    v = _user(db, username="mitra2", user_type="mitra_industri", status="suspended", company_name="PT B",
+              email="b@pt.id", phone="+6282222222222", phone_verified_at=datetime.now(timezone.utc))
+    client.patch(f"/api/admin/users/{v.id}", json={"status": "active"}, headers=_h(admin))
+    assert db.get(User, v.id).status == "active"

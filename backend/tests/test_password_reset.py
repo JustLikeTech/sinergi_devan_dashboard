@@ -192,9 +192,14 @@ def test_login_code_cannot_reset_password(client, db, sender, mitra):
 
 def test_admin_code_for_other_user_rejected(client, db, farmer):
     other = _user(db, username="siti")
-    code = client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=_admin_h(db)).json()["code"]
+    h = _admin_h(db)
+    code = client.post(f"/api/admin/users/{farmer.id}/password-reset", headers=h).json()["code"]
+    other_code = client.post(f"/api/admin/users/{other.id}/password-reset", headers=h).json()["code"]
+    # both users hold a live code: farmer's code must not open siti's account
     assert _reset(client, "siti", code=code).status_code == 400
     assert verify_password(PASSWORD, other.password_hash)  # siti's password untouched
+    assert _reset(client, "siti", code=other_code).status_code == 200
+    assert verify_password(PASSWORD, farmer.password_hash)
 
 
 def test_unverified_phone_gets_generic_answer(client, db, sender):

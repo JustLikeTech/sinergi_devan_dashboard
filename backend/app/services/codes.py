@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.errors import ApiError, SendError
 from app.models import AuthCode, User
+from app.services.appsettings import get_setting
 from app.services.messaging import email_sender, whatsapp_sender
 from app.services.passwords import mask_email, mask_phone
 
@@ -43,30 +44,38 @@ def _hmac(value: str) -> str:
 def _check_limits(db: Session, user: User, purpose: str, ip: str | None) -> None:
     now = _now()
     s = get_settings()
+    otp = get_setting(db, "otp", {})
     last = db.scalar(select(func.max(AuthCode.created_at)).where(
         AuthCode.user_id == user.id, AuthCode.purpose == purpose, AuthCode.created_by.is_(None)))
-    if last and now - last < timedelta(seconds=s.otp_resend_seconds):
+    if last and now - last < timedelta(seconds=otp.get("resend_seconds", s.otp_resend_seconds)):
         raise ApiError(429, "Tunggu sebentar sebelum meminta kode lagi", "code_cooldown")
     hour = AuthCode.created_at > now - timedelta(hours=1)
     per_user = db.scalar(select(func.count()).where(
         AuthCode.user_id == user.id, AuthCode.created_by.is_(None), hour))  # admin-issued do not count
     per_ip = ip and db.scalar(select(func.count()).where(AuthCode.ip == ip, hour))
-    if per_user >= MAX_SENDS_PER_HOUR or (per_ip or 0) >= MAX_SENDS_PER_IP_HOUR:
+    if per_user >= otp.get("max_sends_per_hour", MAX_SENDS_PER_HOUR) or (per_ip or 0) >= MAX_SENDS_PER_IP_HOUR:
         raise ApiError(429, "Terlalu banyak permintaan kode, coba lagi nanti", "code_limit")
 
 
-def issue_code(db: Session, user: User, purpose: str, channel: Literal["whatsapp", "email", "admin"],
-               destination: str | None, *, ip: str | None, created_by: int | None = None,
-               ttl_seconds: int = 300, bind: str = "") -> str:
+def issue_code(*args, **kwargs) -> str:
+    return issue_code_row(*args, **kwargs)[0]
+
+
+def issue_code_row(db: Session, user: User, purpose: str, channel: Literal["whatsapp", "email", "admin"],
+                   destination: str | None, *, ip: str | None, created_by: int | None = None,
+                   ttl_seconds: int | None = None, bind: str = "") -> tuple[str, AuthCode]:
+    if ttl_seconds is None:
+        ttl_seconds = get_setting(db, "otp", {}).get("ttl_seconds", get_settings().otp_ttl_seconds)
     if created_by is None:
         _check_limits(db, user, purpose, ip)
     code = f"{secrets.randbelow(10**6):06d}"
     masked = "-" if channel == "admin" else (mask_phone(destination) if channel == "whatsapp"
                                              else mask_email(destination))
     now = _now()
-    db.add(AuthCode(user_id=user.id, purpose=purpose, channel=channel, destination_masked=masked,
-                    code_hash=_hmac(f"{purpose}:{user.id}:{bind}:{code}"), created_by=created_by,
-                    expires_at=now + timedelta(seconds=ttl_seconds), created_at=now, ip=ip))
+    row = AuthCode(user_id=user.id, purpose=purpose, channel=channel, destination_masked=masked,
+                   code_hash=_hmac(f"{purpose}:{user.id}:{bind}:{code}"), created_by=created_by,
+                   expires_at=now + timedelta(seconds=ttl_seconds), created_at=now, ip=ip)
+    db.add(row)
     db.flush()
     minutes = max(ttl_seconds // 60, 1)
     text = (f"Kode Sawahku Anda: {code}. Berlaku {minutes} menit. "
@@ -75,10 +84,10 @@ def issue_code(db: Session, user: User, purpose: str, channel: Literal["whatsapp
         _send(whatsapp_sender(), destination, text)
     elif channel == "email":
         _send(email_sender(), destination, text)
-    return code
+    return code, row
 
 
-def verify_code(db: Session, user: User, purpose: str, code: str, *, bind: str = "") -> None:
+def verify_code(db: Session, user: User, purpose: str, code: str, *, bind: str = "") -> AuthCode:
     """Call before any other write in the request: a wrong code commits the session (attempts must
     survive the failing request; get_db does not commit). The row is locked, so concurrent guesses
     and double use are serialised."""
@@ -98,6 +107,7 @@ def verify_code(db: Session, user: User, purpose: str, code: str, *, bind: str =
         raise ApiError(400, "Kode tidak valid", "code_invalid")
     row.consumed_at = _now()
     db.flush()
+    return row
 
 
 def issue_link_token(db: Session, user: User, purpose: str, destination: str, *, ip: str | None) -> str:

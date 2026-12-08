@@ -165,3 +165,11 @@ def test_register_non_sender_error_is_not_503(client, db, monkeypatch):
     with pytest.raises(RuntimeError):
         client.post("/api/auth/register", json=farmer())
     assert db.scalar(select(User).where(User.username == "budi_01")) is None
+
+
+def test_register_73_byte_password_422(client):
+    r = client.post("/api/auth/register", json={
+        "user_type": "petani", "username": "budi", "full_name": "Budi", "age_confirmed": True,
+        "password": "Aa1!" + "a" * 69})
+    assert r.status_code == 422
+    assert "password_too_long" in [e["code"] for e in r.json()["errors"]]

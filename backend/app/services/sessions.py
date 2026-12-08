@@ -12,6 +12,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import ApiError
 from app.models import TrustedDevice, User
+from app.services.appsettings import get_setting
 from app.security import create_access_token, decode_access_token
 from app.services.audit import client_ip
 
@@ -103,7 +104,7 @@ def _device_hash(token: str) -> str:
 
 def issue_trusted_device(db: Session, user: User, request: Request, response: Response) -> None:
     token = secrets.token_urlsafe(32)
-    days = get_settings().trusted_device_days
+    days = get_setting(db, "trusted_device_days", get_settings().trusted_device_days)
     db.add(TrustedDevice(
         user_id=user.id, token_hash=_device_hash(token),
         user_agent=request.headers.get("user-agent"),

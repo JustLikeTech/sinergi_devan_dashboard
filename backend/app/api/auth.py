@@ -243,7 +243,8 @@ def login(request: Request, body: UserLogin, response: Response, db: Session = D
 
 
 @router.post("/login/verify", response_model=TokenResponse)
-def login_verify(body: LoginVerifyIn, request: Request, response: Response, db: Session = Depends(get_db),
+@limiter.limit("10/minute")
+def login_verify(request: Request, body: LoginVerifyIn, response: Response, db: Session = Depends(get_db),
                  preauth: tuple[User, str] = Depends(get_preauth)):
     """Langkah 2 Mitra Industri: kode WhatsApp/email, opsional percayai perangkat ini 30 hari."""
     user = _preauth_user(preauth, "login")
@@ -254,7 +255,8 @@ def login_verify(body: LoginVerifyIn, request: Request, response: Response, db: 
 
 
 @router.post("/code/resend")
-def resend_code(body: ResendIn, request: Request, db: Session = Depends(get_db),
+@limiter.limit("10/minute")
+def resend_code(request: Request, body: ResendIn, db: Session = Depends(get_db),
                 preauth: tuple[User, str] = Depends(get_preauth)):
     user, purpose = _preauth_user(preauth, "login", "verify_phone"), preauth[1]
     if body.channel == "email":
@@ -272,12 +274,14 @@ def resend_code(body: ResendIn, request: Request, db: Session = Depends(get_db),
 
 
 @router.post("/verify-phone", response_model=TokenResponse)
-def verify_phone(body: CodeIn, response: Response, db: Session = Depends(get_db),
+@limiter.limit("10/minute")
+def verify_phone(request: Request, body: CodeIn, response: Response, db: Session = Depends(get_db),
                  preauth: tuple[User, str] = Depends(get_preauth)):
     """Kode verify_phone benar: nomor terverifikasi, akun Mitra Industri aktif, langsung masuk."""
     user = _preauth_user(preauth, "verify_phone")
-    verify_code(db, user, "verify_phone", body.code)
-    user.phone_verified_at = _now()
+    row = verify_code(db, user, "verify_phone", body.code)
+    # a code that arrived by email proves the email, not the phone
+    setattr(user, "phone_verified_at" if row.channel == "whatsapp" else "email_verified_at", _now())
     user.status = "active"
     return _start_session(db, user, response)
 

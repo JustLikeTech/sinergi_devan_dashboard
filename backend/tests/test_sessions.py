@@ -90,3 +90,17 @@ def test_two_password_changes_in_one_second_invalidate_between(client, db, user)
     revoke_user_access(db, user)  # same second as the first change
     r = _me(client, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401 and r.json()["code"] == "session_expired"
+
+
+def test_trusted_device_days_setting(db, user):
+    from unittest.mock import MagicMock
+
+    from app.models import AppSetting, TrustedDevice
+    from app.services.sessions import issue_trusted_device
+
+    db.add(AppSetting(key="trusted_device_days", value=7))
+    db.flush()
+    req = MagicMock(headers={}, client=None)
+    issue_trusted_device(db, user, req, MagicMock())
+    d = db.query(TrustedDevice).filter_by(user_id=user.id).one()
+    assert timedelta(days=6, hours=23) < d.expires_at - datetime.now(timezone.utc) <= timedelta(days=7)

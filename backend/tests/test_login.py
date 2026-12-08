@@ -311,3 +311,40 @@ def test_suspended_login_403(client, db, farmer):
 def test_login_rate_limited(client, rate_limit_on):
     codes_ = [_login(client, "tidakada").status_code for _ in range(11)]
     assert codes_[:10] == [401] * 10 and codes_[10] == 429
+
+
+def _register_and_email_code(client, db, sender):
+    token = _register_mitra(client).json()["pre_auth_token"]
+    _age_codes(db)
+    client.post("/api/auth/code/resend", headers=_bearer(token), json={"channel": "email"})
+    return token, _code(sender, "PT.Maju@contoh.id")
+
+
+def test_verify_phone_by_email_does_not_verify_phone(client, db, sender):
+    token, code = _register_and_email_code(client, db, sender)
+    r = client.post("/api/auth/verify-phone", headers=_bearer(token), json={"code": code})
+    assert r.status_code == 200, r.text
+    u = db.scalar(select(User).where(User.company_name == "PT Maju"))
+    assert u.status == "active" and u.phone_verified_at is None and u.email_verified_at is not None
+
+
+def test_verify_phone_by_whatsapp_leaves_email_unverified(client, db, sender):
+    token = _register_mitra(client).json()["pre_auth_token"]
+    client.post("/api/auth/verify-phone", headers=_bearer(token), json={"code": _code(sender, "+6281234567890")})
+    u = db.scalar(select(User).where(User.company_name == "PT Maju"))
+    assert u.phone_verified_at is not None and u.email_verified_at is None
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", "/api/auth/login/verify", {"code": "123456"}),
+    ("post", "/api/auth/code/resend", {"channel": "whatsapp"}),
+    ("post", "/api/auth/verify-phone", {"code": "123456"}),
+    ("post", "/api/me/contact", {}),  # 422: still counted, no cooldown
+    ("post", "/api/me/contact/verify", {"phone": "+6281234567891", "code": "123456"}),
+])
+def test_code_endpoints_rate_limited(client, db, farmer, rate_limit_on, method, path, body):
+    from app.services.sessions import create_preauth_token, create_session_token
+
+    token = create_session_token(farmer) if "/me/" in path else create_preauth_token(farmer, "login")
+    statuses = [client.request(method, path, json=body, headers=_bearer(token)).status_code for _ in range(11)]
+    assert 429 not in statuses[:10] and statuses[10] == 429

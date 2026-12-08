@@ -9,6 +9,7 @@ from PIL import Image as PilImage
 PILLOW_DEFAULT_LIMIT = PilImage.MAX_IMAGE_PIXELS  # captured before the app modules are imported
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import upload_dir
 from app.models import AuditLog, Field, Image, TrustedDevice, User
@@ -249,3 +250,18 @@ def test_change_password_rate_limited(client, me, rate_limit_on):
     codes_ = [client.post("/api/me/password", json={"current_password": "x", "new_password": "y"}).status_code
               for _ in range(11)]
     assert codes_[-1] == 429 and codes_[0] == 400
+
+
+@pytest.mark.parametrize("kind,value", [("phone", "+6282222222222"), ("email", "baru@contoh.id")])
+def test_verify_contact_integrity_conflict_409(client, me, db, sender, monkeypatch, kind, value):
+    client.post("/api/me/contact", json={kind: value})
+    code = _code(sender, value)
+    real_commit = db.commit
+
+    def boom():
+        db.commit = real_commit
+        raise IntegrityError("INSERT", {}, Exception("duplicate key"))
+
+    monkeypatch.setattr(db, "commit", boom)
+    r = client.post("/api/me/contact/verify", json={kind: value, "code": code})
+    assert (r.status_code, r.json()["code"]) == (409, f"{kind}_taken")

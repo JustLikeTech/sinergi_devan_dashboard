@@ -185,7 +185,8 @@ def _contact_value(body: ContactIn) -> tuple[str, str]:
 
 
 @router.post("/contact")
-def change_contact(body: ContactIn, request: Request, user: User = Depends(get_current_user),
+@limiter.limit("10/minute")
+def change_contact(request: Request, body: ContactIn, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     kind, value = _contact_value(body)
     column = User.phone if kind == "phone" else User.email
@@ -201,7 +202,8 @@ def change_contact(body: ContactIn, request: Request, user: User = Depends(get_c
 
 
 @router.post("/contact/verify")
-def verify_contact(body: ContactVerifyIn, request: Request, user: User = Depends(get_current_user),
+@limiter.limit("10/minute")
+def verify_contact(request: Request, body: ContactVerifyIn, user: User = Depends(get_current_user),
                    db: Session = Depends(get_db)):
     kind, value = _contact_value(body)
     verify_code(db, user, "change_contact", body.code, bind=value)  # first: a wrong code commits
@@ -213,7 +215,11 @@ def verify_contact(body: ContactVerifyIn, request: Request, user: User = Depends
     setattr(user, f"{kind}_verified_at", now)
     audit(db, "contact_change", actor_id=user.id, entity="user", entity_id=user.id,
           details={"kind": kind}, request=request)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # another account took the value after our pre-check
+        db.rollback()
+        raise ApiError(409, "Kontak sudah dipakai akun lain", f"{kind}_taken") from None
     return _profile(user)
 
 

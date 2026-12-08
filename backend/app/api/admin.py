@@ -14,7 +14,7 @@ from app.db import get_db
 from app.errors import ApiError
 from app.models import AppSetting, AuditLog, AuthCode, Field, HealthClassScheme, User
 from app.services.audit import audit, client_ip
-from app.services.codes import issue_code
+from app.services.codes import issue_code_row
 from app.services.sessions import require_admin, revoke_user_access
 
 router = APIRouter(prefix="/api/admin", tags=["Admin"])
@@ -30,14 +30,11 @@ def admin_password_reset(user_id: int, request: Request, db: Session = Depends(g
         raise ApiError(404, "Pengguna tidak ditemukan", "not_found")
     if target.role == "admin":
         raise ApiError(403, "Kata sandi admin tidak dapat diatur ulang lewat sini", "forbidden")
-    code = issue_code(db, target, "password_reset", "admin", None, ip=client_ip(request),
-                      created_by=admin.id, ttl_seconds=int(ADMIN_CODE_TTL.total_seconds()))
-    expires_at = db.scalar(select(AuthCode.expires_at).where(
-        AuthCode.user_id == target.id, AuthCode.purpose == "password_reset", AuthCode.channel == "admin")
-        .order_by(AuthCode.id.desc()).limit(1))
+    code, row = issue_code_row(db, target, "password_reset", "admin", None, ip=client_ip(request),
+                           created_by=admin.id, ttl_seconds=int(ADMIN_CODE_TTL.total_seconds()))
     audit(db, "admin_password_reset", actor_id=admin.id, entity="user", entity_id=target.id, request=request)
     db.commit()
-    return {"code": code, "expires_at": expires_at}
+    return {"code": code, "expires_at": row.expires_at}
 
 
 def _page(db: Session, stmt, page: int, limit: int, row) -> dict:
@@ -92,6 +89,9 @@ def update_user(user_id: int, body: UserPatch, request: Request, db: Session = D
             continue
         if field == "status" and not (new == "suspended" or old == "suspended"):
             raise ApiError(400, "Status pengguna ini tidak dapat diubah ke aktif", "status_invalid")
+        if field == "status" and new == "active" and target.user_type == "mitra_industri" \
+                and target.phone_verified_at is None:
+            new = "pending"  # never verified the phone: back to the verification step, not active
         setattr(target, field, new)
         audit(db, action, actor_id=admin.id, entity="user", entity_id=target.id,
               details={"from": old, "to": new}, request=request)
