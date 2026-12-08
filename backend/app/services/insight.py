@@ -3,6 +3,7 @@ from sqlalchemy import RowMapping, select, text
 from sqlalchemy.orm import Session
 
 from app.models import HealthClass, HealthClassScheme
+from app.services.appsettings import get_setting
 from app.processing.classify import ClassDef
 
 
@@ -72,3 +73,32 @@ def descendant_ids(db: Session, field_id: int) -> list[int]:
             UNION
             SELECT f.id FROM fields f JOIN d ON f.parent_field_id = d.id WHERE f.deleted_at IS NULL)
         SELECT id FROM d"""), {"id": field_id}))
+
+
+def alerts(db: Session, rows: list[RowMapping]) -> list[dict]:
+    """R29: damaged_high and damaged_increase over leaf rows with a latest analysis, worst first."""
+    rule = {"damaged_pct_above": 20, "damaged_pct_increase": 10}
+    rule.update(get_setting(db, "dashboard_alert_rules", rule))
+    above, rise = float(rule["damaged_pct_above"]), float(rule["damaged_pct_increase"])
+    leaves = [r for r in rows if r["is_leaf"] and r["analysis_id"] is not None and r["damaged_pct"] is not None]
+    history: dict[int, list] = {}
+    for h in db.execute(text(
+            "SELECT field_id, analysis_id, photo_date, damaged_pct FROM v_field_timeseries"
+            " WHERE field_id = ANY(:ids) AND ndvi_source <> 'synthetic_cyclegan' AND damaged_pct IS NOT NULL"
+            " ORDER BY photo_date, analysis_id"), {"ids": [r["field_id"] for r in leaves]}).mappings():
+        history.setdefault(h["field_id"], []).append(h)
+    out = []
+    for r in leaves:
+        pct = float(r["damaged_pct"])
+        base = {"field_id": r["field_id"], "field_name": r["name"], "analysis_id": r["analysis_id"],
+                "damaged_pct": pct, "link": {"field_id": r["field_id"], "analysis_id": r["analysis_id"]}}
+        if pct > above:
+            out.append({"kind": "damaged_high", **base,
+                        "message": f"Rusak {f'{pct:.1f}'.replace('.', ',')}% dari luas tanam: periksa petak {r['name']}"})
+        ids = [h["analysis_id"] for h in history.get(r["field_id"], [])]
+        if r["analysis_id"] in ids and ids.index(r["analysis_id"]) > 0:
+            prev = history[r["field_id"]][ids.index(r["analysis_id"]) - 1]
+            if pct - float(prev["damaged_pct"]) > rise:
+                out.append({"kind": "damaged_increase", **base,
+                            "message": f"Rusak naik lebih dari {rise:g}% sejak foto terakhir: periksa petak {r['name']}"})
+    return sorted(out, key=lambda a: -a["damaged_pct"])
