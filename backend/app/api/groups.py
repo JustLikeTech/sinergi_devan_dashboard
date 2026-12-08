@@ -17,14 +17,19 @@ from app.services.sessions import get_current_user
 router = APIRouter(prefix="/api/groups", tags=["Groups"])
 
 
+def _not_found() -> ApiError:
+    return ApiError(404, "Kelompok tidak ditemukan", "not_found")
+
+
 def group_for_member(db: Session, group_id: int, user: User, request: Request | None) -> FarmerGroup:
-    """Group the user belongs to (admin: read-only, audited); else 403 not_group_member, missing 404."""
+    """Group the user belongs to (admin: read-only, audited). A non-member gets the same 404 as a
+    missing group, so ids cannot be probed (R30)."""
     g = db.get(FarmerGroup, group_id)
     if g is None:
-        raise ApiError(404, "Kelompok tidak ditemukan", "not_found")
+        raise _not_found()
     if db.get(FarmerGroupMember, (group_id, user.id)) is None:
         if user.role != "admin":
-            raise ApiError(403, "Anda bukan anggota kelompok tani ini.", "not_group_member")
+            raise _not_found()
         audit(db, "admin_view", actor_id=user.id, entity="farmer_group", entity_id=g.id, request=request)
         db.commit()
     return g
@@ -68,9 +73,14 @@ def create_group(request: Request, response: Response, body: GroupCreate,
     return g
 
 
-def _require_leader(db: Session, group_id: int, user: User) -> None:
+def _require_leader(db: Session, group_id: int, user: User, *, refresh: bool = False) -> None:
+    """404 for a non-member or missing group (admins write nothing), 403 not_leader for a plain member."""
     m = db.get(FarmerGroupMember, (group_id, user.id))
-    if m is None or m.group_role != "leader":
+    if m is None:
+        raise _not_found()
+    if refresh:
+        db.refresh(m)
+    if m.group_role != "leader":
         raise ApiError(403, "Hanya ketua kelompok yang dapat mengubah anggota.", "not_leader")
 
 
@@ -78,8 +88,6 @@ def _require_leader(db: Session, group_id: int, user: User) -> None:
 @limiter.limit("30/hour", key_func=user_key)
 def add_member(request: Request, response: Response, group_id: int, body: MemberAdd,
                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if db.get(FarmerGroup, group_id) is None:
-        raise ApiError(404, "Kelompok tidak ditemukan", "not_found")
     _require_leader(db, group_id, current_user)
     target = db.scalar(select(User).where(User.username == body.username, User.deleted_at.is_(None)))
     if target is None:
@@ -99,18 +107,22 @@ def add_member(request: Request, response: Response, group_id: int, body: Member
 @router.delete("/{group_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_member(request: Request, group_id: int, user_id: int,
                   current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if db.scalar(select(FarmerGroup.id).where(FarmerGroup.id == group_id).with_for_update()) is None:
-        raise ApiError(404, "Kelompok tidak ditemukan", "not_found")
-    if user_id != current_user.id:
+    if user_id == current_user.id:
+        if db.get(FarmerGroupMember, (group_id, user_id)) is None:
+            raise _not_found()
+    else:
         _require_leader(db, group_id, current_user)
+    db.scalar(select(FarmerGroup.id).where(FarmerGroup.id == group_id).with_for_update())
+    if user_id != current_user.id:
+        _require_leader(db, group_id, current_user, refresh=True)  # role may have changed while waiting
     m = db.get(FarmerGroupMember, (group_id, user_id))
     if m is None:
-        if user_id == current_user.id:
-            raise ApiError(403, "Anda bukan anggota kelompok tani ini.", "not_group_member")
         raise ApiError(404, "Anggota tidak ditemukan", "not_found")
+    db.refresh(m)
     if m.group_role == "leader":
-        leaders = db.scalars(select(FarmerGroupMember.user_id).where(
-            FarmerGroupMember.group_id == group_id, FarmerGroupMember.group_role == "leader")).all()
+        leaders = db.scalars(select(FarmerGroupMember.user_id).join(User, User.id == FarmerGroupMember.user_id)
+                             .where(FarmerGroupMember.group_id == group_id,
+                                    FarmerGroupMember.group_role == "leader", User.deleted_at.is_(None))).all()
         if len(leaders) <= 1:
             raise ApiError(409, "Kelompok harus memiliki minimal satu ketua.", "last_leader")
     db.execute(update(Field).where(Field.owner_id == user_id, Field.farmer_group_id == group_id)

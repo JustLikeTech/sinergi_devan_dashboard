@@ -113,10 +113,62 @@ def test_group_for_member_admin_audited(client, auth, other, admin, db):
         try:
             group_for_member(db, g["id"], uid, None)
         except ApiError as e:
-            assert e.code == code
+            assert e.code == "not_found" and e.status_code == 404
         else:
             raise AssertionError
     try:
         group_for_member(db, 99999, adm, None)
     except ApiError as e:
         assert e.status_code == 404
+
+
+def test_non_member_indistinguishable_from_missing(client, auth, other):
+    g = _mk(client, auth)
+    uid = client.get("/api/me", headers=other).json()["id"]
+    for gid_real, gid_fake in ((g["id"], 99999),):
+        a = _add(client, other, gid_real, "petani1")
+        b = _add(client, other, gid_fake, "petani1")
+        assert (a.status_code, a.json()) == (b.status_code, b.json()) == (404, a.json())
+        a = client.delete(f"/api/groups/{gid_real}/members/{uid}", headers=other)
+        b = client.delete(f"/api/groups/{gid_fake}/members/{uid}", headers=other)
+        assert a.status_code == b.status_code == 404 and a.json() == b.json()
+    # a plain member still learns the group exists: 403 not_leader
+    _add(client, auth, g["id"], "petani2")
+    assert _add(client, other, g["id"], "petani1").json()["code"] == "not_leader"
+
+
+def test_group_for_member_non_member_is_404(client, auth, other, db):
+    from app.api.groups import group_for_member
+    from app.errors import ApiError
+    from app.models import User
+    g = _mk(client, auth)
+    pet2 = db.scalar(select(User).where(User.username == "petani2"))
+    errs = []
+    for gid in (g["id"], 99999):
+        try:
+            group_for_member(db, gid, pet2, None)
+        except ApiError as e:
+            errs.append((e.status_code, e.code, e.detail))
+    assert len(errs) == 2 and errs[0] == errs[1] == (404, "not_found", "Kelompok tidak ditemukan")
+
+
+def test_admin_cannot_change_members_and_mine_excludes_others(client, auth, other, admin):
+    g = _mk(client, auth)
+    uid = client.get("/api/me", headers=auth).json()["id"]
+    assert _add(client, admin, g["id"], "petani2").status_code == 404
+    assert client.delete(f"/api/groups/{g['id']}/members/{uid}", headers=admin).status_code == 404
+    assert client.get("/api/groups/mine", headers=other).json() == []
+    assert client.get("/api/groups/mine", headers=admin).json() == []
+
+
+def test_deleted_leader_not_counted_and_blank_name(client, auth, other, db):
+    from datetime import datetime, timezone
+    from app.models import User
+    g = _mk(client, auth)
+    _add(client, auth, g["id"], "petani2", group_role="leader")
+    db.scalar(select(User).where(User.username == "petani2")).deleted_at = datetime.now(timezone.utc)
+    db.flush()
+    me = client.get("/api/me", headers=auth).json()["id"]
+    r = client.delete(f"/api/groups/{g['id']}/members/{me}", headers=auth)
+    assert r.status_code == 409 and r.json()["code"] == "last_leader"
+    assert client.post("/api/groups", json={"name": "   "}, headers=auth).status_code == 422
