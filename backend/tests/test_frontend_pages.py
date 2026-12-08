@@ -304,6 +304,10 @@ def test_forgot_page_copy():
         assert term in html, term
 
 
+def test_reset_page_no_referrer():
+    assert '<meta name="referrer" content="no-referrer">' in _text("/auth/reset-password")
+
+
 def test_reset_page_copy():
     html = _text("/auth/reset-password")
     for term in ["Atur Ulang Kata Sandi", 'name="identifier"', 'name="new_password"', 'autocomplete="new-password"',

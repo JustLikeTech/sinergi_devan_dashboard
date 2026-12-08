@@ -1,10 +1,10 @@
-// Profil > Keamanan & Login: change password, delete-account request. Data export is a plain same-origin link.
+// Profil > Keamanan & Login: change password, data export, delete-account request.
 import { api, ApiError } from '../lib/api.js';
 import { passwordMismatch } from '../lib/profile-flow.js';
 import { enhancePasswordField } from '../components/password-field.js';
 import { h, showApiError, showFieldErrors, clearFieldErrors, setBusy, toast, apiErrorText } from '../lib/ui.js';
 
-function confirmDelete(opener) {
+function confirmDelete(opener, onSent) {
   const err = h('div', { class: 'modal-err', hidden: true });
   const yes = h('button', { type: 'button', class: 'btn danger' }, 'Ya, kirim permintaan');
   const no = h('button', { type: 'button', class: 'btn sec' }, 'Batal');
@@ -21,6 +21,7 @@ function confirmDelete(opener) {
     try {
       const res = await api('/api/me/delete-request', { method: 'POST' });
       dialog.close();
+      onSent();
       toast(res.detail);
     } catch (e) {
       err.replaceChildren(h('p', { role: 'alert' }, apiErrorText(e)));
@@ -62,5 +63,24 @@ export function init(panel) {
     }
   });
 
-  panel.querySelector('#delete-open').addEventListener('click', (e) => confirmDelete(e.currentTarget));
+  const del = panel.querySelector('#delete-open');
+  del.addEventListener('click', (e) => confirmDelete(e.currentTarget, () => { del.disabled = true; }));
+
+  // The href stays as the no-JS fallback; with JS the 401 redirect and error text are handled here.
+  const exportLink = panel.querySelector('#export-link');
+  const exportErr = panel.querySelector('#export-error');
+  exportLink.addEventListener('click', async (e) => {
+    e.preventDefault();
+    exportErr.hidden = true;
+    try {
+      const data = await api('/api/me/export');
+      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })), download: 'sawahku-data-saya.json' });
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return; // api() already sends the user to login
+      exportErr.textContent = apiErrorText(err);
+      exportErr.hidden = false;
+    }
+  });
 }

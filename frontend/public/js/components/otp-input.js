@@ -29,6 +29,10 @@ export function createOtpInput(container, { onComplete, submitOnType = true } = 
     });
     b.addEventListener('paste', (e) => { e.preventDefault(); fill(e.clipboardData?.getData('text') ?? ''); });
     b.addEventListener('focus', () => b.select());
+    // Android Gboard sends key "Unidentified" for Backspace; only beforeinput tells it was a delete.
+    b.addEventListener('beforeinput', (e) => {
+      if (e.inputType === 'deleteContentBackward' && !b.value && i > 0) { e.preventDefault(); boxes[i - 1].value = ''; boxes[i - 1].focus(); }
+    });
     b.addEventListener('keydown', (e) => {
       if (e.key === 'Backspace' && !b.value && i > 0) { e.preventDefault(); boxes[i - 1].value = ''; boxes[i - 1].focus(); }
       else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); boxes[i - 1].focus(); }

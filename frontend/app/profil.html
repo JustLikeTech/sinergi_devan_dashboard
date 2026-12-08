@@ -125,9 +125,10 @@
 <h2>Data dan akun</h2>
 <p class="help">Salinan data profil, lahan, foto, dan analisis Anda dalam satu berkas.</p>
 <div class="row-actions">
-<a class="btn sec" href="/api/me/export" download>Unduh data saya</a>
+<a class="btn sec" id="export-link" href="/api/me/export" download>Unduh data saya</a>
 <button type="button" class="btn danger" id="delete-open">Minta hapus akun</button>
 </div>
+<p class="help err" id="export-error" role="alert" hidden></p>
 </div>
 </section>
 

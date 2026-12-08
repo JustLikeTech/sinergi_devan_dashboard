@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { forgotOutcome, resetStart, resetPayload, RESET_KEY } from '../public/js/lib/reset-flow.js';
 
 test('forgotOutcome maps the three answers', () => {
-  assert.deepEqual(forgotOutcome({ sent: 'whatsapp', masked: '0812****90' }), { kind: 'code' });
+  assert.deepEqual(forgotOutcome({ sent: 'whatsapp', masked: '0812****90' }), { kind: 'code', masked: '0812****90' });
   const mail = forgotOutcome({ sent: 'email', masked: 'b***@x.id' });
   assert.equal(mail.kind, 'link');
   assert.equal(mail.message, 'Tautan untuk mengatur ulang kata sandi dikirim ke b***@x.id. Tautan berlaku 30 menit.');

@@ -20,16 +20,29 @@ export function init(panel) {
   syncMode();
   document.addEventListener('sawahku:mode', syncMode); // top-bar toggle or a failed save changes it
 
-  async function apply(raw) {
-    const prefs = normalizePrefs(raw);
-    savePrefs(prefs);
-    status.textContent = '';
-    try {
-      await api('/api/me/preferences', { method: 'PUT', json: prefs });
-      status.textContent = 'Pengaturan tersimpan.';
-    } catch {
-      toast('Tersimpan di perangkat ini, belum tersimpan ke akun.', 'w');
+  // One PUT at a time, newest value last: overlapping requests could finish out of order and leave the account on an older value.
+  let sending = false;
+  let latest = null;
+  async function flush() {
+    if (sending) return;
+    sending = true;
+    while (latest) {
+      const prefs = latest;
+      latest = null;
+      try {
+        await api('/api/me/preferences', { method: 'PUT', json: prefs });
+        if (!latest) status.textContent = 'Pengaturan tersimpan.';
+      } catch {
+        toast('Tersimpan di perangkat ini, belum tersimpan ke akun.', 'w');
+      }
     }
+    sending = false;
+  }
+  function apply(raw) {
+    latest = normalizePrefs(raw);
+    savePrefs(latest);
+    status.textContent = '';
+    return flush();
   }
 
   form.addEventListener('change', (e) => {

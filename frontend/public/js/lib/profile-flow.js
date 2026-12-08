@@ -37,8 +37,12 @@ export function roleProblem(loaded, current) {
   return null;
 }
 
+const EXT_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+
+// Some phones leave file.type empty: fall back to the extension.
 export function checkAvatarFile(file) {
-  if (!AVATAR_TYPES.includes(file.type)) return 'Foto harus berformat JPG, PNG, atau WebP';
+  const type = file.type || EXT_TYPES[String(file.name ?? '').split('.').pop().toLowerCase()];
+  if (!AVATAR_TYPES.includes(type)) return 'Foto harus berformat JPG, PNG, atau WebP';
   if (file.size > AVATAR_MAX_BYTES) return 'Ukuran foto maksimal 2 MB';
   return null;
 }

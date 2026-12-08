@@ -1,8 +1,8 @@
 // Lupa Kata Sandi: ask for a WhatsApp code or an email link; the answer never reveals whether the account exists.
 import '../lib/consent.js';
 import { api } from '../lib/api.js';
-import { forgotOutcome, RESET_KEY } from '../lib/reset-flow.js';
-import { showAlert, showApiError, setBusy } from '../lib/ui.js';
+import { forgotOutcome, RESET_KEY, RESET_MASK_KEY } from '../lib/reset-flow.js';
+import { showFieldErrors, showAlert, showApiError, setBusy } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
   const form = document.getElementById('forgot-form');
@@ -13,9 +13,11 @@ if (typeof document !== 'undefined') {
     e.preventDefault();
     if (submit.disabled) return;
     alertEl.hidden = true;
+    sessionStorage.removeItem(RESET_KEY); // a new attempt must not leave an older identifier behind
+    sessionStorage.removeItem(RESET_MASK_KEY);
     const identifier = form.identifier.value.trim();
     if (!identifier) {
-      showAlert(alertEl, 'd', 'Nama pengguna atau email belum diisi', 'Isi kolom tersebut, lalu tekan Kirim.');
+      showFieldErrors(form, [{ field: 'identifier', detail: 'Kolom wajib diisi' }]);
       return;
     }
     setBusy(submit, true);
@@ -23,6 +25,7 @@ if (typeof document !== 'undefined') {
       const out = forgotOutcome(await api('/api/auth/password/forgot', { method: 'POST', json: { identifier } }));
       if (out.kind === 'code') {
         sessionStorage.setItem(RESET_KEY, identifier);
+        sessionStorage.setItem(RESET_MASK_KEY, out.masked);
         location.assign('/auth/reset-password');
         return; // leaving the page: keep the button busy
       }

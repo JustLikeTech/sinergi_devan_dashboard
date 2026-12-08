@@ -182,6 +182,7 @@ async function main() {
     let sentAt = 0;
     let tick = null;
     let verifying = false;
+    let verifyBtn = null;
     const closeEditor = () => { clearInterval(tick); editor.remove(); li.querySelector('button')?.focus(); };
     close.addEventListener('click', closeEditor);
 
@@ -223,6 +224,7 @@ async function main() {
     let resend; let otp;
     function renderResend() {
       const left = secondsUntil(sentAt + RESEND_MS, Date.now());
+      if (!editor.isConnected) { clearInterval(tick); return; } // the list was re-rendered or the editor replaced
       resend.textContent = left > 0 ? `Kirim ulang (${formatCountdown(left)})` : 'Kirim ulang';
       resend.disabled = left > 0;
       if (left === 0) clearInterval(tick);
@@ -231,6 +233,7 @@ async function main() {
       step2Built = true;
       const otpBox = h('div');
       const verify = h('button', { type: 'button', class: 'btn' }, 'Verifikasi');
+      verifyBtn = verify;
       resend = h('button', { type: 'button', class: 'btn sec' }, 'Kirim ulang');
       step2.append(h('p', { 'data-sent': true, role: 'status' }), otpBox, h('div', { class: 'row-actions' }, verify, resend));
       otp = createOtpInput(otpBox, { onComplete: () => submitCode(verify), submitOnType: false });
@@ -259,7 +262,7 @@ async function main() {
         setBusy(btn, false);
       }
     }
-    editor.addEventListener('submit', (e) => { e.preventDefault(); if (!send.disabled && !send.hidden) sendCode(); });
+    editor.addEventListener('submit', (e) => { e.preventDefault(); if (!send.hidden) { if (!send.disabled) sendCode(); } else if (verifyBtn) submitCode(verifyBtn); });
   }
 
   fill();

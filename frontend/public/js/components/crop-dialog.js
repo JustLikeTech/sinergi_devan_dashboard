@@ -37,8 +37,9 @@ export async function cropAvatar(file) {
 
   const ok = h('button', { type: 'button', class: 'btn' }, 'Terapkan');
   const cancel = h('button', { type: 'button', class: 'btn sec' }, 'Batal');
+  const err = h('div', { class: 'modal-err', role: 'alert', hidden: true });
   const dialog = h('dialog', { class: 'modal', 'aria-labelledby': 'crop-title' },
-    h('h2', { id: 'crop-title' }, 'Potong foto profil'), canvas, zoom.row, panX.row, panY.row,
+    h('h2', { id: 'crop-title' }, 'Potong foto profil'), canvas, zoom.row, panX.row, panY.row, err,
     h('div', { class: 'row-actions' }, ok, cancel));
   document.body.append(dialog);
 
@@ -47,7 +48,11 @@ export async function cropAvatar(file) {
     ok.addEventListener('click', () => {
       const out = document.createElement('canvas');
       paint(out, bmp, rect(), OUT);
-      out.toBlob((blob) => { result = blob; dialog.close(); }, 'image/jpeg', 0.9);
+      out.toBlob((blob) => {
+        if (!blob) { err.textContent = 'Foto tidak bisa diproses. Coba pilih foto lain.'; err.hidden = false; return; }
+        result = blob;
+        dialog.close();
+      }, 'image/jpeg', 0.9);
     });
     cancel.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => { dialog.remove(); bmp.close?.(); resolve(result); });

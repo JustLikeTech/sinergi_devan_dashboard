@@ -19,7 +19,7 @@
 .menu-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 2.75rem; min-height: 2.75rem; padding: 0 var(--sp-3); border: 2px solid var(--c-control); border-radius: var(--r); background: var(--c-surface); color: var(--c-ink); font: inherit; font-weight: 600; cursor: pointer; }
 .mode { display: flex; border: 2px solid var(--c-control); border-radius: var(--r); overflow: hidden; }
 .mode button { min-height: 2.75rem; min-width: 2.75rem; padding: 0 var(--sp-3); border: 0; background: var(--c-surface); color: var(--c-ink); font: inherit; cursor: pointer; }
-.mode button[aria-disabled=true] { cursor: not-allowed; opacity: .7; }
+.mode button[aria-disabled=true] { cursor: not-allowed; } /* no opacity: the pressed button must keep AA contrast */
 .mode button[aria-pressed=true] { background: var(--c-primary); color: var(--c-surface); font-weight: 700; }
 .av { display: flex; align-items: center; gap: var(--sp-2); min-height: 2.75rem; color: var(--c-ink); text-decoration: none; font-weight: 600; }
 .av img, .av-ini { width: 2.75rem; height: 2.75rem; border-radius: 50%; object-fit: cover; }
@@ -63,7 +63,7 @@ dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
 .contact-head span { overflow-wrap: anywhere; }
 .contact-edit { margin-top: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
 .crop-canvas { display: block; width: 17.5rem; max-width: 100%; aspect-ratio: 1; margin: 0 auto var(--sp-4); border-radius: 50%; background: var(--c-line); }
-dialog.modal { overflow-y: auto; }
+dialog.modal { overflow-y: auto; max-width: min(30rem, 92vw); }
 
 
 /* Keamanan & Preferensi */
@@ -75,5 +75,5 @@ dialog.modal { overflow-y: auto; }
 .switch-row .help { margin: 0; }
 .switch { flex: none; }
 .sample { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
-dialog.modal { max-width: min(30rem, 92vw); }
-.modal-err { margin-bottom: var(--sp-3); }
+.modal-err { margin-bottom: var(--sp-3); padding: var(--sp-3); border-radius: var(--r); background: var(--c-danger-bg); color: var(--c-danger); font-weight: 600; }
+.modal-err p { margin: 0; }

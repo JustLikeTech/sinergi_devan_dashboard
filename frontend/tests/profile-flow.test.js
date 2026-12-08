@@ -45,6 +45,8 @@ test('roleProblem blocks a switch to Mitra without verified contact or company',
 test('checkAvatarFile enforces type and size with the backend messages', () => {
   assert.equal(checkAvatarFile({ type: 'image/png', size: 100 }), null);
   assert.equal(checkAvatarFile({ type: 'image/webp', size: AVATAR_MAX_BYTES }), null);
+  assert.equal(checkAvatarFile({ type: '', name: 'Foto.JPG', size: 100 }), null);
+  assert.equal(checkAvatarFile({ type: '', name: 'x.gif', size: 100 }), 'Foto harus berformat JPG, PNG, atau WebP');
   assert.equal(checkAvatarFile({ type: 'image/gif', size: 100 }), 'Foto harus berformat JPG, PNG, atau WebP');
   assert.equal(checkAvatarFile({ type: 'image/jpeg', size: AVATAR_MAX_BYTES + 1 }), 'Ukuran foto maksimal 2 MB');
 });
