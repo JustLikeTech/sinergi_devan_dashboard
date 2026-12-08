@@ -167,3 +167,45 @@ dan isi nilai sebenarnya). Jangan commit `.env`.
 }
 
 
+
+---
+
+## API, Worker, dan Data Contoh (PostgreSQL)
+
+Jalankan dari folder `backend` dengan Python di `venv`. Proses terpisah:
+
+```bash
+# 1. Skema + data referensi (sekali, atau setelah ada migrasi baru)
+venv/Scripts/python -m alembic upgrade head
+venv/Scripts/python -m app.cli seed
+
+# 2. API
+venv/Scripts/python -m uvicorn app.main:app --reload
+
+# 3. Worker (proses terpisah; mengerjakan antrean analisis NDVI)
+venv/Scripts/python -m app.worker           # berjalan terus sampai Ctrl+C
+venv/Scripts/python -m app.worker --once    # kosongkan antrean lalu berhenti
+```
+
+API tidak menjalankan inferensi; analisis hanya berjalan di worker. Beberapa worker
+boleh berjalan bersamaan (satu analisis tidak dikerjakan dua kali). Analisis berstatus
+`running` tanpa detak selama 15 menit ditandai `failed` dan bisa diulang lewat `POST /retry`.
+
+### Memuat foto contoh
+
+```bash
+venv/Scripts/python -m app.cli load-samples <folder> --user <username> [--analyze]
+```
+
+Menyimpan setiap `*.JPG` di folder lewat layanan unggah yang sama dengan API. Dijalankan
+ulang aman: foto yang sama (sha256) tidak digandakan dan tidak diantre analisis kedua.
+`--analyze` mengantre satu analisis per foto; jalankan worker untuk memprosesnya.
+
+### Variabel lingkungan (`backend/.env`, nama saja)
+
+Salin `backend/.env.example`. Wajib: `DATABASE_URL`, `JWT_SECRET`, `OTP_HMAC_KEY`.
+Unggahan: `UPLOAD_DIR`, `MAX_UPLOAD_MB`, `MAX_GEOTIFF_MB`. Model: `PIX2PIX_V4_CHECKPOINT`,
+`PIX2PIX_V3_CHECKPOINT`, `CYCLEGAN_CHECKPOINT`. Operator (seed/admin/tes): `OWNER_DATABASE_URL`,
+`TEST_DATABASE_URL`, `OWNER_TEST_DATABASE_URL`, `ENV`, `ADMIN_USERNAME`, `ADMIN_EMAIL`,
+`ADMIN_PHONE`, `ADMIN_PASSWORD`. Lainnya: `JWT_TTL_HOURS`, `ALLOWED_ORIGINS`, `PUBLIC_BASE_URL`,
+`SMTP_*`, `WHATSAPP_*`, `OTP_*`, `TRUSTED_DEVICE_DAYS`. Jumlah thread torch worker: `TORCH_THREADS`.

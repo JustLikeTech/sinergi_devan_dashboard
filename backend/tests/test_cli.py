@@ -5,9 +5,9 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import func, select
 
-from app.cli import create_admin, seed
+from app.cli import create_admin, load_samples, seed
 from app.config import BACKEND_DIR
-from app.models import AppSetting, CameraProfile, HealthClassScheme, ModelVersion, User
+from app.models import AppSetting, CameraProfile, HealthClassScheme, Image, ModelVersion, NdviAnalysis, User
 from app.security import verify_password
 
 SETTING_KEYS = {"max_upload_mb", "max_batch_files", "max_avatar_mb", "default_tile_overlap_px",
@@ -130,9 +130,6 @@ def test_cli_seed_subprocess(pg_engine):
         with pg_engine.begin() as c:
             c.exec_driver_sql("truncate model_versions, health_classes, health_class_schemes, "
                               "camera_profiles, app_settings restart identity cascade")
-    r = subprocess.run([sys.executable, "-m", "app.cli", "load-samples", "x"], cwd=BACKEND_DIR,
-                       capture_output=True, text=True)
-    assert r.returncode == 0 and "belum tersedia (M3)" in r.stdout
 
 
 def test_reseed_preserves_operator_edits(db):
@@ -154,3 +151,24 @@ def test_reseed_preserves_operator_edits(db):
     assert setting.value == 99 and scheme.is_active is True
     if not (BACKEND_DIR / mv.checkpoint_path).is_file():
         assert mv.checkpoint_sha256 == "abc"
+
+
+SAMPLE = BACKEND_DIR.parent / "citra_database" / "D" / "DJI_20260530085954_0001_D.JPG"
+
+
+@pytest.mark.skipif(not SAMPLE.is_file(), reason="sample photo not available")
+def test_load_samples_idempotent(client, db, user, tmp_path):
+    folder = tmp_path / "samples"
+    folder.mkdir()
+    data = SAMPLE.read_bytes()
+    (folder / "a.JPG").write_bytes(data)
+    (folder / "b.JPG").write_bytes(data + b"\0")  # trailing byte: still a JPEG, different sha256
+    (folder / "note.txt").write_text("skip")
+
+    assert load_samples(db, folder, user.username, analyze=True) == (2, 0, 2)
+    assert load_samples(db, folder, user.username, analyze=True) == (0, 2, 0)
+    assert db.scalar(select(func.count()).select_from(Image)) == 2
+    assert db.scalar(select(func.count()).select_from(NdviAnalysis)) == 2
+
+    with pytest.raises(SystemExit, match="tidak ditemukan"):
+        load_samples(db, folder, "nobody", analyze=False)

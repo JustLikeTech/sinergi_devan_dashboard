@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import BACKEND_DIR, get_settings
 from app.models import (AppSetting, CameraProfile, HealthClass, HealthClassScheme, ModelVersion,
-                        User)
+                        NdviAnalysis, User)
 
 SCHEMES = {
     "model_v4_5": ("Model V4.5 (5 kelas)", "Pix2Pix V4 training config", True, [
@@ -161,16 +161,49 @@ def create_admin(db: Session, username: str, email: str, phone: str, password: s
     return user
 
 
+def load_samples(db: Session, folder, username: str, analyze: bool = False) -> tuple[int, int, int]:
+    """Store every *.JPG in `folder` for `username` via the upload service; returns
+    (stored, duplicates, queued). Re-runs add nothing; an image that has an analysis gets no second."""
+    import asyncio
+    from pathlib import Path
+
+    from fastapi import UploadFile
+
+    from app.api.images import store_jpeg
+    from app.services.analyses import queue_analysis
+
+    user = db.scalar(select(User).where(User.username == username))
+    if user is None:
+        raise SystemExit(f"Pengguna '{username}' tidak ditemukan")
+    stored = dupes = queued = 0
+    for path in sorted(p for p in Path(folder).iterdir() if p.suffix.lower() == ".jpg"):
+        with open(path, "rb") as f:
+            img, created = asyncio.run(store_jpeg(db, user, UploadFile(file=f, filename=path.name)))
+        stored, dupes = stored + created, dupes + (not created)
+        if analyze and not db.scalar(select(NdviAnalysis.id).where(NdviAnalysis.image_id == img.id).limit(1)):
+            queue_analysis(db, user, image=img)
+            db.commit()
+            queued += 1
+    return stored, dupes, queued
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("seed", "create-admin"):
         sub.add_parser(name).add_argument("--db", choices=["dev", "test"], default="dev")
-    sub.add_parser("load-samples").add_argument("folder", nargs="?")
+    ls = sub.add_parser("load-samples")
+    ls.add_argument("folder")
+    ls.add_argument("--user", required=True, help="username pemilik foto")
+    ls.add_argument("--analyze", action="store_true", help="antrekan analisis untuk tiap foto")
     args = ap.parse_args(argv)
 
     if args.cmd == "load-samples":
-        print("belum tersedia (M3)")
+        from app.db import SessionLocal
+
+        with SessionLocal() as db:
+            print("Tersimpan %d, duplikat %d, analisis diantre %d"
+                  % load_samples(db, args.folder, args.user, args.analyze))
         return 0
     s = get_settings()
     url = s.owner_test_database_url if args.db == "test" else s.owner_database_url
