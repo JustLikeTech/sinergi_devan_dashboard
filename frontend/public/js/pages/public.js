@@ -1,4 +1,5 @@
 // Entry for Beranda and the legal pages.
+import '../lib/consent.js';
 import { toast } from '../lib/ui.js';
 
 export function verifyToast(search) {
