@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Komponen · Sawahku</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<script src="/js/boot.js"></script>
+<style>
+.demo { display: grid; gap: var(--sp-4); max-width: 40rem; margin: 0 auto; padding: var(--sp-4); }
+.demo section { display: grid; gap: var(--sp-3); }
+.row { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.toast.static { position: static; transform: none; display: inline-block; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Lewati ke isi halaman</a>
+<main id="main" class="demo">
+<h1>Komponen dasar Sawahku</h1>
+<p>Halaman ini hanya untuk pengembang dan tidak terdaftar di mesin pencari.</p>
+
+<section aria-labelledby="k-tombol"><h2 id="k-tombol">Tombol</h2>
+<div class="row">
+<button type="button" class="btn">Utama</button>
+<button type="button" class="btn sec">Sekunder</button>
+<button type="button" class="btn danger">Hapus</button>
+<button type="button" class="btn" disabled>Nonaktif</button>
+<button type="button" class="btn" aria-busy="true">Memproses…</button>
+</div>
+<button type="button" class="btn full"><svg class="ic" aria-hidden="true" focusable="false"><use href="/img/icons.svg#check"/></svg>Selebar penuh</button>
+</section>
+
+<section aria-labelledby="k-kolom"><h2 id="k-kolom">Kolom isian</h2>
+<div><label class="f" for="k-nama">Nama lengkap</label><div class="inp"><input id="k-nama" type="text" autocomplete="name"></div><p class="help">Sesuai kartu identitas.</p></div>
+<div><label class="f" for="k-sandi">Kata sandi</label><div class="inp"><input id="k-sandi" type="password" autocomplete="new-password"><button type="button" class="btn sec" aria-label="Tampilkan kata sandi"><svg class="ic" aria-hidden="true" focusable="false"><use href="/img/icons.svg#eye"/></svg></button></div></div>
+<div><label class="f" for="k-mati">Kolom nonaktif</label><div class="inp"><input id="k-mati" type="text" value="Tidak bisa diubah" disabled></div></div>
+<div><label class="f" for="k-salah">Nama pengguna</label><div class="inp"><input id="k-salah" type="text" value="ab" aria-invalid="true" aria-describedby="k-salah-error"></div><p class="help err" id="k-salah-error">Nama pengguna minimal 3 karakter.</p></div>
+</section>
+
+<section aria-labelledby="k-pilih"><h2 id="k-pilih">Pilihan</h2>
+<label class="chk"><input type="checkbox"> Saya berusia 17 tahun atau lebih</label>
+<label class="chk"><input type="checkbox" disabled> Pilihan nonaktif</label>
+<label class="chk"><input type="checkbox" aria-invalid="true" aria-describedby="k-chk-error"> Setuju dengan ketentuan</label>
+<p class="help err" id="k-chk-error">Anda harus menyetujui ketentuan.</p>
+<fieldset class="seg-wrap"><legend class="f">Mode tampilan</legend>
+<div class="seg">
+<label><input type="radio" name="k-mode" value="amateur" checked><span>Amatir</span></label>
+<label><input type="radio" name="k-mode" value="professional"><span>Profesional</span></label>
+</div></fieldset>
+<fieldset><legend class="f">Mode (nonaktif)</legend>
+<div class="seg">
+<label><input type="radio" name="k-mode2" value="a" checked disabled><span>Amatir</span></label>
+<label><input type="radio" name="k-mode2" value="p" disabled><span>Profesional</span></label>
+</div></fieldset>
+<div class="chk"><input id="k-sw" class="switch" type="checkbox" role="switch"><label for="k-sw">Teks besar</label></div>
+<div class="chk"><input id="k-sw2" class="switch" type="checkbox" role="switch" disabled><label for="k-sw2">Nonaktif</label></div>
+</section>
+
+<section aria-labelledby="k-info"><h2 id="k-info">Kartu, lencana, dan peringatan</h2>
+<div class="card"><h3>Kartu</h3><p>Isi kartu.</p>
+<span class="badge ok">Terverifikasi</span> <span class="badge no">Belum diverifikasi</span></div>
+<div class="alert d" role="alert"><svg class="ic" aria-hidden="true" focusable="false"><use href="/img/icons.svg#alert"/></svg><p>Kata sandi salah.</p></div>
+<div class="alert w"><svg class="ic" aria-hidden="true" focusable="false"><use href="/img/icons.svg#alert"/></svg><p>Sinyal lemah.</p></div>
+<div class="alert i"><svg class="ic" aria-hidden="true" focusable="false"><use href="/img/icons.svg#info"/></svg><p>Foto disimpan utuh tanpa kompresi.</p></div>
+<div class="alert s"><svg class="ic" aria-hidden="true" focusable="false"><use href="/img/icons.svg#check"/></svg><p>Profil tersimpan.</p></div>
+<div class="alert d" hidden><p>Peringatan tersembunyi.</p></div>
+<div class="error-summary" role="alert"><h2>Ada kolom yang perlu diperbaiki</h2><ul><li><a href="#k-salah">Nama pengguna minimal 3 karakter.</a></li></ul></div>
+<div><span class="toast static" role="status">Profil tersimpan.</span></div>
+</section>
+
+<section aria-labelledby="k-tab"><h2 id="k-tab">Tab</h2>
+<div class="tabs">
+<div role="tablist" aria-label="Contoh tab">
+<button type="button" role="tab" id="t1" aria-selected="true" aria-controls="p1">Data diri</button>
+<button type="button" role="tab" id="t2" aria-selected="false" aria-controls="p2" tabindex="-1">Keamanan</button>
+<button type="button" role="tab" id="t3" aria-selected="false" aria-controls="p3" tabindex="-1" disabled>Nonaktif</button>
+</div>
+<div role="tabpanel" id="p1" aria-labelledby="t1" tabindex="0"><p>Isi tab pertama.</p></div>
+<div role="tabpanel" id="p2" aria-labelledby="t2" tabindex="0" hidden><p>Isi tab kedua.</p></div>
+<div role="tabpanel" id="p3" aria-labelledby="t3" tabindex="0" hidden></div>
+</div>
+</section>
+
+<section class="on-dark" aria-labelledby="k-gelap" style="background: var(--c-primary-deep); color: var(--c-on-dark); padding: var(--sp-4); border-radius: var(--r)"><h2 id="k-gelap">Permukaan gelap</h2>
+<p><a href="#k-gelap" style="color: var(--c-on-dark)">Tautan pada latar gelap</a> memakai cincin fokus kuning.</p></section>
+
+<section aria-labelledby="k-dialog"><h2 id="k-dialog">Dialog</h2>
+<dialog class="modal" aria-labelledby="k-dlg-h" open style="position: static; margin: 0; width: auto; height: auto">
+<h2 id="k-dlg-h">Pengaturan cookie</h2><p>Isi dialog.</p>
+<div class="row"><button type="button" class="btn">Simpan</button><button type="button" class="btn sec">Batal</button></div>
+</dialog>
+</section>
+</main>
+</body>
+</html>

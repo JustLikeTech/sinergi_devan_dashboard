@@ -85,7 +85,7 @@ def test_app_file_paths_need_session(client, user):
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?next="), path
     # variants that reach the static mount instead of the guarded route must not find the page
-    for path in ("/APP/segera.html", "/app%5csegera.html", "/app\segera.html", "/lama/%2e%2e/app/segera.html"):
+    for path in ("/APP/segera.html", "/app%5csegera.html", r"/app\segera.html", "/lama/%2e%2e/app/segera.html"):
         r = client.get(path, follow_redirects=False)
         assert r.status_code in (303, 404) and '<main id="main"></main>' not in r.text, path
     client.cookies.set(SESSION_COOKIE, create_session_token(user))
@@ -184,3 +184,10 @@ def test_password_forms_post(file):
         has_pw = any(i["attrs"].get("type") == "password" and f in i["anc"] for i in p.find("input"))
         if has_pw:
             assert f["attrs"].get("method", "").lower() == "post", file
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_boot_script_first(file):
+    first = parse(file).head_scripts[0]
+    assert first.get("src") == "/js/boot.js"
+    assert not {"type", "defer", "async"} & first.keys()

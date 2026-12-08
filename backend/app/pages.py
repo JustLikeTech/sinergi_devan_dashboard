@@ -1,4 +1,4 @@
-"""Route table for the HTML pages in frontend/public (clean URLs, R36).
+"""Route table for the HTML pages (clean URLs, R36): public pages in frontend/public, app pages in frontend/app.
 
 Each row is one URL -> one file. `/app/*` pages need a valid session cookie; without one the
 browser is sent (303) to the login page with `next` set. Anything else falls through to the
@@ -18,7 +18,7 @@ from app.services.sessions import get_optional_user
 
 WEB_ROOT: Path = BACKEND_DIR.parent / "frontend" / "public"
 APP_ROOT: Path = WEB_ROOT.parent / "app"  # outside WEB_ROOT: only the guarded routes below can serve it
-PAGES: dict[str, str] = {"/": "index.html"}
+PAGES: dict[str, str] = {"/": "index.html", "/komponen": "komponen.html"}
 APP_PAGES: dict[str, str] = {"/app/dasbor": "segera.html"}  # relative to APP_ROOT
 REDIRECTS: dict[str, str] = {"/app": "/app/dasbor"}
 

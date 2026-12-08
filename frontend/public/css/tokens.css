@@ -1,0 +1,76 @@
+/* Design tokens (R46-R50). contrast.test.js parses the :root and html.hc blocks below. */
+:root {
+  --c-primary: #1B5E35;
+  --c-primary-deep: #12331F;
+  --c-primary-tint: #E0F0E3;
+  --c-bg: #F6F6F2;
+  --c-surface: #FFFFFF;
+  --c-ink: #212624;
+  --c-muted: #5A625D;
+  --c-line: #D1D6D1;
+  --c-control: #7A827C;
+  --c-focus: #12331F;
+  --c-focus-on-dark: #F0B400;
+  --c-on-dark: #D6E3D9;
+  --c-danger: #A82A1C;
+  --c-danger-bg: #FCE6E1;
+  --c-warn: #8C5C05;
+  --c-warn-bg: #FCF2D6;
+  --c-info: #1F4E79;
+  --c-info-bg: #E4EEF8;
+  --ndvi-ss: #1a9850;
+  --ndvi-sh: #91cf60;
+  --ndvi-ks: #fee08b;
+  --ndvi-rk: #d73027;
+  --ndvi-nv: #8c8c8c;
+
+  --focus-w: 3px;
+
+  --fs-xs: .875rem;
+  --fs-1: 1rem;
+  --fs-2: 1.25rem;
+  --fs-3: 1.5rem;
+  --fs-4: 2rem;
+  --fs-5: 2.5rem;
+
+  --sp-1: .25rem;
+  --sp-2: .5rem;
+  --sp-3: .75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-7: 1.75rem;
+  --sp-8: 2rem;
+  --sp-9: 2.25rem;
+  --sp-10: 2.5rem;
+  --sp-11: 2.75rem;
+  --sp-12: 3rem;
+
+  --r-sm: 6px;
+  --r: 8px;
+  --r-lg: 12px;
+
+  --z-banner: 1100;
+  --z-drawer: 1200;
+  --z-toast: 1400;
+
+  --dur: 150ms;
+
+  --font: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html.hc {
+  --c-ink: #000000;
+  --c-muted: #1F1F1F;
+  --c-bg: #FFFFFF;
+  --c-line: #000000;
+  --c-control: #000000;
+  --c-primary: #0B3B20;
+  --c-focus: #000000;
+  --focus-w: 4px;
+}
+
+.on-dark { --c-focus: var(--c-focus-on-dark); }
+
+html.reduce-motion { --dur: 0ms; }
+@media (prefers-reduced-motion: reduce) { :root { --dur: 0ms; } }
