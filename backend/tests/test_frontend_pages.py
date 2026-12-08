@@ -358,3 +358,30 @@ def test_segera_routes():
 def test_segera_links_lama():
     text = (APP_ROOT / "segera.html").read_text(encoding="utf-8")
     assert 'href="/lama/"' in text and "sedang dibangun" in text
+
+
+def test_profil_route():
+    assert APP_PAGES["/app/profil"] == "profil.html"
+
+
+def test_profil_page_structure():
+    p = parse("app/profil.html")
+    tabs = [t for t in p.find("button") if t["attrs"].get("role") == "tab"]
+    assert any(t["attrs"].get("role") == "tablist" for t in p.tags)
+    assert [(t["text"].strip(), t["attrs"]["aria-controls"]) for t in tabs] == [
+        ("Profil Publik", "profil-publik"), ("Keamanan & Login", "keamanan"), ("Preferensi & Tampilan", "preferensi")]
+    panels = {t["attrs"].get("id") for t in p.tags if t["attrs"].get("role") == "tabpanel"}
+    assert panels == {"profil-publik", "keamanan", "preferensi"}
+    named = {t["attrs"].get("name"): t for t in p.find("input") + p.find("select") + p.find("textarea")}
+    for n in ("full_name", "username", "nickname", "domicile", "bio", "user_type", "company_name"):
+        assert n in named, n
+    assert named["bio"]["tag"] == "textarea" and named["bio"]["attrs"]["maxlength"] == "160"
+    sel = named["user_type"]
+    assert sel["tag"] == "select"
+    opts = [(o["attrs"]["value"], o["text"].strip()) for o in p.find("option") if sel in o["anc"]]
+    assert opts == [("petani", "Petani"), ("kelompok_tani", "Kelompok Tani"), ("mitra_industri", "Mitra Industri")]
+    files = [t for t in p.find("input") if t["attrs"].get("type") == "file"]
+    assert files and files[0]["attrs"]["accept"] == "image/jpeg,image/png,image/webp"
+    labels = {t["text"].strip() for t in p.find("button")}
+    assert {"Simpan Perubahan", "Batal"} <= labels
+    assert (APP_ROOT / "profil.html").read_text(encoding="utf-8").count('src="/js/pages/profil.js"') == 1
