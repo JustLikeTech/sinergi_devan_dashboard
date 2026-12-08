@@ -38,7 +38,7 @@ router = APIRouter(prefix="/api/me", tags=["Profil"])
 
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
 AVATAR_SIZES = (400, 96)
-AVATAR_MAX_PIXELS = 40_000_000  # bigger than any phone photo; checked on the lazy header, before decoding
+AVATAR_MAX_PIXELS = 25_000_000  # above a 24 MP phone photo; checked on the lazy header, before decoding
 
 
 def _profile(u: User) -> dict:

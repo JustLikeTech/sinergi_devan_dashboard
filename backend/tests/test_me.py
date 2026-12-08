@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 
 import pytest
 from PIL import Image as PilImage
+
+PILLOW_DEFAULT_LIMIT = PilImage.MAX_IMAGE_PIXELS  # captured before the app modules are imported
+
 from sqlalchemy import select
 
 from app.config import upload_dir
@@ -218,7 +221,7 @@ def test_delete_request(client, me, db):
 
 def test_avatar_pixel_cap_and_alpha(client, me):
     buf = io.BytesIO()
-    PilImage.new("L", (7000, 7000)).save(buf, "PNG")  # tiny bytes, 49M pixels
+    PilImage.new("L", (5100, 5100)).save(buf, "PNG")  # tiny bytes, 26M pixels
     assert len(buf.getvalue()) < 2 * 1024 * 1024
     r = client.post("/api/me/avatar", files={"file": ("a.png", buf.getvalue(), "image/png")})
     assert (r.status_code, r.json()["code"]) == (422, "avatar_type")
@@ -230,7 +233,7 @@ def test_avatar_pixel_cap_and_alpha(client, me):
 
 
 def test_pillow_global_limit_untouched():
-    assert PilImage.MAX_IMAGE_PIXELS == 89_478_485
+    assert PilImage.MAX_IMAGE_PIXELS == PILLOW_DEFAULT_LIMIT
 
 
 def test_mitra_company_name_cannot_be_blanked(client, db):
