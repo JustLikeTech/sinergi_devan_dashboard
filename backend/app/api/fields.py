@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 from app.services.sessions import get_current_user
 from app.db import get_db
 from app.errors import ApiError
-from app.models import (FarmerGroupMember, Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic,
+from app.models import (FarmerGroupMember, Field, HealthClassScheme, Image, NdviAnalysis, OrthoMosaic,
                         User)
 from app.processing.classify import scheme_classes
 from app.schemas.field import FieldCreate, FieldOut, FieldUpdate, LatestOut, SplitIn
@@ -39,9 +39,7 @@ from app.services.insight import aggregate, descendant_ids, dominant_class, late
 
 router = APIRouter(prefix="/api/fields", tags=["Fields"])
 
-# The old inline classifier uses the thesis thresholds (0 / 0.33 / 0.66), i.e. scheme thesis_4.
-# Analyses store class_breakdown by thesis_4 class code; responses keep the old keys.
-CLASSIFIER_SCHEME = "thesis_4"
+# Responses keep the old class keys; analyses store class_breakdown by scheme class code.
 OLD_CLASS_KEYS = {"non_veg": "rusak", "sparse": "kurang_sehat", "moderate": "sehat",
                   "dense": "sangat_sehat"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -125,39 +123,6 @@ def old_classification(breakdown: list | dict | None) -> dict | None:
     if isinstance(breakdown, list):
         breakdown = {r["class"]: {"pct": r.get("pct"), "ha": r.get("ha")} for r in breakdown}
     return {old: breakdown[code] for old, code in OLD_CLASS_KEYS.items() if code in breakdown}
-
-
-def save_analysis(db: Session, *, user_id: int, field: Field | None, ndvi_source: str,
-                  stats: dict, model_name: str | None = None, image_id: int | None = None,
-                  orthomosaic_id: int | None = None, area_ha: float | None = None,
-                  area_source: str = "none", **paths) -> NdviAnalysis:
-    """Record a finished inline NDVI run (old 4-class stats dict) as an ndvi_analyses row and
-    make it the field's latest. `paths`: overlay_png_path, ndvi_geotiff_path, ndvi_raster_path,
-    overlay_bounds. Inline until M3 moves inference into the worker."""
-    scheme_id = db.scalar(select(HealthClassScheme.id)
-                          .where(HealthClassScheme.code == CLASSIFIER_SCHEME))
-    model_id = model_name and db.scalar(select(ModelVersion.id).where(ModelVersion.name == model_name))
-    if scheme_id is None or (model_name and model_id is None):
-        raise ApiError(503, "Data referensi belum diisi, jalankan: python -m app.cli seed", "reference_missing")
-    now = datetime.now(timezone.utc)
-    analysis = NdviAnalysis(
-        requested_by=user_id, field_id=field.id if field else None, image_id=image_id,
-        orthomosaic_id=orthomosaic_id, ndvi_source=ndvi_source, model_version_id=model_id or None,
-        scheme_id=scheme_id, status="completed" if area_ha else "completed_pct_only",
-        ndvi_mean=stats.get("avg_ndvi", stats.get("mean")),
-        ndvi_min=stats.get("min_ndvi", stats.get("min")),
-        ndvi_max=stats.get("max_ndvi", stats.get("max")),
-        ndvi_std=stats.get("std"), valid_pixels=stats.get("total_px"),
-        total_area_ha=area_ha or None, area_source=area_source,
-        class_breakdown={code: {"pct": stats.get(old), "ha": stats.get(old + "_ha")}
-                         for old, code in OLD_CLASS_KEYS.items()},
-        damaged_pct=stats.get("non_veg"), damaged_ha=stats.get("non_veg_ha"),
-        hotspots=stats.get("damage_hotspots"), started_at=now, finished_at=now, **paths)
-    db.add(analysis)
-    db.flush()
-    if field is not None:
-        field.latest_analysis_id = analysis.id
-    return analysis
 
 
 def _latest_out(row: RowMapping) -> LatestOut | None:

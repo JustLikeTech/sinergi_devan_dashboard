@@ -233,11 +233,9 @@ def run_analysis(db: Session, analysis_id: int, *, heartbeat: Callable[[], None]
     log.info("analysis %s %s in %d ms", analysis_id, a.status, a.duration_ms)
 
 
-def recompute(db: Session, analysis: NdviAnalysis, lower_bounds: dict[str, float] | None) -> None:
-    """Re-class a completed analysis from its stored ndvi.npy with new class lower bounds (None = scheme
-    defaults). No inference. Area, stats and file of the NDVI are unchanged; the overlay goes to a new
-    file name (so cached copies are not shown stale) and the old file is removed. The caller commits."""
-    a = analysis
+def _snapshot(db: Session, a: NdviAnalysis):
+    """-> (ndvi, geo, image) from the analysis's ndvi.npy and, for an orthomosaic, its transform/CRS.
+    ApiError 409 raster_missing when the snapshot or the orthomosaic file is gone."""
     missing = ApiError(409, "Data NDVI untuk analisis ini tidak tersedia lagi. Jalankan analisis ulang.", "raster_missing")
     image = db.get(Image, a.image_id) if a.image_id else None
     geo = None
@@ -250,6 +248,22 @@ def recompute(db: Session, analysis: NdviAnalysis, lower_bounds: dict[str, float
         ndvi = None
     if ndvi is None:
         raise missing
+    return ndvi, geo, image
+
+
+def placed_ndvi(db: Session, a: NdviAnalysis):
+    """-> (ndvi, transform, crs) on a georeferenced grid, or (ndvi, None, None) when the analysis has none.
+    ApiError 409 raster_missing when the snapshot is gone."""
+    ndvi, geo, image = _snapshot(db, a)
+    return _georeferenced_ndvi(ndvi, geo, image) or (ndvi, None, None)
+
+
+def recompute(db: Session, analysis: NdviAnalysis, lower_bounds: dict[str, float] | None) -> None:
+    """Re-class a completed analysis from its stored ndvi.npy with new class lower bounds (None = scheme
+    defaults). No inference. Area, stats and file of the NDVI are unchanged; the overlay goes to a new
+    file name (so cached copies are not shown stale) and the old file is removed. The caller commits."""
+    a = analysis
+    ndvi, geo, image = _snapshot(db, a)
     classes = scheme_classes(db, a.scheme_id, lower_bounds)
     bd = breakdown(ndvi, np.isfinite(ndvi), classes, None if a.total_area_ha is None else float(a.total_area_ha))
     index, transform, crs, _ = _place(bd.class_index, geo, image)
