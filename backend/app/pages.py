@@ -26,6 +26,7 @@ PAGES: dict[str, str] = {
     "/legal/cookie": "legal/cookie.html",
     "/auth/login": "auth/login.html",
     "/auth/verify-code": "auth/verify-code.html",
+    "/auth/register": "auth/register.html",
 }
 APP_PAGES: dict[str, str] = {"/app/dasbor": "segera.html"}  # relative to APP_ROOT
 REDIRECTS: dict[str, str] = {
@@ -33,6 +34,7 @@ REDIRECTS: dict[str, str] = {
     "/tentang": "/#tentang",
     "/layanan": "/#layanan",
     "/kontak": "/#kontak",
+    "/panduan-daftar": "/auth/register#panduan",
 }
 
 router = APIRouter(include_in_schema=False)

@@ -107,5 +107,33 @@
 .otp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0; }
 .linkbtn { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--c-primary); font: inherit; text-decoration: underline; cursor: pointer; }
 
+/* Registrasi Akun: form beside the guide from 1024 px */
+.reg { display: grid; gap: var(--sp-8); padding-block: var(--sp-6); align-items: start; }
+.reg-form { min-width: 0; max-width: 32rem; }
+.reg h1 { margin-top: 0; }
+.reg fieldset { border: 0; margin: 0 0 var(--sp-4); padding: 0; min-width: 0; }
+.reg legend { padding: 0; margin-bottom: var(--sp-1); font-weight: 600; }
+.fld { margin-bottom: var(--sp-3); }
+.fld[hidden] { display: none; }
+.pw-meter { margin: 0 0 var(--sp-1); font-weight: 600; }
+.pw-bar { display: flex; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.pw-bar i { flex: 1; height: .5rem; border-radius: .25rem; background: var(--c-line); }
+.pw-bar[data-level=lemah] i:nth-child(1) { background: var(--c-danger); }
+.pw-bar[data-level=sedang] i:nth-child(-n+2) { background: var(--c-warn); }
+.pw-bar[data-level=kuat] i { background: var(--c-primary); }
+.pw-rules { list-style: none; margin: 0 0 var(--sp-3); padding: 0; }
+.pw-rules li { display: flex; align-items: center; gap: var(--sp-2); }
+.pw-rules li[data-ok=true] { color: var(--c-primary-deep); }
+.pw-rules li[data-ok=false] { color: var(--c-muted); }
+.guide { min-width: 0; padding: var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-surface); }
+.guide h2 { margin-top: 0; }
+.guide details { border-top: 1px solid var(--c-line); padding: var(--sp-2) 0; }
+.guide summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.guide-help { margin: var(--sp-4) 0 0; }
+@media (min-width: 64em) {
+  .reg { grid-template-columns: minmax(0, 32rem) minmax(0, 1fr); }
+  .guide { position: sticky; top: var(--sp-4); }
+}
+
 /* Keeps the last lines clear of the cookie banner (M5a.5 sets body.has-banner) */
 body.has-banner { padding-bottom: var(--banner-h, 12rem); }

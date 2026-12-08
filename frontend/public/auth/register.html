@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Registrasi Akun · Sawahku</title>
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/public.css">
+<script src="/js/boot.js"></script>
+<script type="module" src="/js/pages/register.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Lewati ke isi halaman</a>
+<header class="pub-head">
+<nav class="wrap pub-nav" aria-label="Navigasi utama">
+<a class="logo" href="/"><img src="/img/logo.svg" alt="" width="32" height="32">Sawahku</a>
+<ul class="pub-links">
+<li><a href="/">Beranda</a></li>
+<li><a href="/#tentang">Tentang</a></li>
+<li><a href="/#layanan">Layanan</a></li>
+<li><a href="/auth/register#panduan">Panduan Daftar</a></li>
+<li><a href="/#kontak">Kontak</a></li>
+</ul>
+<div class="pub-acts"><a class="btn sec" href="/auth/login">Masuk</a><a class="btn" href="/auth/register">Daftar</a></div>
+</nav>
+</header>
+<main id="main" class="wrap reg">
+<div class="reg-form">
+<h1>Buat Akun Sawahku</h1>
+<p class="help">Sudah punya akun? <a href="/auth/login">Masuk</a></p>
+<form id="register-form" method="post" action="/auth/register" novalidate>
+<div data-form-alert hidden></div>
+<fieldset class="roles"><legend>Daftar sebagai</legend>
+<label class="chk"><input type="radio" name="user_type" value="petani" checked><span>Petani</span></label>
+<label class="chk"><input type="radio" name="user_type" value="kelompok_tani"><span>Kelompok Tani</span></label>
+<label class="chk"><input type="radio" name="user_type" value="mitra_industri"><span>Mitra Industri</span></label>
+</fieldset>
+<div class="fld" id="g-username">
+<label class="f" for="username">Nama pengguna</label>
+<div class="inp"><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required></div>
+<p class="help" id="username-help">Huruf kecil, angka, titik, atau garis bawah (3-20 karakter).</p>
+<p class="help err" id="username-error" hidden></p>
+</div>
+<div class="fld" hidden id="g-email">
+<label class="f" for="email">Email</label>
+<div class="inp"><input id="email" name="email" type="email" autocomplete="email" required disabled></div>
+<p class="help err" id="email-error" hidden></p>
+</div>
+<div class="fld" hidden id="g-phone">
+<label class="f" for="phone">Nomor WhatsApp</label>
+<div class="inp"><input id="phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" required disabled></div>
+<p class="help" id="phone-help">Contoh: 0812 3456 7890</p>
+<p class="help err" id="phone-error" hidden></p>
+</div>
+<div class="fld" hidden id="g-company_name">
+<label class="f" for="company_name">Nama perusahaan</label>
+<div class="inp"><input id="company_name" name="company_name" type="text" autocomplete="organization" maxlength="150" required disabled></div>
+<p class="help err" id="company_name-error" hidden></p>
+</div>
+<div class="fld" id="g-full_name">
+<label class="f" for="full_name">Nama lengkap</label>
+<div class="inp"><input id="full_name" name="full_name" type="text" autocomplete="name" maxlength="100" required></div>
+<p class="help err" id="full_name-error" hidden></p>
+</div>
+<div class="fld" id="g-password">
+<label class="f" for="password">Kata sandi</label>
+<div class="inp"><input id="password" name="password" type="password" autocomplete="new-password" required></div>
+<p class="help err" id="password-error" hidden></p>
+</div>
+<div class="fld" id="g-age_confirmed">
+<label class="chk"><input type="checkbox" id="age_confirmed" name="age_confirmed"><span>Saya berusia di atas 21 tahun.</span></label>
+<p class="help err" id="age_confirmed-error" hidden></p>
+</div>
+<p class="help">Dengan mendaftar, Anda menyetujui <a href="/legal/ketentuan">Ketentuan Penggunaan</a> dan <a href="/legal/privasi">Kebijakan Privasi</a>.</p>
+<button type="submit" class="btn full" id="submit">Buat Akun</button>
+</form>
+</div>
+<aside id="panduan" class="guide" aria-label="Panduan daftar">
+<h2>Panduan Daftar Langkah demi Langkah</h2>
+<details open><summary>1. Pilih Daftar sebagai</summary><p>Pilih Petani, Kelompok Tani, atau Mitra Industri sesuai peran Anda.</p></details>
+<details><summary>2. Buat nama pengguna</summary><p>Nama pengguna 3-20 karakter: huruf kecil, angka, titik, atau garis bawah. Contoh: budi_tani.</p></details>
+<details><summary>3. Tulis nama lengkap</summary><p>Tulis nama Anda seperti di kartu identitas. Nama ini tampil di profil Anda.</p></details>
+<details><summary>4. Buat kata sandi</summary><p>Kata sandi harus memuat:</p>
+<ul><li>Minimal 8 karakter</li><li>Huruf besar (A–Z)</li><li>Huruf kecil (a–z)</li><li>Angka (0–9)</li><li>Simbol (mis. # ! @)</li></ul></details>
+<details><summary>5. Centang pernyataan usia 21+ lalu tekan Buat Akun</summary><p>Anda harus berusia di atas 21 tahun untuk memakai Sawahku.</p></details>
+<details><summary>6. Khusus Mitra Industri: masukkan kode dari WhatsApp dan buka tautan di email</summary><p>Setelah menekan Buat Akun, kami mengirim kode enam angka ke WhatsApp Anda dan tautan verifikasi ke email Anda. Masukkan kode itu di halaman berikutnya, lalu buka tautan di email.</p></details>
+<div class="alert alert-i guide-help"><p><strong>Butuh bantuan?</strong> Hubungi admin lewat WhatsApp (08.00–16.00 WIB) atau minta bantuan ketua kelompok tani.</p></div>
+</aside>
+</main>
+<footer class="pub-foot on-dark">
+<div class="wrap foot-grid">
+<div><a class="logo" href="/"><img src="/img/logo.svg" alt="" width="32" height="32">Sawahku</a>
+<p>Riset Tugas Akhir: NDVI sintetis dari citra RGB drone untuk sawah di Jember.</p>
+<p class="meta">Hasil analisis adalah perkiraan berbasis kecerdasan buatan.</p></div>
+<nav aria-label="Situs"><h2>Situs</h2><ul>
+<li><a href="/#tentang">Tentang</a></li>
+<li><a href="/#layanan">Layanan</a></li>
+<li><a href="/auth/register#panduan">Panduan Daftar</a></li>
+<li><a href="/#kontak">Kontak</a></li>
+</ul></nav>
+<nav aria-label="Legal"><h2>Legal</h2><ul>
+<li><a href="/legal/privasi">Kebijakan Privasi</a></li>
+<li><a href="/legal/ketentuan">Ketentuan Penggunaan</a></li>
+<li><a href="/legal/cookie">Preferensi Cookie</a></li>
+<li><a href="/#kontak">Bantuan</a></li>
+</ul></nav>
+</div>
+</footer>
+</body>
+</html>

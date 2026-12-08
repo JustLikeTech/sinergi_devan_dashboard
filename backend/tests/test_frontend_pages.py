@@ -285,6 +285,34 @@ def test_verify_page_copy():
         assert term in html, term
 
 
+def test_panduan_daftar_redirect():
+    assert REDIRECTS["/panduan-daftar"] == "/auth/register#panduan"
+
+
+def test_register_page_copy():
+    html = _text("/auth/register")
+    for term in ["Buat Akun Sawahku", "Daftar sebagai", 'value="petani"', 'value="kelompok_tani"', 'value="mitra_industri"',
+                 "Saya berusia di atas 21 tahun.", ">Buat Akun</button>", 'id="panduan"', "Contoh: 0812 3456 7890",
+                 "Hubungi admin lewat WhatsApp (08.00–16.00 WIB) atau minta bantuan ketua kelompok tani"]:
+        assert term in html, term
+    assert re.search(r"Dengan mendaftar, Anda menyetujui\s*<a href=\"/legal/ketentuan\">[^<]*</a>[^<]*<a href=\"/legal/privasi\">", html)
+    p = parse("auth/register.html")
+    names = {t["attrs"].get("name"): t for t in p.find("input")}
+    for n in ["username", "full_name", "password", "email", "phone", "company_name", "age_confirmed"]:
+        assert n in names, n
+    assert names["age_confirmed"]["attrs"]["type"] == "checkbox"
+    assert any("Daftar sebagai" in t["text"] for t in p.find("legend"))
+    assert "Panduan Daftar Langkah demi Langkah" in html
+
+
+def test_register_has_no_birth_date_or_confirm():
+    p = parse("auth/register.html")
+    inputs = p.find("input")
+    assert not [t for t in inputs if t["attrs"].get("type") == "date"]
+    assert len([t for t in inputs if t["attrs"].get("type") == "password"]) == 1
+    assert not [t for t in inputs if t["attrs"].get("name") == "ui_mode"]
+
+
 @pytest.mark.parametrize("path", PUBLIC)
 def test_cookie_banner_loaded(path):
     # public.js and cookie.js import consent.js; auth pages import it directly or through otp/page modules
