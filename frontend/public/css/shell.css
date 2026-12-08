@@ -19,6 +19,7 @@
 .menu-btn { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 2.75rem; min-height: 2.75rem; padding: 0 var(--sp-3); border: 2px solid var(--c-control); border-radius: var(--r); background: var(--c-surface); color: var(--c-ink); font: inherit; font-weight: 600; cursor: pointer; }
 .mode { display: flex; border: 2px solid var(--c-control); border-radius: var(--r); overflow: hidden; }
 .mode button { min-height: 2.75rem; min-width: 2.75rem; padding: 0 var(--sp-3); border: 0; background: var(--c-surface); color: var(--c-ink); font: inherit; cursor: pointer; }
+.mode button[aria-disabled=true] { cursor: not-allowed; opacity: .7; }
 .mode button[aria-pressed=true] { background: var(--c-primary); color: var(--c-surface); font-weight: 700; }
 .av { display: flex; align-items: center; gap: var(--sp-2); min-height: 2.75rem; color: var(--c-ink); text-decoration: none; font-weight: 600; }
 .av img, .av-ini { width: 2.75rem; height: 2.75rem; border-radius: 50%; object-fit: cover; }

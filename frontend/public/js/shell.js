@@ -103,7 +103,7 @@ function modeGroup() {
   const sync = () => {
     for (const b of group.children) {
       b.setAttribute('aria-pressed', String(b.dataset.mode === currentMode()));
-      b.disabled = saving;
+      b.setAttribute('aria-disabled', String(saving)); // stays focusable; setMode ignores clicks while saving
     }
   };
   document.addEventListener('sawahku:mode', sync);
