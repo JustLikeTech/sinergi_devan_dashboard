@@ -24,6 +24,8 @@ PAGES: dict[str, str] = {
     "/legal/privasi": "legal/privasi.html",
     "/legal/ketentuan": "legal/ketentuan.html",
     "/legal/cookie": "legal/cookie.html",
+    "/auth/login": "auth/login.html",
+    "/auth/verify-code": "auth/verify-code.html",
 }
 APP_PAGES: dict[str, str] = {"/app/dasbor": "segera.html"}  # relative to APP_ROOT
 REDIRECTS: dict[str, str] = {

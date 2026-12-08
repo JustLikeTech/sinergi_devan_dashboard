@@ -1,3 +1,5 @@
+import { ApiError, SERVER_MSG } from './api.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function h(tag, attrs = {}, ...children) {
@@ -87,16 +89,20 @@ export function showFieldErrors(form, errors, fieldMap = {}) {
   return links.length;
 }
 
-// Field errors when every one maps to an input; otherwise one alert with err.detail, so the user never sees nothing.
+export const apiErrorText = (err) => (err instanceof ApiError ? err.detail : SERVER_MSG);
+
+// Field errors when every one maps to an input; otherwise one alert with the message, so the user never sees nothing.
 export function showApiError(form, err, fieldMap = {}) {
-  const n = err.errors?.length ? showFieldErrors(form, err.errors, fieldMap) : 0;
-  if (n > 0 && n === err.errors.length) return;
+  clearFieldErrors(form); // a resubmit starts clean
   let el = form.querySelector('[data-form-alert]');
+  if (el) el.hidden = true;
+  const n = err instanceof ApiError && err.errors?.length ? showFieldErrors(form, err.errors, fieldMap) : 0;
+  if (n > 0 && n === err.errors.length) return;
   if (!el) {
     el = h('div', { 'data-form-alert': true, hidden: true });
     form.prepend(el);
   }
-  showAlert(el, 'd', err.detail);
+  showAlert(el, 'd', apiErrorText(err));
 }
 
 export function showAlert(el, kind, title, body = '') {

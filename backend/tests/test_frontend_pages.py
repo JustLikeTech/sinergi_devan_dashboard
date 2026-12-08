@@ -263,3 +263,32 @@ def test_landing_copy():
 
 def test_legal_redirects():
     assert REDIRECTS["/tentang"] == "/#tentang" and REDIRECTS["/layanan"] == "/#layanan" and REDIRECTS["/kontak"] == "/#kontak"
+
+
+def test_login_page_copy():
+    html = _text("/auth/login")
+    for term in ["Masuk ke Sawahku", "Nama pengguna atau email", 'autocomplete="username"', 'autocomplete="current-password"',
+                 ">Masuk</button>", 'href="/auth/forgot-password"', "Lupa kata sandi?", 'href="/auth/register"',
+                 "Sesi Anda berakhir. Silakan masuk kembali.", "Kata sandi berhasil diubah. Silakan masuk."]:
+        assert term in html, term
+    p = parse("auth/login.html")
+    ids = {t["attrs"].get("id"): t for t in p.tags}
+    user = next(t for t in p.find("input") if t["attrs"].get("autocomplete") == "username")
+    assert any(l["attrs"].get("for") == user["attrs"]["id"] and "Nama pengguna atau email" in l["text"] for l in p.find("label"))
+    assert "hidden" in ids["flag-sesi"]["attrs"] and "hidden" in ids["flag-reset"]["attrs"]
+
+
+def test_verify_page_copy():
+    html = _text("/auth/verify-code")
+    for term in ["Verifikasi Kode", "Verifikasi &amp; Masuk", "Percayai perangkat ini selama 30 hari", "Kirim ulang",
+                 "Kirim kode lewat email", "Bukan Anda?", 'href="/auth/login"', "Kembali ke Login", 'id="otp"']:
+        assert term in html, term
+
+
+@pytest.mark.parametrize("path", PUBLIC)
+def test_cookie_banner_loaded(path):
+    # public.js and cookie.js import consent.js; auth pages import it directly or through otp/page modules
+    src = re.search(r'type="module" src="(/js/pages/[^"]+)"', _text(path))
+    assert src, path
+    js = (WEB_ROOT / src.group(1).lstrip("/")).read_text(encoding="utf-8")
+    assert "consent.js" in js, f"{path}: {src.group(1)} does not load consent.js"

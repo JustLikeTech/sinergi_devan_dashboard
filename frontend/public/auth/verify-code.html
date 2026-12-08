@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verifikasi Kode · Sawahku</title>
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/public.css">
+<script src="/js/boot.js"></script>
+<script type="module" src="/js/pages/verify-code.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Lewati ke isi halaman</a>
+<header class="pub-head">
+<nav class="wrap pub-nav" aria-label="Navigasi utama">
+<a class="logo" href="/"><img src="/img/logo.svg" alt="" width="32" height="32">Sawahku</a>
+<ul class="pub-links">
+<li><a href="/">Beranda</a></li>
+<li><a href="/#tentang">Tentang</a></li>
+<li><a href="/#layanan">Layanan</a></li>
+<li><a href="/auth/register#panduan">Panduan Daftar</a></li>
+<li><a href="/#kontak">Kontak</a></li>
+</ul>
+<div class="pub-acts"><a class="btn sec" href="/auth/login">Masuk</a><a class="btn" href="/auth/register">Daftar</a></div>
+</nav>
+</header>
+<div class="auth">
+<aside class="auth-art on-dark" aria-label="Tentang Sawahku">
+<div><h2>Pantau kesehatan padi dari foto drone</h2>
+<p>Unggah foto sawah, lihat peta kesehatan tanaman, dan ketahui petak mana yang perlu perhatian lebih dulu.</p></div>
+<p class="meta">Hasil analisis adalah perkiraan berbasis kecerdasan buatan.</p>
+</aside>
+<main id="main" class="auth-form"><div class="inner">
+<h1>Verifikasi Kode</h1>
+<div id="expired" class="alert alert-w" role="alert" hidden><p><strong>Waktu verifikasi habis. Silakan masuk lagi.</strong> <a href="/auth/login">Kembali ke Login</a></p></div>
+<div id="verify-box" hidden>
+<p id="sent-to"></p>
+<p class="help" id="who" hidden></p>
+<form id="verify-form" method="post" action="/auth/verify-code" novalidate>
+<div data-form-alert hidden></div>
+<div id="otp"></div>
+<label class="chk" id="trust-row" hidden><input type="checkbox" id="trust" name="trust_device"><span>Percayai perangkat ini selama 30 hari</span></label>
+<button type="submit" class="btn full" id="submit">Verifikasi &amp; Masuk</button>
+</form>
+<div class="otp-acts">
+<button type="button" class="btn sec" id="resend">Kirim ulang</button>
+<button type="button" class="btn sec" id="resend-email" hidden>Kirim kode lewat email</button>
+</div>
+<p class="help"><button type="button" class="linkbtn" id="not-me">Bukan Anda?</button></p>
+<p class="help"><a href="/auth/login">Kembali ke Login</a></p>
+</div>
+</div></main>
+</div>
+<footer class="pub-foot on-dark">
+<div class="wrap foot-grid">
+<div><a class="logo" href="/"><img src="/img/logo.svg" alt="" width="32" height="32">Sawahku</a>
+<p>Riset Tugas Akhir: NDVI sintetis dari citra RGB drone untuk sawah di Jember.</p>
+<p class="meta">Hasil analisis adalah perkiraan berbasis kecerdasan buatan.</p></div>
+<nav aria-label="Situs"><h2>Situs</h2><ul>
+<li><a href="/#tentang">Tentang</a></li>
+<li><a href="/#layanan">Layanan</a></li>
+<li><a href="/auth/register#panduan">Panduan Daftar</a></li>
+<li><a href="/#kontak">Kontak</a></li>
+</ul></nav>
+<nav aria-label="Legal"><h2>Legal</h2><ul>
+<li><a href="/legal/privasi">Kebijakan Privasi</a></li>
+<li><a href="/legal/ketentuan">Ketentuan Penggunaan</a></li>
+<li><a href="/legal/cookie">Preferensi Cookie</a></li>
+<li><a href="/#kontak">Bantuan</a></li>
+</ul></nav>
+</div>
+</footer>
+</body>
+</html>

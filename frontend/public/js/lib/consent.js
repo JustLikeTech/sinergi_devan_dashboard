@@ -68,9 +68,12 @@ let banner = null;
 let observer = null;
 function removeBanner() {
   observer?.disconnect();
+  const hadFocus = banner?.contains(document.activeElement);
   banner?.remove();
   banner = null;
   document.body.style.paddingBottom = '';
+  const main = document.getElementById('main');
+  if (hadFocus && main) { main.setAttribute('tabindex', '-1'); main.focus(); } // focus would drop to body otherwise
 }
 
 export function openConsentModal() {
