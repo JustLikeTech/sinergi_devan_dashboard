@@ -5,6 +5,7 @@ from html.parser import HTMLParser
 import pytest
 
 from app import pages
+from app.cli import SETTINGS
 from app.pages import APP_PAGES, APP_ROOT, PAGES, REDIRECTS, WEB_ROOT
 from app.services import codes
 from app.services.sessions import SESSION_COOKIE, create_session_token
@@ -191,3 +192,74 @@ def test_boot_script_first(file):
     first = parse(file).head_scripts[0]
     assert first.get("src") == "/js/boot.js"
     assert not {"type", "defer", "async"} & first.keys()
+
+
+PUBLIC = [p for p in PAGES if p != "/komponen"]
+LEGAL = {"/legal/privasi": "privacy_notice", "/legal/ketentuan": "terms_of_use", "/legal/cookie": "cookie_policy"}
+
+
+def _text(path):
+    return (WEB_ROOT / PAGES[path]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("path", PUBLIC)
+def test_footer_links_on_public_pages(path):
+    hrefs = {t["attrs"].get("href") for t in parse(PAGES[path]).find("a")}
+    assert {"/legal/privasi", "/legal/ketentuan", "/legal/cookie", "/#kontak"} <= hrefs
+
+
+@pytest.mark.parametrize("path", PUBLIC)
+def test_public_head_order(path):
+    html = _text(path)
+    order = ["/css/tokens.css", "/css/base.css", "/css/public.css", "/js/boot.js"]
+    idx = [html.index(f'"{o}"') for o in order]
+    assert idx == sorted(idx)
+
+
+@pytest.mark.parametrize("path", PUBLIC)
+def test_public_nav(path):
+    hrefs = {t["attrs"].get("href") for t in parse(PAGES[path]).find("a")}
+    assert {"/", "/#tentang", "/#layanan", "/auth/register#panduan", "/auth/login", "/auth/register"} <= hrefs
+
+
+@pytest.mark.parametrize("path,key", LEGAL.items())
+def test_legal_pages_show_seed_versions(path, key):
+    html = _text(path)
+    assert SETTINGS["legal_versions"][key] in html and "Terakhir diperbarui" in html
+    for other in set(LEGAL) - {path}:
+        assert f'href="{other}"' in html
+    assert 'aria-current="page"' in html
+
+
+LEGAL_TERMS = {
+    "/legal/privasi": ["UU No. 27 Tahun 2022", "Data yang kami kumpulkan", "Tujuan pemrosesan", "Penyimpanan dan keamanan",
+                       "Berbagi dengan pihak ketiga", "tidak menjual", "Esri", "OpenStreetMap", "WhatsApp", "Hak Anda",
+                       "Kontak pelindungan data", "Unduh data saya", "Minta hapus akun"],
+    "/legal/ketentuan": ["Kelayakan", "21 tahun", "Larangan penggunaan", "Hak kekayaan intelektual", "lisensi non-eksklusif",
+                         "Batasan tanggung jawab", "perkiraan", "Pengakhiran", "Hukum yang berlaku", "musyawarah",
+                         "Pengadilan Negeri Jember"],
+    "/legal/cookie": ["Wajib", "Selalu Aktif", "Fungsional & Preferensi", "Analitik & Kinerja", "Pemasaran & Penargetan"],
+}
+
+
+@pytest.mark.parametrize("path", LEGAL_TERMS)
+def test_legal_pages_cover_required_sections(path):
+    html = _text(path).replace("&amp;", "&")
+    for term in LEGAL_TERMS[path]:
+        assert term in html, f"{path}: {term}"
+
+
+def test_landing_copy():
+    html = _text("/")
+    for term in ["Foto disimpan utuh tanpa kompresi.", "Bila sinyal putus, tekan Coba Lagi.", "di atas 21 tahun",
+                 "Lihat kesehatan padi Anda dari foto drone biasa", "Luas efektif", "contoh",
+                 "Sangat Sehat", "Sehat", "Kurang Sehat", "Rusak", "Non Vegetasi",
+                 "#1a9850", "#91cf60", "#fee08b", "#d73027", "#8c8c8c", "Kontak pengelola akan diumumkan"]:
+        assert term in html, term
+    ids = {t["attrs"].get("id") for t in parse("index.html").tags}
+    assert {"tentang", "layanan", "cara", "kontak", "main"} <= ids
+    assert "Unggahan bisa lanjut" not in html
+
+
+def test_legal_redirects():
+    assert REDIRECTS["/tentang"] == "/#tentang" and REDIRECTS["/layanan"] == "/#layanan" and REDIRECTS["/kontak"] == "/#kontak"

@@ -104,3 +104,18 @@ html[data-cursor=xlarge] :is(input:not([type=checkbox], [type=radio]), textarea)
 html[data-cursor][data-cursor] :is(:disabled, [aria-disabled=true]) { cursor: not-allowed; }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+
+/* Feedback classes used by lib/ui.js. [hidden] always wins over any display rule. */
+[hidden] { display: none !important; }
+.alert-d, .alert-w, .alert-i, .alert-s { display: flex; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-4); border-radius: var(--r); border: 1px solid currentColor; }
+.alert-d { background: var(--c-danger-bg); color: var(--c-danger); }
+.alert-w { background: var(--c-warn-bg); color: var(--c-warn); }
+.alert-i { background: var(--c-info-bg); color: var(--c-info); }
+.alert-s { background: var(--c-primary-tint); color: var(--c-primary-deep); }
+.alert-d > *, .alert-w > *, .alert-i > *, .alert-s > * { margin: 0; color: var(--c-ink); }
+.toast-ok { background: var(--c-primary-deep); }
+.toast-d { background: var(--c-danger); }
+.toast-w { background: var(--c-warn); }
+.toast-i { background: var(--c-info); }
+.offline-banner { position: sticky; top: 0; z-index: var(--z-banner); padding: var(--sp-3) var(--sp-4); background: var(--c-warn-bg); color: var(--c-warn); border-bottom: 2px solid var(--c-warn); font-weight: 600; text-align: center; }
+.error-summary a { display: inline-block; min-height: 2.75rem; line-height: 2.75rem; }

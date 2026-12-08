@@ -18,9 +18,20 @@ from app.services.sessions import get_optional_user
 
 WEB_ROOT: Path = BACKEND_DIR.parent / "frontend" / "public"
 APP_ROOT: Path = WEB_ROOT.parent / "app"  # outside WEB_ROOT: only the guarded routes below can serve it
-PAGES: dict[str, str] = {"/": "index.html", "/komponen": "komponen.html"}
+PAGES: dict[str, str] = {
+    "/": "index.html",
+    "/komponen": "komponen.html",
+    "/legal/privasi": "legal/privasi.html",
+    "/legal/ketentuan": "legal/ketentuan.html",
+    "/legal/cookie": "legal/cookie.html",
+}
 APP_PAGES: dict[str, str] = {"/app/dasbor": "segera.html"}  # relative to APP_ROOT
-REDIRECTS: dict[str, str] = {"/app": "/app/dasbor"}
+REDIRECTS: dict[str, str] = {
+    "/app": "/app/dasbor",
+    "/tentang": "/#tentang",
+    "/layanan": "/#layanan",
+    "/kontak": "/#kontak",
+}
 
 router = APIRouter(include_in_schema=False)
 

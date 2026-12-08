@@ -7,10 +7,128 @@
 <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/public.css">
 <script src="/js/boot.js"></script>
+<script type="module" src="/js/pages/public.js"></script>
 </head>
 <body>
-<h1>Sawahku</h1>
-<p><a href="/lama/">Tampilan lama</a></p>
+<a class="skip" href="#main">Lewati ke isi halaman</a>
+<header class="pub-head">
+<nav class="wrap pub-nav" aria-label="Navigasi utama">
+<a class="logo" href="/"><img src="/img/logo.svg" alt="" width="32" height="32">Sawahku</a>
+<ul class="pub-links">
+<li><a href="/" aria-current="page">Beranda</a></li>
+<li><a href="/#tentang">Tentang</a></li>
+<li><a href="/#layanan">Layanan</a></li>
+<li><a href="/auth/register#panduan">Panduan Daftar</a></li>
+<li><a href="/#kontak">Kontak</a></li>
+</ul>
+<div class="pub-acts"><a class="btn sec" href="/auth/login">Masuk</a><a class="btn" href="/auth/register">Daftar</a></div>
+</nav>
+</header>
+<main id="main">
+<div class="wrap hero">
+<div>
+<span class="eyebrow">Pemantauan padi dengan drone · Jember</span>
+<h1>Lihat kesehatan padi Anda dari foto drone biasa</h1>
+<p class="lead">Unggah foto RGB dari drone, Sawahku mengubahnya menjadi peta NDVI sintetis, lalu menghitung luas padi sehat dalam persen dan hektare. Tanpa kamera multispektral yang mahal.</p>
+<div class="cta"><a class="btn" href="/auth/register">Daftar Gratis</a><a class="btn sec" href="#cara">Lihat Cara Kerja</a></div>
+<p class="meta">Khusus pengguna di atas 21 tahun · 100% Bahasa Indonesia</p>
+</div>
+<div>
+<div class="aerial">
+<svg viewBox="0 0 400 300" role="img" aria-label="Ilustrasi foto udara sawah dengan petak berwarna menurut kesehatan padi">
+<rect width="400" height="300" fill="#e8e4d4"/>
+<rect x="12" y="14" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="88" y="14" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="164" y="14" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="240" y="14" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="316" y="14" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="12" y="84" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="88" y="84" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="164" y="84" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="240" y="84" width="70" height="64" rx="4" fill="#fee08b"/>
+<rect x="316" y="84" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="12" y="154" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="88" y="154" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="164" y="154" width="70" height="64" rx="4" fill="#fee08b"/>
+<rect x="240" y="154" width="70" height="64" rx="4" fill="#d73027"/>
+<rect x="316" y="154" width="70" height="64" rx="4" fill="#8c8c8c"/>
+<rect x="12" y="224" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="88" y="224" width="70" height="64" rx="4" fill="#1a9850"/>
+<rect x="164" y="224" width="70" height="64" rx="4" fill="#91cf60"/>
+<rect x="240" y="224" width="70" height="64" rx="4" fill="#fee08b"/>
+<rect x="316" y="224" width="70" height="64" rx="4" fill="#8c8c8c"/>
+</svg>
+<div class="float"><span>Luas efektif (contoh)</span><strong>78,4%</strong><small>2,51 ha dari 3,20 ha</small></div>
+</div>
+<ul class="legend" aria-label="Kelas kesehatan tanaman">
+<li><i style="background:#1a9850"></i>Sangat Sehat</li>
+<li><i style="background:#91cf60"></i>Sehat</li>
+<li><i style="background:#fee08b"></i>Kurang Sehat</li>
+<li><i style="background:#d73027"></i>Rusak</li>
+<li><i style="background:#8c8c8c"></i>Non Vegetasi</li>
+</ul>
+<p class="meta">Gambar ini hanya contoh, bukan data nyata.</p>
+</div>
+</div>
+
+<section class="band white" aria-label="Keunggulan"><div class="wrap facts">
+<div><b>5 kelas</b><span>kesehatan tanaman, dari Sangat Sehat sampai Non Vegetasi</span></div>
+<div><b>% dan ha</b><span>luas padi efektif dihitung otomatis dari GPS drone</span></div>
+<div><b>24 jam</b><span>situs bisa diakses kapan saja dari HP atau laptop</span></div>
+<div><b>Gratis</b><span>mode Amatir dan Profesional bisa diganti kapan saja</span></div>
+</div></section>
+
+<section class="band" id="cara"><div class="wrap">
+<h2>Cara kerja Sawahku</h2>
+<div class="grid3">
+<article class="card"><span class="step">Langkah 1</span><h3>Terbangkan drone</h3><p>Ambil foto tegak lurus di ketinggian 30 sampai 60 m, pagi hari saat cerah.</p></article>
+<article class="card"><span class="step">Langkah 2</span><h3>Unggah fotonya</h3><p>Pilih foto JPEG atau GeoTIFF langsung dari kartu SD. Foto disimpan utuh tanpa kompresi. Bila sinyal putus, tekan Coba Lagi.</p></article>
+<article class="card"><span class="step">Langkah 3</span><h3>Lihat hasilnya</h3><p>Peta kesehatan padi, 5 kelas warna, dan luas padi sehat dalam % dan ha.</p></article>
+</div></div></section>
+
+<section class="band white" id="layanan"><div class="wrap">
+<h2>Satu akun, dua cara melihat</h2>
+<div class="grid2">
+<article class="card hl"><h3>Mode Amatir</h3><p>Untuk petani mandiri dan kelompok tani.</p><ul><li>Ringkasan besar dan mudah dibaca</li><li>Warna disertai keterangan teks Bahasa Indonesia</li><li>Saran tindakan sederhana per petak</li><li>Ukuran huruf yang nyaman dibaca</li></ul></article>
+<article class="card"><h3>Mode Profesional</h3><p>Untuk mitra tani dan industri pertanian presisi.</p><ul><li>Bar ambang NDVI yang bisa digeser</li><li>Statistik NDVI dan tren</li><li>Diagnostik metadata EXIF dan GPS</li><li>Ekspor data</li></ul></article>
+</div></div></section>
+
+<section class="band" id="tentang"><div class="wrap">
+<h2>Tentang Sawahku</h2>
+<p>Sawahku adalah hasil penelitian Tugas Akhir. Sistem ini mengubah foto RGB dari drone biasa menjadi peta NDVI sintetis dengan kecerdasan buatan, lalu menghitung luas padi sehat untuk sawah di Jember.</p>
+<p>NDVI sintetis adalah perkiraan, bukan hasil pengukuran kamera multispektral. Gunakan sebagai petunjuk awal dan tetap periksa langsung di lahan.</p>
+</div></section>
+
+<section class="band guide"><div class="wrap guide-in">
+<div><h3>Baru pertama kali memakai aplikasi?</h3><p>Ikuti panduan daftar langkah demi langkah, dibuat untuk bapak dan ibu tani.</p></div>
+<a class="btn" href="/auth/register#panduan">Buka Panduan Daftar</a>
+</div></section>
+
+<section class="band" id="kontak"><div class="wrap">
+<h2>Kontak</h2>
+<p class="placeholder">Kontak pengelola akan diumumkan sebelum situs dibuka untuk umum.</p>
+</div></section>
+</main>
+<footer class="pub-foot on-dark">
+<div class="wrap foot-grid">
+<div><a class="logo" href="/"><img src="/img/logo.svg" alt="" width="32" height="32">Sawahku</a>
+<p>Riset Tugas Akhir: NDVI sintetis dari citra RGB drone untuk sawah di Jember.</p>
+<p class="meta">Hasil analisis adalah perkiraan berbasis kecerdasan buatan.</p></div>
+<nav aria-label="Situs"><h2>Situs</h2><ul>
+<li><a href="/#tentang">Tentang</a></li>
+<li><a href="/#layanan">Layanan</a></li>
+<li><a href="/auth/register#panduan">Panduan Daftar</a></li>
+<li><a href="/#kontak">Kontak</a></li>
+</ul></nav>
+<nav aria-label="Legal"><h2>Legal</h2><ul>
+<li><a href="/legal/privasi">Kebijakan Privasi</a></li>
+<li><a href="/legal/ketentuan">Ketentuan Penggunaan</a></li>
+<li><a href="/legal/cookie">Preferensi Cookie</a></li>
+<li><a href="/#kontak">Bantuan</a></li>
+</ul></nav>
+</div>
+</footer>
 </body>
 </html>
