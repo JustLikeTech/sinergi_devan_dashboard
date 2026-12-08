@@ -111,3 +111,75 @@ def test_compare_cyclegan_allowed(client, auth, db):
     a, b = _an(db, f, 1), _an(db, f, 2, source="synthetic_cyclegan")
     r = client.get(f"/api/fields/{f}/compare?a={a.id}&b={b.id}", headers=auth)
     assert r.status_code == 200 and r.json()["b"]["ndvi_source"] == "synthetic_cyclegan"
+
+
+# ---- M4.9 bulk re-analyse -------------------------------------------------------------------------------
+
+def _bulk(client, h, ids):
+    return client.post("/api/fields/bulk/reanalyze", json={"field_ids": ids}, headers=h)
+
+
+def _ortho(db, f, kind="rgb", day=1):
+    from app.models import OrthoMosaic
+    o = OrthoMosaic(owner_id=f.owner_id, field_id=f.id, kind=kind, storage_path="u/o.tif", original_filename="o.tif",
+                    size_bytes=10, sha256=f"{f.id:030x}{day:034x}", captured_at=datetime(2026, 1, day, tzinfo=timezone.utc))
+    db.add(o)
+    db.flush()
+    return o
+
+
+def test_bulk_requeues_latest_source(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    old = _an(db, f, 1)
+    db.get(Field, f).latest_analysis_id = old.id
+    db.flush()
+    r = _bulk(client, auth, [f])
+    assert r.status_code == 202, r.text
+    assert r.json()["skipped"] == [] and r.json()["queued"][0]["field_id"] == f
+    new = db.get(NdviAnalysis, r.json()["queued"][0]["analysis_id"])
+    default = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix", ModelVersion.is_default))
+    assert (new.status, new.image_id, new.ndvi_source, new.model_version_id, new.field_id) == (
+        "queued", old.image_id, "synthetic_pix2pix", default.id, f)
+
+
+def test_bulk_falls_back_to_newest_source(client, auth, db):
+    a, b = _mk(client, auth, "A")["id"], _mk(client, auth, "B", lat=-8.4)["id"]
+    img = _an(db, a, 1)
+    db.delete(img)  # keep only the photo: drop the analysis row
+    db.flush()
+    r = _bulk(client, auth, [a, b]).json()
+    assert [q["field_id"] for q in r["queued"]] == [a]
+    assert r["skipped"] == [{"field_id": b, "code": "no_source", "detail": "Belum ada foto untuk lahan ini."}]
+
+
+def test_bulk_skips_real_ndvi_ortho(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    _ortho(db, db.get(Field, f), kind="ndvi_real")
+    r = _bulk(client, auth, [f]).json()
+    assert r["queued"] == [] and r["skipped"][0]["code"] == "no_source"
+
+
+def test_bulk_skips_already_queued(client, auth, db):
+    f = _mk(client, auth, "A")["id"]
+    _an(db, f, 1, status="queued")
+    r = _bulk(client, auth, [f]).json()
+    assert r["queued"] == []
+    assert r["skipped"] == [{"field_id": f, "code": "already_queued", "detail": "Analisis lahan ini sedang diproses."}]
+
+
+def test_bulk_ownership(client, auth, other, admin, db):
+    f = _mk(client, auth, "A")["id"]
+    _an(db, f, 1)
+    for h in (other, admin):
+        r = _bulk(client, h, [f, 999999])
+        assert r.status_code == 202
+        assert r.json()["queued"] == [] and [s["code"] for s in r.json()["skipped"]] == ["forbidden"] * 2
+    assert db.scalar(select(NdviAnalysis).where(NdviAnalysis.status == "queued")) is None
+
+
+def test_bulk_limits(client, auth, rate_limit_on):
+    f = _mk(client, auth, "A")["id"]
+    assert _bulk(client, auth, list(range(1, 102))).status_code == 422
+    assert _bulk(client, auth, [f, f]).status_code == 422
+    codes = [_bulk(client, auth, [f]).status_code for _ in range(11)]
+    assert codes[10] == 429 and 429 not in codes[:10]

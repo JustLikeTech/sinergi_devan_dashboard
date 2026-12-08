@@ -5,6 +5,7 @@ app/api/field_insight.py: per-field analysis history (included before `fields`)
     GET /api/fields/{id}/timeseries  completed analyses by photo date, CycleGAN included (ndvi_source)
     GET /api/fields/{id}/compare     two completed analyses of the field side by side (a, b)
     GET /api/fields/{id}/drift       NDVI change between two analyses (from, to; default the two newest)
+    POST /api/fields/bulk/reanalyze  re-queue the latest source of each selected field (R28)
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ import numpy as np
 from rasterio.transform import array_bounds
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window, transform as window_transform
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, Field as PField, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
@@ -24,11 +26,13 @@ from app.api.analyses import DONE, _f, _list_item, analysis_out
 from app.api.fields import get_owned_field
 from app.db import get_db
 from app.errors import ApiError
-from app.models import Field, NdviAnalysis, User
+from app.models import Field, Image, NdviAnalysis, OrthoMosaic, User
 from app.processing.area import pixel_area_m2
 from app.processing.classify import scheme_classes
 from app.processing.drift import align_to, compute_ndvi_drift, resize_to_match
 from app.processing.pipeline import placed_ndvi, recency
+from app.services.analyses import queue_analysis
+from app.services.ratelimit import limiter, user_key
 from app.services.sessions import get_current_user
 from app.services.storage import resolve
 
@@ -163,3 +167,60 @@ def field_drift(field_id: int, request: Request, from_id: int | None = Query(Non
         h["bounds"] = _hotspot_bounds(h, tb, cb) if aligned else None
     return {"field_id": field_id, "from_analysis_id": before.id, "to_analysis_id": after.id, "aligned": aligned,
             "warning": " ".join(warnings) or None, "overlap_pct": overlap_pct, "overlap_ha": overlap_ha, **d}
+
+
+class BulkReanalyzeIn(BaseModel):
+    field_ids: list[int] = PField(min_length=1, max_length=100)
+
+    @field_validator("field_ids")
+    @classmethod
+    def _unique(cls, v: list[int]) -> list[int]:
+        if len(set(v)) != len(v):
+            raise ValueError("field_ids harus unik")
+        return v
+
+
+def _latest_source(db: Session, f: Field) -> Image | OrthoMosaic | None:
+    """The source of the field's latest analysis, else its newest linked live photo or ortho."""
+    a = db.get(NdviAnalysis, f.latest_analysis_id) if f.latest_analysis_id else None
+    src = (db.get(Image, a.image_id) if a and a.image_id else
+           db.get(OrthoMosaic, a.orthomosaic_id) if a and a.orthomosaic_id else None)
+    if src is not None and src.deleted_at is None:
+        return src
+    linked = [*db.scalars(select(Image).where(Image.field_id == f.id, Image.deleted_at.is_(None))),
+              *db.scalars(select(OrthoMosaic).where(OrthoMosaic.field_id == f.id, OrthoMosaic.deleted_at.is_(None)))]
+    return max(linked, key=lambda s: (s.captured_at or s.created_at, s.id), default=None)
+
+
+@router.post("/bulk/reanalyze", status_code=202)
+@limiter.limit("10/hour", key_func=user_key)
+def bulk_reanalyze(request: Request, response: Response, body: BulkReanalyzeIn,
+                   user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    queued, skipped = [], []
+
+    def skip(fid: int, code: str, detail: str):
+        skipped.append({"field_id": fid, "code": code, "detail": detail})
+
+    for fid in body.field_ids:
+        f = db.get(Field, fid)
+        # missing, deleted, someone else's and admin-vs-farmer all look alike: no existence oracle
+        if f is None or f.deleted_at is not None or f.owner_id != user.id:
+            skip(fid, "forbidden", "Anda tidak memiliki akses ke lahan ini")
+            continue
+        src = _latest_source(db, f)
+        if src is None or (isinstance(src, OrthoMosaic) and src.kind == "ndvi_real"):
+            skip(fid, "no_source", "Belum ada foto untuk lahan ini.")
+            continue
+        col = NdviAnalysis.image_id if isinstance(src, Image) else NdviAnalysis.orthomosaic_id
+        if db.scalar(select(NdviAnalysis.id).where(
+                NdviAnalysis.field_id == fid, col == src.id, NdviAnalysis.status.in_(("queued", "running"))).limit(1)):
+            skip(fid, "already_queued", "Analisis lahan ini sedang diproses.")
+            continue
+        try:
+            a = queue_analysis(db, user, **({"image": src} if isinstance(src, Image) else {"ortho": src}), field_id=fid)
+        except ApiError as e:
+            skip(fid, e.code, e.detail)
+            continue
+        queued.append({"field_id": fid, "analysis_id": a.id})
+    db.commit()
+    return {"queued": queued, "skipped": skipped}
