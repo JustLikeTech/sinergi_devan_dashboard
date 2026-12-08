@@ -42,6 +42,7 @@ def claim(db: Session, worker_id: str) -> int | None:
                         "WHERE id = (SELECT batch_id FROM ndvi_analyses WHERE id = :id) "
                         "AND started_at IS NULL"), {"id": analysis_id})
     db.commit()
+    db.expire_all()  # raw SQL bypasses the identity map: never serve rows cached from an earlier job
     return analysis_id
 
 

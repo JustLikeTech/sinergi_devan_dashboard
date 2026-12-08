@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.errors import ApiError
-from app.models import HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic, User
+from app.models import HealthClassScheme, Image, ModelVersion, NdviAnalysis, OrthoMosaic, UploadBatch, User
 from app.processing.classify import scheme_classes, validate_lower_bounds
 from app.processing.pipeline import recompute
 from app.schemas.analysis import AnalysisCreate, AnalysisQueued, ThresholdsPatch
@@ -151,8 +151,10 @@ def patch_thresholds(analysis_id: int, body: ThresholdsPatch, request: Request,
     a = _analysis_for(db, analysis_id, current_user, request, write=True)
     a = db.execute(select(NdviAnalysis).where(NdviAnalysis.id == a.id).with_for_update()
                    .execution_options(populate_existing=True)).scalar_one()  # serialise concurrent PATCHes
-    if a.status not in DONE or not a.ndvi_raster_path:
+    if a.status not in DONE:
         raise NOT_READY
+    if not a.ndvi_raster_path:  # snapshots cleared: same code as recompute
+        raise ApiError(409, "Data NDVI untuk analisis ini tidak tersedia lagi. Jalankan analisis ulang.", "raster_missing")
     if body.lower_bounds is not None:
         validate_lower_bounds(scheme_classes(db, a.scheme_id), body.lower_bounds)
     old = a.overlay_png_path
@@ -179,5 +181,8 @@ def retry_analysis(analysis_id: int, request: Request, current_user: User = Depe
     a.status, a.error_message, a.worker_id = "queued", None, None
     a.started_at = a.finished_at = a.duration_ms = None
     a.queued_at = datetime.now(timezone.utc)
+    if a.batch_id is not None:  # finish_batch_if_done closes it again when the rerun ends
+        batch = db.get(UploadBatch, a.batch_id)
+        batch.status, batch.finished_at = "processing", None
     db.commit()
     return {"id": a.id, "status": a.status}

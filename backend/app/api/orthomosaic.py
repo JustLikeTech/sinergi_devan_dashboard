@@ -161,8 +161,9 @@ def _analysis_to_out(a: NdviAnalysis) -> OrthoMosaicOut:
     Its id is the analysis id (the old frontend only keys layers by field_id + type)."""
     return OrthoMosaicOut(
         id=a.id, field_id=a.field_id, name=f"Analisis NDVI #{a.id}", mosaic_type="ndvi",
-        preview_url=_preview_url(a.overlay_png_path), bounds=geom_to_bounds(a.overlay_bounds),
-        width=None, height=None, created_at=a.created_at.isoformat(),
+        preview_url=(f"/api/analyses/{a.id}/overlay" if a.overlay_png_path.startswith("analyses/")
+                     else _preview_url(a.overlay_png_path)),
+        bounds=geom_to_bounds(a.overlay_bounds), width=None, height=None, created_at=a.created_at.isoformat(),
     )
 
 

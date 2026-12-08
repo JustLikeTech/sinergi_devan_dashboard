@@ -304,3 +304,41 @@ def test_legacy_overlay_name_never_deleted(client, db, user, me, tmp_path, fake_
 
 def test_list_status_validated(client, me):
     assert client.get("/api/analyses?status=bogus", headers=me).status_code == 422
+
+
+def test_layer_overlay_url_resolves(client, db, user, me, tmp_path, fake_generator):
+    from geoalchemy2.shape import from_shape
+    from shapely.geometry import box
+    from app.models import Field
+    f = Field(owner_id=user.id, name="Petak L", boundary=from_shape(box(110.4, -7.25, 110.401, -7.249), srid=4326))
+    db.add(f)
+    db.flush()
+    a = completed(client, db, user, me, tmp_path, **georef_cols(db))
+    a.field_id = f.id
+    db.commit()
+    layer = next(m for m in client.get("/api/orthomosaic/", headers=me).json() if m["id"] == a.id)
+    assert layer["preview_url"] == f"/api/analyses/{a.id}/overlay"
+    r = client.get(layer["preview_url"], headers=me)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+
+
+def test_retry_reopens_finished_batch(client, db, user, me, tmp_path, fake_generator):
+    from app.models import UploadBatch
+    b = UploadBatch(owner_id=user.id, code="Batch #2026-12-08-09", status="failed", finished_at=datetime.now(timezone.utc))
+    db.add(b)
+    db.flush()
+    a = completed(client, db, user, me, tmp_path)
+    a.status, a.batch_id = "failed", b.id
+    db.commit()
+    assert client.post(f"/api/analyses/{a.id}/retry", headers=me).status_code == 202
+    db.expire_all()
+    b = db.get(UploadBatch, b.id)
+    assert b.status == "processing" and b.finished_at is None
+
+
+def test_thresholds_after_snapshots_cleared(client, db, user, me, tmp_path, fake_generator):
+    a = completed(client, db, user, me, tmp_path)
+    a.ndvi_raster_path = None
+    db.commit()
+    r = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": None})
+    assert (r.status_code, r.json()["code"]) == (409, "raster_missing")

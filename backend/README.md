@@ -1,7 +1,7 @@
 # Sawah Monitoring System — Backend
 
 Backend API untuk sistem monitoring lahan sawah dan edamame.
-Dibangun dengan **FastAPI** + **SQLite**.
+Dibangun dengan **FastAPI** + **PostgreSQL/PostGIS**.
 
 ---
 
@@ -95,11 +95,10 @@ python -m uvicorn app.main:app --reload
 ```
 backend/
 ├── main.py              ← Entry point FastAPI
-├── database.py          ← Koneksi SQLite
+├── database.py          ← Koneksi PostgreSQL
 ├── requirements.txt     ← Daftar dependencies
 ├── README.md            ← File ini
 ├── .gitignore
-├── data.db              ← Database SQLite (otomatis dibuat)
 ├── routers/             ← Endpoint API (akan diisi di tahap B2+)
 │   └── __init__.py
 └── uploads/             ← Penyimpanan gambar (akan diisi di tahap B5)
@@ -110,7 +109,7 @@ backend/
 
 ## Catatan
 
-- File `data.db` dan isi folder `uploads/` tidak di-commit ke git
+- Isi folder `uploads/` tidak di-commit ke git
   (sudah di-gitignore).
 - Flag `--reload` pada uvicorn artinya server otomatis restart
   saat ada perubahan kode. Jangan pakai di production.
@@ -187,8 +186,10 @@ venv/Scripts/python -m app.worker           # berjalan terus sampai Ctrl+C
 venv/Scripts/python -m app.worker --once    # kosongkan antrean lalu berhenti
 ```
 
-API tidak menjalankan inferensi; analisis hanya berjalan di worker. Beberapa worker
-boleh berjalan bersamaan (satu analisis tidak dikerjakan dua kali). Analisis berstatus
+API tidak menjalankan inferensi; analisis hanya berjalan di worker. Jalankan tepat satu
+proses worker (retry dengan beberapa worker dapat menjalankan satu analisis dua kali; ditunda ke M6).
+Mulai uvicorn dan worker dengan `TMP` dan `TEMP` diarahkan ke folder di drive E: (Starlette menampung
+unggahan besar di folder temp sistem, yang bisa penuh), misalnya `set TMP=E:/tmp` dan `set TEMP=E:/tmp`. Analisis berstatus
 `running` tanpa detak selama 15 menit ditandai `failed` dan bisa diulang lewat `POST /retry`.
 
 ### Memuat foto contoh
