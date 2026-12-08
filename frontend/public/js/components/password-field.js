@@ -13,19 +13,18 @@ const LEVEL = { lemah: 'Lemah', sedang: 'Sedang', kuat: 'Kuat' };
 
 export function enhancePasswordField(input, { rules = true } = {}) {
   const box = input.closest('.inp');
-  const toggle = h('button', { type: 'button', class: 'btn', 'aria-controls': input.id, 'aria-pressed': 'false' }, 'Tampilkan');
+  const toggle = h('button', { type: 'button', class: 'btn', 'aria-controls': input.id }, 'Tampilkan');
   box.append(toggle);
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     toggle.textContent = show ? 'Sembunyikan' : 'Tampilkan';
-    toggle.setAttribute('aria-pressed', String(show));
   });
   if (!rules) return;
 
   const meter = h('p', { id: `${input.id}-meter`, class: 'pw-meter', 'aria-live': 'polite' });
   const bar = h('span', { class: 'pw-bar', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'));
-  const items = RULES.map(([key, label]) => h('li', { 'data-key': key }, icon('x'), label));
+  const items = RULES.map(([key, label]) => h('li', { 'data-key': key }, icon('x'), label, h('span', { class: 'visually-hidden' })));
   const list = h('ul', { id: `${input.id}-rules`, class: 'pw-rules' }, items);
   box.after(meter, bar, list);
 
@@ -41,6 +40,7 @@ export function enhancePasswordField(input, { rules = true } = {}) {
     for (const li of items) {
       const met = ok[li.dataset.key];
       li.dataset.ok = String(met);
+      li.lastChild.textContent = met ? ' (terpenuhi)' : ' (belum terpenuhi)';
       li.firstChild.firstChild.setAttribute('href', `/img/icons.svg#${met ? 'check' : 'x'}`);
     }
   };

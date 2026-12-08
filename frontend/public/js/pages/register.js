@@ -2,7 +2,7 @@
 import '../lib/consent.js';
 import { api, ApiError } from '../lib/api.js';
 import { savePreauth } from '../lib/preauth.js';
-import { fieldsFor, validateField, validateRegister, registerPayload, registerOutcome, takenField } from '../lib/register-flow.js';
+import { fieldsFor, liveError, validateRegister, registerPayload, registerOutcome, takenField } from '../lib/register-flow.js';
 import { enhancePasswordField } from '../components/password-field.js';
 import { h, showFieldErrors, clearFieldErrors, showApiError, setBusy, confirmLeave } from '../lib/ui.js';
 
@@ -50,20 +50,24 @@ if (typeof document !== 'undefined') {
 
   enhancePasswordField(form.password);
 
-  const check = (input) => {
-    if (input.value.trim() === '' && !input.hasAttribute('aria-invalid')) return; // no nagging before the first try
-    setError(input, validateField(input.name, input.value, input.validity.valid));
+  const touched = new Set();
+  const live = (input, blur) => {
+    const msg = liveError(input.name, input.value, input.validity.valid,
+      { touched: touched.has(input.name), blur, invalid: input.hasAttribute('aria-invalid') });
+    if (msg !== undefined) setError(input, msg);
   };
-  for (const name of [...ALL, 'full_name']) {
+  for (const name of [...ALL, 'full_name', 'password']) {
     const input = form[name];
     let t = null;
-    input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => check(input), 300); });
+    input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => live(input, false), 300); });
     input.addEventListener('blur', () => {
       clearTimeout(t);
+      touched.add(name);
       if (name === 'username') input.value = input.value.trim().toLowerCase();
-      check(input);
+      live(input, true);
     });
   }
+  form.age_confirmed.addEventListener('change', () => { if (form.age_confirmed.checked) setError(form.age_confirmed, ''); });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();

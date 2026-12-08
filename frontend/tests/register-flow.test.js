@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldsFor, validateField, validateRegister, registerPayload, registerOutcome, takenField } from '../public/js/lib/register-flow.js';
+import { fieldsFor, validateField, liveError, validateRegister, registerPayload, registerOutcome, takenField } from '../public/js/lib/register-flow.js';
 
 const farmer = { user_type: 'petani', username: 'budi_01', full_name: 'Budi', password: 'Rahasia#123', age_confirmed: true };
 const mitra = { user_type: 'mitra_industri', email: 'a@b.id', phone: '0812 3456 7890', company_name: 'PT Padi', full_name: 'Sari', password: 'Rahasia#123', age_confirmed: true };
@@ -47,4 +47,14 @@ test('registerOutcome and takenField', () => {
   assert.equal(takenField({ code: 'email_taken' }), 'email');
   assert.equal(takenField({ code: 'phone_taken' }), 'phone');
   assert.equal(takenField({ code: 'conflict' }), null);
+});
+
+test('liveError: blur validates empty required fields, typing never nags an untouched field', () => {
+  assert.equal(liveError('full_name', '', true, { touched: false, blur: true }), 'Kolom wajib diisi');
+  assert.match(liveError('username', '', true, { touched: false, blur: true }), /Nama pengguna/);
+  assert.equal(liveError('full_name', '', true, { touched: false, blur: false }), undefined);
+  assert.equal(liveError('full_name', '', true, { touched: true, blur: false }), 'Kolom wajib diisi'); // cleared after touch
+  assert.equal(liveError('full_name', 'Budi', true, { touched: true, blur: true }), null);
+  assert.equal(liveError('full_name', 'Budi', true, { touched: true, blur: false, invalid: true }), null); // error clears
+  assert.equal(liveError('password', 'abc', true, { touched: true, blur: false, invalid: true }), 'Kata sandi belum memenuhi semua syarat');
 });

@@ -128,11 +128,11 @@
 .guide { min-width: 0; padding: var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-surface); }
 .guide h2 { margin-top: 0; }
 .guide details { border-top: 1px solid var(--c-line); padding: var(--sp-2) 0; }
-.guide summary { min-height: 2.75rem; display: flex; align-items: center; font-weight: 600; cursor: pointer; }
+.guide summary { min-height: 2.75rem; display: list-item; padding-block: var(--sp-2); font-weight: 600; cursor: pointer; }
 .guide-help { margin: var(--sp-4) 0 0; }
 @media (min-width: 64em) {
   .reg { grid-template-columns: minmax(0, 32rem) minmax(0, 1fr); }
-  .guide { position: sticky; top: var(--sp-4); }
+  .guide { position: sticky; top: var(--sp-4); max-height: calc(100vh - 2 * var(--sp-4)); overflow-y: auto; }
 }
 
 /* Keeps the last lines clear of the cookie banner (M5a.5 sets body.has-banner) */

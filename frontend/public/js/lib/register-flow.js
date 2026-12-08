@@ -23,6 +23,14 @@ export function validateField(name, value, emailValid = true) {
   return null;
 }
 
+// Message to show while typing/leaving a field; undefined = leave the field alone (never touched, or a clean field while typing).
+export function liveError(name, value, emailValid, { touched, blur, invalid }) {
+  if (!touched && !blur) return undefined;
+  const msg = validateField(name, value, emailValid);
+  if (!blur && !msg && !invalid) return undefined;
+  return msg;
+}
+
 export function validateRegister(v, validity = {}) {
   const names = [...fieldsFor(v.user_type), 'full_name', 'password'];
   const errors = [];
