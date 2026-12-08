@@ -17,6 +17,7 @@ from rasterio.transform import array_bounds
 from rasterio.warp import transform_bounds
 from shapely.geometry import box
 from shapely.ops import transform as shp_transform
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import upload_dir
@@ -148,7 +149,7 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
 
     batch = db.get(UploadBatch, a.batch_id) if a.batch_id else None
     a.ndvi_geotiff_path = None
-    if batch is not None and batch.settings.get("save_geotiff") and geo_ndvi is not None:
+    if batch is not None and (batch.settings or {}).get("save_geotiff") and geo_ndvi is not None:
         with rasterio.open(out_dir / "ndvi.tif", "w", driver="GTiff", height=geo_ndvi.shape[0],
                            width=geo_ndvi.shape[1], count=1, dtype="float32", crs=crs,
                            transform=transform, nodata=np.nan) as ds:
@@ -169,9 +170,18 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     a.error_message = None
     a.finished_at = datetime.now(timezone.utc)
     if field is not None:
+        field = db.execute(select(Field).where(Field.id == field.id).with_for_update()
+                           .execution_options(populate_existing=True)).scalar_one()
         latest = db.get(NdviAnalysis, field.latest_analysis_id) if field.latest_analysis_id else None
-        if latest is None or latest.finished_at is None or latest.finished_at <= a.finished_at:
+        if latest is None or _recency(db, a) >= _recency(db, latest):
             field.latest_analysis_id = a.id
+    db.flush()  # inside the caller's try: a bad value fails this analysis, not the worker
+
+
+def _recency(db: Session, a: NdviAnalysis) -> datetime:
+    """Which analysis describes the field's newest state: the photo's capture time, else queued_at."""
+    source = db.get(Image, a.image_id) if a.image_id else db.get(OrthoMosaic, a.orthomosaic_id)
+    return (source.captured_at if source is not None else None) or a.queued_at
 
 
 def run_analysis(db: Session, analysis_id: int, *, heartbeat: Callable[[], None]) -> None:
@@ -179,6 +189,9 @@ def run_analysis(db: Session, analysis_id: int, *, heartbeat: Callable[[], None]
     before the end, so `heartbeat` may commit its own UPDATE on this session mid-run."""
     t0 = time.monotonic()
     a = db.get(NdviAnalysis, analysis_id)
+    if a is None:
+        log.warning("analysis %s not found", analysis_id)
+        return
     out_dir = upload_dir("analyses") / str(analysis_id)
     try:
         _process(db, a, out_dir, heartbeat)

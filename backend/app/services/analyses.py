@@ -10,6 +10,7 @@ from app.processing.raster import find_band_files
 
 SOURCES = ("synthetic_pix2pix", "synthetic_cyclegan", "real_multispectral")
 MAX_MANUAL_HA = 10000
+REFERENCE_MISSING = "Data referensi belum diisi, jalankan: python -m app.cli seed"
 
 
 def _owned(row, owner_id: int | None, user: User, what: str):
@@ -31,6 +32,8 @@ def _model(db: Session, ndvi_source: str, model_version_id: int | None) -> Model
     else:
         model = db.scalars(select(ModelVersion).where(ModelVersion.family == family)
                            .order_by(ModelVersion.is_default.desc(), ModelVersion.id)).first()
+        if model is None:
+            raise ApiError(503, REFERENCE_MISSING, "reference_missing")
     # CycleGAN is comparison-only: allowed here without being selectable
     if model is None or model.family != family or (family == "pix2pix" and not model.is_selectable):
         raise ApiError(422, "Model tidak tersedia", "invalid_model")
@@ -49,6 +52,9 @@ def queue_analysis(db: Session, user: User, *, image: Image | None = None, ortho
         raise ApiError(422, "Sumber NDVI tidak dikenal", "invalid_source")
     source = (_owned(image, image.uploader_id, user, "Foto") if image is not None
               else _owned(ortho, ortho.owner_id, user, "Ortomosaik"))
+    if ortho is not None and ortho.kind == "ndvi_real" and ndvi_source != "real_multispectral":
+        raise ApiError(422, "Ortomosaik NDVI asli hanya dapat dianalisis sebagai NDVI multispektral",
+                       "invalid_source")
     model = _model(db, ndvi_source, model_version_id)
     if ndvi_source == "real_multispectral":
         has_bands = (find_band_files(image.original_filename) is not None if image is not None
@@ -58,6 +64,8 @@ def queue_analysis(db: Session, user: User, *, image: Image | None = None, ortho
         scheme_id = db.scalar(select(HealthClassScheme.id).where(HealthClassScheme.is_active))
     else:
         scheme_id = model.scheme_id
+    if scheme_id is None:
+        raise ApiError(503, REFERENCE_MISSING, "reference_missing")
 
     explicit = field_id is not None
     field_id = field_id if explicit else source.field_id
@@ -68,7 +76,7 @@ def queue_analysis(db: Session, user: User, *, image: Image | None = None, ortho
         elif field is None or field.deleted_at is not None or field.owner_id != user.id:
             field_id = None  # the source's own field is gone: analyse without one
 
-    if manual_area_ha is not None and not 0 < manual_area_ha <= MAX_MANUAL_HA:
+    if manual_area_ha is not None and (isinstance(manual_area_ha, bool) or not 0 < manual_area_ha <= MAX_MANUAL_HA):
         raise ApiError(422, f"Luas manual harus lebih dari 0 dan paling besar {MAX_MANUAL_HA} ha", "invalid_area")
     tile = 256 if tile_size_px is None else tile_size_px
     if tile not in (model.supported_tile_sizes if model else [256]):

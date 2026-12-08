@@ -131,11 +131,14 @@ def main(argv: list[str] | None = None, session_factory=None) -> None:
             beat.analysis_id = analysis_id
             try:
                 run_analysis(db, analysis_id, heartbeat=beat)
+                batch_id = db.scalar(select(NdviAnalysis.batch_id).where(NdviAnalysis.id == analysis_id))
+                if batch_id is not None:
+                    finish_batch_if_done(db, batch_id)
+            except Exception:  # one bad job must not stop the worker; recover_stale fails a stuck row later
+                log.exception("analysis %s: unexpected worker error", analysis_id)
+                db.rollback()
             finally:
                 beat.analysis_id = None
-            batch_id = db.scalar(select(NdviAnalysis.batch_id).where(NdviAnalysis.id == analysis_id))
-            if batch_id is not None:
-                finish_batch_if_done(db, batch_id)
     finally:
         for s, handler in previous.items():
             signal.signal(s, handler)

@@ -120,13 +120,17 @@ def test_latest_analysis_set(db, user, env, fake_generator):
     f = Field(owner_id=user.id, name="Petak B")
     db.add(f)
     db.flush()
-    img = make_image(db, user, env, field_id=f.id)
-    a1 = run(db, queue_analysis(db, user, image=img))  # field defaults to the image's field
-    assert a1.field_id == f.id and db.get(Field, f.id).latest_analysis_id == a1.id
-    a1.finished_at = datetime.now(timezone.utc) + timedelta(days=1)
-    a2 = run(db, queue_analysis(db, user, image=img))
-    assert a2.status == "completed_pct_only"
-    assert db.get(Field, f.id).latest_analysis_id == a1.id  # a2 finished earlier than a1
+    shot = lambda month: make_image(db, user, env, field_id=f.id,  # noqa: E731
+                                    captured_at=datetime(2026, month, 1, tzinfo=timezone.utc))
+    newer = run(db, queue_analysis(db, user, image=shot(2)))  # field defaults to the image's field
+    assert newer.field_id == f.id and db.get(Field, f.id).latest_analysis_id == newer.id
+    older = run(db, queue_analysis(db, user, image=shot(1)))  # finishes later, photo is older
+    assert older.status == "completed_pct_only"
+    assert db.get(Field, f.id).latest_analysis_id == newer.id
+    newest = run(db, queue_analysis(db, user, image=shot(3)))
+    assert db.get(Field, f.id).latest_analysis_id == newest.id
+    undated = run(db, queue_analysis(db, user, image=make_image(db, user, env, field_id=f.id)))
+    assert db.get(Field, f.id).latest_analysis_id == undated.id  # no capture time: queued_at (now) is newest
 
 
 def test_save_geotiff_only_with_georef(db, user, env, fake_generator):
@@ -161,6 +165,22 @@ def test_unexpected_error_is_generic_failure(db, user, env, monkeypatch, fake_ge
     a = run(db, queue_analysis(db, user, image=make_image(db, user, env)))
     assert a.status == "failed"
     assert a.error_message == "Analisis gagal karena kesalahan sistem. Silakan coba lagi."
+
+
+def test_flush_error_is_failed_and_cleaned(db, user, env, monkeypatch, fake_generator):
+    from app.processing import pipeline
+
+    real = pipeline.breakdown
+
+    def unadaptable(*args, **kwargs):
+        bd = real(*args, **kwargs)
+        bd.rows = [{"class": object()}]  # not JSON-serialisable: fails at flush, not in Python
+        return bd
+
+    monkeypatch.setattr(pipeline, "breakdown", unadaptable)
+    a = run(db, queue_analysis(db, user, image=make_image(db, user, env)))
+    assert a.status == "failed" and a.error_message == pipeline.SYSTEM_ERROR
+    assert not (env / "analyses" / str(a.id)).exists()
 
 
 def test_missing_source_file(db, user, env, fake_generator):
@@ -205,6 +225,7 @@ def test_queue_validation(db, user, env):
     expect(422, "invalid_tile_size", q, image=img, tile_size_px=512)
     expect(422, "invalid_area", q, image=img, manual_area_ha=0)
     expect(422, "invalid_area", q, image=img, manual_area_ha=10001)
+    expect(422, "invalid_area", q, image=img, manual_area_ha=True)
     expect(422, "invalid_thresholds", q, image=img, user_thresholds={"sehat": 0.9})
     other = other_user(db)
     expect(403, "forbidden", lambda **kw: queue_analysis(db, other, **kw), image=img)
@@ -215,6 +236,24 @@ def test_queue_validation(db, user, env):
     expect(404, "not_found", q, image=img, field_id=10 ** 9)
     img.deleted_at = datetime.now(timezone.utc)
     expect(404, "not_found", q, image=img)
+
+
+def test_queue_ndvi_real_ortho_and_missing_reference(db, user, env):
+    from app.models import OrthoMosaic
+
+    ortho = OrthoMosaic(owner_id=user.id, kind="ndvi_real", storage_path="orthomosaics/x.tif",
+                        original_filename="x.tif", size_bytes=1, sha256="0" * 64)
+    db.add(ortho)
+    db.flush()
+    expect(422, "invalid_source", lambda **kw: queue_analysis(db, user, **kw), ortho=ortho)
+    assert queue_analysis(db, user, ortho=ortho, ndvi_source="real_multispectral").model_version_id is None
+    db.execute(HealthClassScheme.__table__.update().values(is_active=False))
+    expect(503, "reference_missing", lambda **kw: queue_analysis(db, user, **kw), ortho=ortho,
+           ndvi_source="real_multispectral")
+    db.execute(ModelVersion.__table__.update().where(ModelVersion.family == "cyclegan")
+               .values(family="pix2pix", is_default=False))
+    expect(503, "reference_missing", lambda **kw: queue_analysis(db, user, **kw),
+           image=make_image(db, user, env), ndvi_source="synthetic_cyclegan")
 
 
 def test_queue_real_uses_active_scheme(db, user, env):

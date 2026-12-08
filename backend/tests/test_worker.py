@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.models import AppSetting, HealthClassScheme, Image, NdviAnalysis, UploadBatch, User
@@ -63,9 +63,10 @@ def test_claim_skips_locked_rows(app_engine):
         first, second = Session(app_engine), Session(app_engine)
         try:
             got1 = first.execute(worker.CLAIM_SQL, {"worker_id": "w1"}).scalar()  # transaction stays open
-            assert got1 is not None
+            assert got1 in ids["rows"]
+            second.execute(text("SET LOCAL lock_timeout = '2s'"))  # a regression fails fast, not hangs
             got2 = worker.claim(second, "w2")
-            assert got2 != got1
+            assert got2 == next(r for r in ids["rows"] if r != got1)
         finally:
             first.rollback()
             first.close()
@@ -124,6 +125,21 @@ def test_worker_once_processes_queue(db, user, env, fake_generator, monkeypatch)
     beat = db.get(AppSetting, "worker_heartbeat").value
     assert beat["worker_id"].endswith(f":{__import__('os').getpid()}")
     datetime.fromisoformat(beat["at"])
+
+
+def test_worker_survives_unexpected_job_error(db, user, env, fake_generator, monkeypatch):
+    calls = []
+
+    def boom(db_, analysis_id, *, heartbeat):
+        calls.append(analysis_id)
+        raise RuntimeError("kaboom")
+
+    monkeypatch.setattr(worker, "run_analysis", boom)
+    monkeypatch.setattr(worker.torch, "set_num_threads", lambda n: None)
+    ids = [make_analysis(db, user, env).id for _ in range(2)]
+    db.commit()
+    worker.main(["--once"], session_factory=lambda: db)
+    assert sorted(calls) == sorted(ids)  # the loop went on after the first failure
 
 
 def test_health_reports_worker(client, db):
