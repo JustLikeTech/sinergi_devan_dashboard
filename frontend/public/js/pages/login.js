@@ -32,14 +32,16 @@ if (typeof document !== 'undefined') {
   function lock(seconds) {
     clearInterval(lockTimer);
     const end = Date.now() + seconds * 1000;
-    const text = h('span', {}, '');
+    const sentence = (left) => `Terlalu banyak percobaan masuk. Coba lagi dalam ${formatCountdown(left)} menit, atau atur ulang kata sandi.`;
+    const timer = h('span', { 'aria-hidden': 'true' }, sentence(seconds));
     const render = () => {
       const left = secondsUntil(end, Date.now());
-      text.textContent = `Terlalu banyak percobaan masuk. Coba lagi dalam ${formatCountdown(left)} menit, atau atur ulang kata sandi.`;
+      timer.textContent = sentence(left); // aria-hidden: the alert is announced once, not every second
       if (left === 0) { clearInterval(lockTimer); submit.disabled = false; }
     };
     showAlert(alertEl, 'd', 'Akun dikunci sementara');
-    alertEl.append(h('p', {}, text, ' ', h('a', { href: '/auth/forgot-password' }, 'Atur ulang kata sandi')));
+    alertEl.append(h('p', {}, h('span', { class: 'visually-hidden' }, sentence(seconds)), timer, ' ',
+      h('a', { href: '/auth/forgot-password' }, 'Atur ulang kata sandi')));
     submit.disabled = true;
     render();
     lockTimer = setInterval(render, 1000);

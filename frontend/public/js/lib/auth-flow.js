@@ -18,7 +18,7 @@ export function verifyView(p) {
   const login = p.purpose === 'login';
   return {
     login,
-    sentTo: `Kode dikirim ke WhatsApp ${p.masked_phone}`,
+    sentTo: p.masked_phone ? `Kode dikirim ke WhatsApp ${p.masked_phone}` : 'Kode dikirim ke WhatsApp Anda',
     who: login ? [p.full_name, p.email].filter(Boolean).join(' · ') : '',
   };
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { savePreauth, loadPreauth, clearPreauth } from '../public/js/lib/preauth.js';
+import { savePreauth, loadPreauth, clearPreauth, patchPreauth } from '../public/js/lib/preauth.js';
 
 const mem = () => {
   const m = new Map();
@@ -29,4 +29,16 @@ test('preauth round trip, expiry, corrupt', () => {
   } finally {
     Date.now = realNow;
   }
+});
+
+test('patchPreauth keeps sent_at', () => {
+  globalThis.sessionStorage = mem();
+  const realNow = Date.now;
+  Date.now = () => 5000;
+  try {
+    savePreauth({ token: 't', just_registered: true });
+    Date.now = () => 9000;
+    patchPreauth({ just_registered: false });
+    assert.deepEqual(loadPreauth(), { token: 't', just_registered: false, sent_at: 5000 });
+  } finally { Date.now = realNow; }
 });

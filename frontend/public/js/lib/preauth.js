@@ -5,6 +5,12 @@ export function savePreauth(data) {
   sessionStorage.setItem(KEY, JSON.stringify({ ...data, sent_at: Date.now() }));
 }
 
+// Updates stored fields without restarting the resend clock (sent_at stays).
+export function patchPreauth(patch) {
+  const p = loadPreauth();
+  if (p) sessionStorage.setItem(KEY, JSON.stringify({ ...p, ...patch }));
+}
+
 export function clearPreauth() {
   sessionStorage.removeItem(KEY);
 }

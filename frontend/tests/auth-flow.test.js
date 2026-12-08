@@ -35,6 +35,7 @@ test('verifyView', () => {
   const v = verifyView({ purpose: 'login', masked_phone: '+62 8** 1234', full_name: 'Sari', email: 'a@b.id' });
   assert.deepEqual(v, { login: true, sentTo: 'Kode dikirim ke WhatsApp +62 8** 1234', who: 'Sari · a@b.id' });
   const p = verifyView({ purpose: 'verify_phone', masked_phone: '+62 8** 1234', full_name: 'Sari' });
+  assert.equal(verifyView({ purpose: 'login' }).sentTo, 'Kode dikirim ke WhatsApp Anda');
   assert.deepEqual(p, { login: false, sentTo: 'Kode dikirim ke WhatsApp +62 8** 1234', who: '' });
 });
 

@@ -2,7 +2,7 @@
 import '../lib/consent.js';
 import { api, ApiError } from '../lib/api.js';
 import { safeNext } from '../lib/validate.js';
-import { loadPreauth, savePreauth, clearPreauth } from '../lib/preauth.js';
+import { loadPreauth, patchPreauth, clearPreauth } from '../lib/preauth.js';
 import { formatCountdown } from '../lib/format.js';
 import { verifyView, verifyRequest, secondsUntil, RESEND_MS } from '../lib/auth-flow.js';
 import { createOtpInput } from '../components/otp-input.js';
@@ -34,9 +34,12 @@ if (typeof document !== 'undefined') {
     if (view.who) { $('who').textContent = view.who; $('who').hidden = false; }
     $('trust-row').hidden = !view.login;
     resendEmail.hidden = !view.login;
-    if (p.just_registered) toast('Akun dibuat. Kode verifikasi dikirim ke nomor HP Anda.');
+    if (p.just_registered) { // once only: a reload must not repeat it
+      toast('Akun dibuat. Kode verifikasi dikirim ke nomor HP Anda.');
+      patchPreauth({ just_registered: false });
+    }
 
-    const otp = createOtpInput($('otp'), { onComplete: () => form.requestSubmit() });
+    const otp = createOtpInput($('otp'), { onComplete: () => form.requestSubmit(), submitOnType: false });
     otp.focus();
 
     const renderResend = () => {
@@ -74,15 +77,23 @@ if (typeof document !== 'undefined') {
 
     const send = (channel) => async () => {
       alertEl.hidden = true;
+      const btn = channel === 'email' ? resendEmail : resend;
+      let sent = false;
+      setBusy(btn, true);
       try {
         const res = await api('/api/auth/code/resend', { method: 'POST', json: { channel }, token: p.token });
         toast(`Kode terkirim ke ${res.destination}`);
-        savePreauth(p); // stamps a fresh sent_at
-        p = loadPreauth() ?? p;
-        startCountdown();
+        sent = true;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) { expire(); return; }
         showApiError(form, err);
+      } finally {
+        setBusy(btn, false);
+      }
+      if (sent) {
+        patchPreauth({ sent_at: Date.now() });
+        p = loadPreauth() ?? { ...p, sent_at: Date.now() };
+        startCountdown();
       }
     };
     resend.addEventListener('click', send('whatsapp'));
