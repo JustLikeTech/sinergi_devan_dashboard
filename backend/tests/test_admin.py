@@ -92,13 +92,20 @@ def test_audit_log_list(client, db, admin, farmer):
 
 
 @pytest.mark.parametrize("key,value,ok", [
-    ("dashboard_alert_rules", {"damaged_pct_above": 20}, True),
+    ("dashboard_alert_rules", {"damaged_pct_above": 20}, False),
     ("dashboard_alert_rules", {"damaged_pct_above": 101}, False),
     ("dashboard_alert_rules", {"damaged_pct_above": "x"}, False),
     ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2}, True),
-    ("lockout", {"max_failures": 0}, False),
-    ("otp", {"ttl_seconds": 300}, True),
-    ("otp", {"ttl_seconds": 1.5}, False),
+    ("lockout", {"max_failures": 0, "window_minutes": 10, "lock_minutes": 2}, False),
+    ("lockout", {"max_failures": 10**30, "window_minutes": 10, "lock_minutes": 2}, False),
+    ("lockout", {"max_failures": 3, "window_minutes": 10}, False),
+    ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2, "typo_key": 1}, False),
+    ("otp", {"ttl_seconds": 300, "resend_seconds": 60, "max_sends_per_hour": 5}, True),
+    ("otp", {"ttl_seconds": 1.5, "resend_seconds": 60, "max_sends_per_hour": 5}, False),
+    ("otp", {"ttl_seconds": 30, "resend_seconds": 60, "max_sends_per_hour": 5}, False),
+    ("trusted_device_days", 90, True), ("trusted_device_days", 91, False),
+    ("dashboard_alert_rules", {"damaged_pct_above": 20, "damaged_pct_increase": 10}, True),
+    ("dashboard_alert_rules", {"damaged_pct_above": 20, "x": 1}, False),
     ("max_upload_mb", 30, True), ("max_upload_mb", 31, False), ("max_upload_mb", 0, False),
     ("max_upload_mb", True, False),
     ("max_batch_files", 50, True), ("max_batch_files", 51, False),
@@ -110,8 +117,13 @@ def test_audit_log_list(client, db, admin, farmer):
     ("map_tile_url", {"a": {"url": "https://x.id/{z}/{x}/{y}.png"}}, True),
     ("map_tile_url", {"url": "http://x.id/t"}, False),
     ("map_tile_url", {"a": {"name": "x"}}, False),
-    ("legal_versions", {"privacy_notice": "2027-01-01"}, True),
-    ("legal_versions", {"privacy_notice": 1}, False),
+    ("legal_versions", {"privacy_notice": "2027-01-01", "terms_of_use": "a", "cookie_policy": "b"}, True),
+    ("legal_versions", {"privacy_notice": "2027-01-01"}, False),
+    ("legal_versions", {"privacy_notice": 1, "terms_of_use": "a", "cookie_policy": "b"}, False),
+    ("legal_versions", {"privacy_notice": "x" * 33, "terms_of_use": "a", "cookie_policy": "b"}, False),
+    ("legal_versions", {"privacy_notice": "", "terms_of_use": "a", "cookie_policy": "b"}, False),
+    ("map_tile_url", {"url": "javascript:alert(1)"}, False),
+    ("map_tile_url", {"url": "ftp://x.id/t"}, False),
 ])
 def test_setting_validation(client, db, admin, key, value, ok):
     r = client.put(f"/api/admin/settings/{key}", json={"value": value}, headers=_h(admin))
@@ -122,6 +134,36 @@ def test_setting_validation(client, db, admin, key, value, ok):
     else:
         assert r.status_code == 422 and r.json()["code"] == "setting_invalid"
         assert not _actions(db, "setting_change")
+
+
+@pytest.mark.parametrize("raw", ['{"damaged_pct_above": NaN, "damaged_pct_increase": 1}',
+                                 '{"damaged_pct_above": Infinity, "damaged_pct_increase": 1}'])
+def test_setting_rejects_nan_infinity(client, admin, raw):
+    r = client.put("/api/admin/settings/dashboard_alert_rules", content='{"value": ' + raw + "}",
+                   headers={**_h(admin), "Content-Type": "application/json"})
+    assert r.status_code == 422 and r.json()["code"] == "setting_invalid"
+
+
+def test_setting_change_audit_has_from_to(client, db, admin):
+    client.put("/api/admin/settings/max_upload_mb", json={"value": 10}, headers=_h(admin))
+    d = _actions(db, "setting_change")[0].details
+    assert (d["key"], d["from"], d["to"]) == ("max_upload_mb", 30, 10)
+
+
+def test_list_users_q_escapes_wildcards_and_page_bound(client, db, admin, farmer):
+    _user(db, username="a_b", full_name="Ab")
+    assert client.get("/api/admin/users?q=%25", headers=_h(admin)).json()["total"] == 0
+    assert client.get("/api/admin/users?q=a_b", headers=_h(admin)).json()["total"] == 1
+    assert client.get("/api/admin/users?q=a%5Cb", headers=_h(admin)).json()["total"] == 0
+    assert client.get("/api/admin/users?page=10001", headers=_h(admin)).status_code == 422
+    assert client.get("/api/admin/audit-logs?page=10001", headers=_h(admin)).status_code == 422
+
+
+def test_pending_user_cannot_be_activated(client, db, admin):
+    p = _user(db, username="tunda", status="pending")
+    r = client.patch(f"/api/admin/users/{p.id}", json={"status": "active"}, headers=_h(admin))
+    assert r.status_code == 400 and r.json()["code"] == "status_invalid"
+    assert db.get(User, p.id).status == "pending"
 
 
 def test_setting_unknown_key_404(client, admin):

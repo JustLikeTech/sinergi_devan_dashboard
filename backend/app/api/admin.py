@@ -54,7 +54,7 @@ def _user_row(u: User) -> dict:
 
 @router.get("/users")
 def list_users(status: str | None = None, user_type: str | None = None, q: str | None = None,
-               page: int = Query(1, ge=1), limit: int = Query(20, ge=1, le=100),
+               page: int = Query(1, ge=1, le=10000), limit: int = Query(20, ge=1, le=100),
                db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.id)
     if status:
@@ -62,8 +62,8 @@ def list_users(status: str | None = None, user_type: str | None = None, q: str |
     if user_type:
         stmt = stmt.where(User.user_type == user_type)
     if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(User.username.ilike(like), User.full_name.ilike(like), User.email.ilike(like)))
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        stmt = stmt.where(or_(*(c.ilike(like, escape="\\") for c in (User.username, User.full_name, User.email))))
     return _page(db, stmt, page, limit, _user_row)
 
 
@@ -90,6 +90,8 @@ def update_user(user_id: int, body: UserPatch, request: Request, db: Session = D
         old = getattr(target, field)
         if new is None or new == old:
             continue
+        if field == "status" and not (new == "suspended" or old == "suspended"):
+            raise ApiError(400, "Status pengguna ini tidak dapat diubah ke aktif", "status_invalid")
         setattr(target, field, new)
         audit(db, action, actor_id=admin.id, entity="user", entity_id=target.id,
               details={"from": old, "to": new}, request=request)
@@ -115,7 +117,7 @@ def user_fields(user_id: int, request: Request, db: Session = Depends(get_db),
 
 
 @router.get("/audit-logs")
-def audit_logs(action: str | None = None, actor_id: int | None = None, page: int = Query(1, ge=1),
+def audit_logs(action: str | None = None, actor_id: int | None = None, page: int = Query(1, ge=1, le=10000),
                limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db),
                admin: User = Depends(require_admin)):
     stmt = select(AuditLog).order_by(AuditLog.id.desc())
@@ -139,23 +141,30 @@ def _tile_layers_ok(v: Any) -> bool:
                                 and x["url"].startswith("https://") for x in layers)
 
 
-def _positive_ints(v: Any) -> bool:
-    return isinstance(v, dict) and bool(v) and all(_is_int(x) for x in v.values())
+def _bounded(spec: dict[str, tuple[int, int]]):
+    """Exactly these keys, each an int within its (lo, hi)."""
+    return lambda v: isinstance(v, dict) and set(v) == set(spec) and all(
+        _is_int(v[k], lo, hi) for k, (lo, hi) in spec.items())
+
+
+LEGAL_KEYS = {"privacy_notice", "terms_of_use", "cookie_policy"}
 
 
 SETTING_RULES = {
-    "dashboard_alert_rules": lambda v: isinstance(v, dict) and bool(v) and all(
-        type(x) in (int, float) and 0 <= x <= 100 for x in v.values()),
-    "lockout": _positive_ints,
-    "otp": _positive_ints,
-    "trusted_device_days": _is_int,
+    "dashboard_alert_rules": lambda v: isinstance(v, dict) and set(v) == {
+        "damaged_pct_above", "damaged_pct_increase"} and all(
+        type(x) in (int, float) and 0 <= x <= 100 for x in v.values()),  # NaN/inf fail the range test
+    "lockout": _bounded({"max_failures": (1, 20), "window_minutes": (1, 1440), "lock_minutes": (1, 1440)}),
+    "otp": _bounded({"ttl_seconds": (60, 900), "resend_seconds": (30, 600), "max_sends_per_hour": (1, 20)}),
+    "trusted_device_days": lambda v: _is_int(v, 1, 90),
     "max_upload_mb": lambda v: _is_int(v, 1, 30),
     "max_batch_files": lambda v: _is_int(v, 1, 50),
     "max_avatar_mb": lambda v: _is_int(v, 1, 2),
     "default_tile_overlap_px": lambda v: _is_int(v, 0, 128),
     "maintenance_message": lambda v: v is None or isinstance(v, str),
     "map_tile_url": _tile_layers_ok,
-    "legal_versions": lambda v: isinstance(v, dict) and bool(v) and all(isinstance(x, str) for x in v.values()),
+    "legal_versions": lambda v: isinstance(v, dict) and set(v) == LEGAL_KEYS and all(
+        isinstance(x, str) and 0 < len(x) <= 32 for x in v.values()),
 }
 
 
@@ -183,9 +192,9 @@ def put_setting(key: str, body: SettingIn, request: Request, db: Session = Depen
     rule = SETTING_RULES.get(key)
     if rule is None or not rule(body.value):
         raise ApiError(422, "Nilai pengaturan tidak valid", "setting_invalid")
+    audit(db, "setting_change", actor_id=admin.id, entity="app_setting", details={"key": key, "from": row.value, "to": body.value}, request=request)
     row.value = body.value
     row.updated_by = admin.id
-    audit(db, "setting_change", actor_id=admin.id, entity="app_setting", details={"key": key}, request=request)
     db.commit()
     return {"key": row.key, "value": row.value, "updated_at": row.updated_at}
 
