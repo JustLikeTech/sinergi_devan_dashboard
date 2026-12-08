@@ -98,12 +98,6 @@
 /* Masuk and Verifikasi Kode */
 .auth-form h1 { margin-top: 0; }
 .auth-form .gap { height: var(--sp-3); }
-.otp { border: 0; margin: var(--sp-4) 0; padding: 0; min-width: 0; }
-.otp legend { padding: 0; margin-bottom: var(--sp-2); font-weight: 600; }
-.otp-row { display: flex; gap: var(--sp-2); }
-.otp-box { flex: 1 1 0; min-width: 2.75rem; max-width: 3.5rem; min-height: 3.25rem; padding: 0; border: 2px solid var(--c-control); border-radius: var(--r); background: var(--c-surface); color: inherit; font: inherit; font-size: var(--fs-3); font-weight: 700; text-align: center; }
-.otp-box:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
-.otp-box[aria-invalid=true] { border-color: var(--c-danger); }
 .otp-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0; }
 .linkbtn { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--c-primary); font: inherit; text-decoration: underline; cursor: pointer; }
 

@@ -19,7 +19,7 @@ function paint(canvas, bmp, rect, px) {
 }
 
 function slider(id, label, min, max, value) {
-  const input = h('input', { id, type: 'range', min, max, step: 0.01, value });
+  const input = h('input', { id, type: 'range', min, max, step: 0.05, value });
   return { input, row: h('div', { class: 'fld' }, h('label', { class: 'f', for: id }, label), input) };
 }
 

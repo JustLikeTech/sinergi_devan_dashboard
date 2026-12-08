@@ -126,8 +126,9 @@ async function main() {
     }
   });
   $('avatar-remove').addEventListener('click', async (e) => {
+    const btn = e.currentTarget; // null after the first await
     avatarError.hidden = true;
-    setBusy(e.currentTarget, true);
+    setBusy(btn, true);
     try {
       await api('/api/me/avatar', { method: 'DELETE' });
       setAvatar(null);
@@ -135,8 +136,8 @@ async function main() {
     } catch (err) {
       avatarFail(apiErrorText(err));
     } finally {
-      setBusy(e.currentTarget, false);
-      e.currentTarget.hidden = !profile.avatar_url;
+      setBusy(btn, false);
+      btn.hidden = !profile.avatar_url;
     }
   });
 

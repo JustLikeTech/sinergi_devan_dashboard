@@ -65,8 +65,3 @@ dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
 .crop-canvas { display: block; width: 17.5rem; max-width: 100%; aspect-ratio: 1; margin: 0 auto var(--sp-4); border-radius: 50%; background: var(--c-line); }
 dialog.modal { overflow-y: auto; }
 
-.otp { border: 0; margin: var(--sp-4) 0; padding: 0; min-width: 0; }
-.otp legend { padding: 0; margin-bottom: var(--sp-2); font-weight: 600; }
-.otp-row { display: flex; gap: var(--sp-2); }
-.otp-box { flex: 1 1 0; min-width: 2.75rem; max-width: 3.5rem; min-height: 3.25rem; padding: 0; border: 2px solid var(--c-control); border-radius: var(--r); background: var(--c-surface); color: inherit; font: inherit; font-size: var(--fs-3); font-weight: 700; text-align: center; }
-.otp-box:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
