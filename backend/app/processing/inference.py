@@ -300,11 +300,18 @@ def load_generator(model: ModelVersion) -> NdviGenerator:
     path = (BACKEND_DIR / model.checkpoint_path).resolve()  # absolute paths win over BACKEND_DIR
     if not path.is_file():
         raise PipelineError("model_missing")
-    key = (model.name, model.checkpoint_sha256 or str(path))
+    key = (model.name, model.checkpoint_sha256 or str(path), path.stat().st_mtime_ns)  # replaced file reloads
     if key not in _cache:
         torch.set_num_threads(get_settings().torch_threads)
         loader = _load_pix2pix if model.family == "pix2pix" else _load_cyclegan
-        _cache[key] = loader(path)
+        try:
+            gen = loader(path)
+        except Exception:
+            logger.exception("checkpoint could not be loaded: %s (%s)", model.name, path.name)
+            raise PipelineError("model_missing") from None
+        for old in [k for k in _cache if k[0] == model.name]:  # drop the replaced checkpoint's weights
+            del _cache[old]
+        _cache[key] = gen
         logger.info("generator loaded: %s (%s)", model.name, path.name)
     return _cache[key]
 

@@ -13,6 +13,7 @@ Skema database dibuat oleh Alembic (`alembic upgrade head`), bukan di sini.
 """
 
 import logging
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,6 +27,7 @@ from app.db import get_db
 from app.errors import install_error_handlers
 from app.logmask import TokenMaskFilter
 from app.middleware import RequestIdMiddleware
+from app.services.appsettings import get_setting
 from app.services.ratelimit import limiter
 
 VERSION = "0.5.0"
@@ -60,9 +62,20 @@ for module in (auth, me, consents, admin, reference, fields, images, orthomosaic
 
 @app.get("/api/health")
 def health_check(db: Session = Depends(get_db)):
-    """Server dan database hidup: {"status": "ok", "db": "ok", "version": ...}."""
+    """Server dan database hidup: {"status": "ok", "db": "ok", "version": ..., "worker": ok|stale|none}."""
     db.execute(text("SELECT 1"))
-    return {"status": "ok", "db": "ok", "version": VERSION}
+    return {"status": "ok", "db": "ok", "version": VERSION, "worker": _worker_state(db)}
+
+
+def _worker_state(db: Session) -> str:
+    beat = get_setting(db, "worker_heartbeat")
+    if not isinstance(beat, dict) or not beat.get("at"):
+        return "none"
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(beat["at"])
+    except (TypeError, ValueError):
+        return "stale"
+    return "ok" if age <= timedelta(seconds=90) else "stale"
 
 
 # Mounted last so every /api route above wins over the static catch-all.

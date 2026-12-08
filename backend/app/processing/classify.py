@@ -56,7 +56,10 @@ def validate_lower_bounds(classes: list[ClassDef], lower_bounds: dict[str, float
     for code, value in lower_bounds.items():
         if code not in known:
             bad(f"Kelas '{code}' tidak dikenal.")
-        if not isinstance(value, (int, float)) or not math.isfinite(value) or not -1 <= value <= 1:
+        if code == classes[-1].code:  # scheme_classes pins the lowest class at -1
+            bad(f"Batas bawah kelas '{code}' selalu -1 dan tidak dapat diubah.")
+        if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+                or not -1 <= value <= 1):
             bad(f"Batas kelas '{code}' harus berada di antara -1 dan 1.")
     los = [float(lower_bounds.get(c.code, c.lo)) for c in classes]
     if any(a <= b for a, b in zip(los, los[1:])):

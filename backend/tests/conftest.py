@@ -127,3 +127,29 @@ def rate_limit_on():
     finally:
         limiter.enabled = False
         limiter.reset()
+
+
+class FakeGenerator:
+    """Fixed NDVI ramp across each tile's columns (0.9 -> -0.9): every model_v4_5 class appears."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def predict_tile(self, batch):
+        import numpy as np
+
+        self.calls += 1
+        n, _, t, _ = batch.shape
+        return np.broadcast_to(np.linspace(0.9, -0.9, t, dtype=np.float32), (n, t, t)).copy()
+
+
+@pytest.fixture
+def fake_generator():
+    from app.processing import inference
+
+    gen = FakeGenerator()
+    inference.set_generator_override(gen)
+    try:
+        yield gen
+    finally:
+        inference.set_generator_override(None)

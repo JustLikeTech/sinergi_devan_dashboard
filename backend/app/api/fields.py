@@ -110,10 +110,13 @@ def derive_health(ndvi: float | None) -> str:
     return "broken"
 
 
-def old_classification(breakdown: dict | None) -> dict | None:
-    """class_breakdown {thesis_4 code: {pct, ha}} -> old {non_veg: {pct, ha}, ...}."""
+def old_classification(breakdown: list | dict | None) -> dict | None:
+    """class_breakdown (pipeline list of rows, or the inline {code: {pct, ha}} dict) ->
+    old {non_veg: {pct, ha}, ...}."""
     if not breakdown:
         return None
+    if isinstance(breakdown, list):
+        breakdown = {r["class"]: {"pct": r.get("pct"), "ha": r.get("ha")} for r in breakdown}
     return {old: breakdown[code] for old, code in OLD_CLASS_KEYS.items() if code in breakdown}
 
 

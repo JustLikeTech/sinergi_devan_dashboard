@@ -61,6 +61,11 @@ def ndvi_from_bands(nir: np.ndarray, red: np.ndarray) -> np.ndarray:
         return np.where(denom != 0, (nir - red) / denom, np.nan).astype(np.float32)
 
 
+def _is_tif(name: str) -> bool:
+    """Band rasters only: skips sidecars such as *.aux.xml."""
+    return os.path.splitext(name)[1].lower() in (".tif", ".tiff")
+
+
 def _find_band(base: str, suffix: str) -> Path | None:
     """<stem>_<suffix>.* in citra_database (root or one folder deep); else nearest 14-digit timestamp within 60 s."""
     dirs = [CITRA_DB_DIR] + [d for d in CITRA_DB_DIR.glob("*") if d.is_dir()] if CITRA_DB_DIR.is_dir() else []
@@ -68,6 +73,7 @@ def _find_band(base: str, suffix: str) -> Path | None:
         hits = glob.glob(os.path.join(glob.escape(str(d)), f"{glob.escape(base)}_{suffix}.*"))
         hits = hits or [f for f in map(str, d.iterdir())
                         if os.path.basename(f).lower().startswith(f"{base}_{suffix}.".lower())]
+        hits = sorted(h for h in hits if _is_tif(h))
         if hits:
             return Path(hits[0])
     ts = re.search(r"\d{14}", base)
@@ -79,9 +85,9 @@ def _find_band(base: str, suffix: str) -> Path | None:
         return None
     best, best_delta = None, float("inf")
     for d in dirs:
-        for f in d.iterdir():
+        for f in sorted(d.iterdir()):
             m = re.search(r"\d{14}", f.name)
-            if not m or f"_{suffix}." not in f.name.upper() + ".":
+            if not m or not _is_tif(f.name) or f"_{suffix}." not in f.name.upper() + ".":
                 continue
             try:
                 delta = abs((datetime.strptime(m.group(), "%Y%m%d%H%M%S") - target).total_seconds())
