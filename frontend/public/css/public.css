@@ -5,7 +5,8 @@
 .band h2 { font-size: var(--fs-3); }
 .eyebrow { display: inline-block; margin-bottom: var(--sp-3); padding: 0 var(--sp-3); border-radius: var(--r-sm); background: var(--c-primary-tint); color: var(--c-primary-deep); font-size: var(--fs-xs); font-weight: 700; }
 .lead { font-size: var(--fs-2); color: var(--c-muted); }
-.meta { font-size: var(--fs-xs); color: var(--c-muted); }
+.meta { color: var(--c-muted); }
+.pub-foot .meta { font-size: var(--fs-xs); color: var(--c-on-dark); }
 
 /* Header */
 .pub-head { background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
@@ -29,9 +30,10 @@
 .aerial svg { display: block; width: 100%; height: auto; }
 .aerial .float { position: absolute; right: var(--sp-3); bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r); background: var(--c-surface); border: 1px solid var(--c-line); box-shadow: 0 2px 8px rgb(0 0 0 / .15); }
 .aerial .float strong { display: block; font-size: var(--fs-3); color: var(--c-primary-deep); }
-.aerial .float span, .aerial .float small { font-size: var(--fs-xs); color: var(--c-muted); }
-.legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); list-style: none; margin: var(--sp-3) 0 0; padding: 0; font-size: var(--fs-xs); }
+.aerial .float span, .aerial .float small { color: var(--c-muted); }
+.legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); list-style: none; margin: var(--sp-3) 0 0; padding: 0; }
 .legend li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.legend .ss { background: var(--ndvi-ss); } .legend .sh { background: var(--ndvi-sh); } .legend .ks { background: var(--ndvi-ks); } .legend .rk { background: var(--ndvi-rk); } .legend .nv { background: var(--ndvi-nv); }
 .legend i { width: 1rem; height: 1rem; border-radius: 3px; border: 1px solid var(--c-ink); }
 @media (min-width: 64em) {
   .hero { grid-template-columns: 1fr 1fr; }
@@ -43,7 +45,7 @@
 .facts b { display: block; font-size: var(--fs-3); color: var(--c-primary-deep); }
 .facts span { color: var(--c-muted); }
 .grid3, .grid2 { display: grid; gap: var(--sp-4); margin-top: var(--sp-5); }
-.step { display: inline-block; margin-bottom: var(--sp-2); font-size: var(--fs-xs); font-weight: 700; color: var(--c-primary); text-transform: uppercase; }
+.step { display: inline-block; margin-bottom: var(--sp-2); font-weight: 700; color: var(--c-primary); text-transform: uppercase; }
 .card.hl { border: 2px solid var(--c-primary); }
 .card ul { margin: 0; padding-left: var(--sp-5); }
 .guide { background: var(--c-primary-tint); }

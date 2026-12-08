@@ -51,3 +51,10 @@ test('field help and error text stay at body size (>= 1rem)', () => {
   assert.ok(rules.length >= 2);
   for (const r of rules) assert.ok(!r.includes('font-size'), r);
 });
+
+test('public.css: footer meta is light on dark; only eyebrow and footer meta use --fs-xs', () => {
+  const pub = readFileSync(new URL('../public/css/public.css', import.meta.url), 'utf8');
+  assert.match(pub, /\.pub-foot \.meta\s*\{[^}]*color:\s*var\(--c-on-dark\)/);
+  const small = [...pub.matchAll(/([^{}]+)\{[^}]*font-size:\s*var\(--fs-xs\)/g)].map((m) => m[1].trim());
+  assert.deepEqual(small, ['.eyebrow', '.pub-foot .meta']);
+});
