@@ -12,6 +12,7 @@ app/api/analyses.py: NDVI analyses (queued, computed by app/worker.py)
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse
@@ -79,7 +80,8 @@ def analysis_out(db: Session, a: NdviAnalysis, user: User) -> dict:
         "scheme": {"code": scheme.code, "name": scheme.name, "source_citation": scheme.source_citation,
                    "differs_from_active": not scheme.is_active},
         "thresholds": {c.code: c.lo for c in scheme_classes(db, a.scheme_id, a.user_thresholds)},
-        "overlay": ({"url": f"/api/analyses/{a.id}/overlay", "bounds": bounds} if a.overlay_png_path else None),
+        "overlay": ({"url": f"/api/analyses/{a.id}/overlay?v={a.overlay_png_path.rpartition('/')[2].rpartition('.')[0].rpartition('-')[2]}",
+                    "bounds": bounds} if a.overlay_png_path else None),
         "hotspots": a.hotspots, "error_message": a.error_message,
         "can_retry": a.status == "failed" and a.requested_by == user.id,
     }
@@ -111,7 +113,7 @@ def create_analysis(body: AnalysisCreate, current_user: User = Depends(get_curre
 
 @router.get("")
 def list_analyses(page: int = Query(1, ge=1, le=100000), limit: int = Query(20, ge=1, le=100),
-                  field_id: int | None = None, image_id: int | None = None, status: str | None = None,
+                  field_id: int | None = None, image_id: int | None = None, status: Literal["queued", "running", "completed", "completed_pct_only", "failed"] | None = None,
                   current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Analisis milik sendiri, terbaru dulu."""
     q = select(NdviAnalysis).where(NdviAnalysis.requested_by == current_user.id)
@@ -147,14 +149,24 @@ def patch_thresholds(analysis_id: int, body: ThresholdsPatch, request: Request,
                      current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Hitung ulang kelas dari raster NDVI tersimpan (tanpa inferensi); null mengembalikan batas bawaan skema."""
     a = _analysis_for(db, analysis_id, current_user, request, write=True)
+    a = db.execute(select(NdviAnalysis).where(NdviAnalysis.id == a.id).with_for_update()
+                   .execution_options(populate_existing=True)).scalar_one()  # serialise concurrent PATCHes
     if a.status not in DONE or not a.ndvi_raster_path:
         raise NOT_READY
     if body.lower_bounds is not None:
         validate_lower_bounds(scheme_classes(db, a.scheme_id), body.lower_bounds)
     old = a.overlay_png_path
-    recompute(db, a, body.lower_bounds)
-    db.commit()
-    storage.remove_quietly(old)
+    try:
+        recompute(db, a, body.lower_bounds)
+        new = a.overlay_png_path
+        db.commit()
+    except Exception:
+        db.rollback()
+        if "new" in locals():
+            storage.remove_quietly(new)
+        raise
+    if old and old.startswith(f"analyses/{a.id}/") and old != new:  # legacy bare names are never deleted
+        storage.remove_quietly(old)
     return analysis_out(db, a, current_user)
 
 

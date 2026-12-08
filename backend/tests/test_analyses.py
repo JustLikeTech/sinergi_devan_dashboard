@@ -85,7 +85,7 @@ def test_get_body_pct_only_and_georef(client, db, user, me, tmp_path, fake_gener
     assert b["status"] == "completed_pct_only" and b["warning"].startswith("Luas tidak dapat dihitung")
     assert b["synthetic"] and b["disclaimer"].startswith("NDVI sintetis") and b["can_retry"] is False
     assert b["model"]["name"] == "pix2pix_v4" and b["scheme"]["differs_from_active"] is False
-    assert b["overlay"] == {"url": f"/api/analyses/{a.id}/overlay", "bounds": None}
+    assert b["overlay"] == {"url": f"/api/analyses/{a.id}/overlay?v=overlay", "bounds": None}
     assert b["total_area_ha"] is None and set(b["thresholds"]) >= {"sehat"} and b["class_breakdown"]
     g = completed(client, db, user, me, tmp_path, **georef_cols(db))
     (s, w), (n, e) = client.get(f"/api/analyses/{g.id}", headers=me).json()["overlay"]["bounds"]
@@ -228,3 +228,79 @@ def test_drift_skips_missing_rasters(client, db, user, me, tmp_path, fake_genera
     assert r.status_code == 200 and r.json()["snapshot_after"] == "ndvi.npy"
     (tmp_path / db.get(NdviAnalysis, ids[1]).ndvi_raster_path).unlink()
     assert client.get(url, headers=me).status_code == 404
+
+
+def test_thresholds_on_pct_only_keep_ha_null(client, db, user, me, tmp_path, fake_generator):
+    a = completed(client, db, user, me, tmp_path)
+    assert a.status == "completed_pct_only"
+    before = client.get(f"/api/analyses/{a.id}", headers=me).json()
+    b = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": {"sehat": 0.5}}).json()
+    assert b["class_breakdown"] != before["class_breakdown"] and b["status"] == "completed_pct_only"
+    assert all(c["ha"] is None for c in b["class_breakdown"])
+    assert b["damaged_ha"] is None and b["area_source"] == "none" and b["total_area_ha"] is None
+    assert b["overlay"]["url"] != before["overlay"]["url"]  # cache-busting query changes with the file
+
+
+def test_thresholds_recompute_ortho_keeps_field_mask(client, db, user, me, tmp_path):
+    import rasterio
+    from geoalchemy2.shape import from_shape
+    from pyproj import Transformer
+    from rasterio.transform import from_origin
+    from shapely.geometry import box
+
+    from app.models import Field, OrthoMosaic
+
+    x, y = Transformer.from_crs("EPSG:4326", "EPSG:32749", always_xy=True).transform(110.40, -7.25)
+    ndvi = np.tile(np.linspace(0.9, -0.9, 40, dtype=np.float32), (40, 1))
+    (tmp_path / "orthomosaics").mkdir()
+    with rasterio.open(tmp_path / "orthomosaics/n.tif", "w", driver="GTiff", height=40, width=40, count=1,
+                       dtype="float32", crs="EPSG:32749", transform=from_origin(x - 200, y + 200, 10, 10)) as ds:
+        ds.write(ndvi, 1)
+    ortho = OrthoMosaic(owner_id=user.id, kind="ndvi_real", storage_path="orthomosaics/n.tif",
+                        original_filename="n.tif", size_bytes=1, sha256="0" * 64)
+    to_wgs = Transformer.from_crs("EPSG:32749", "EPSG:4326", always_xy=True)
+    (w, s), (e, n) = to_wgs.transform(x - 100, y - 100), to_wgs.transform(x + 100, y + 100)
+    f = Field(owner_id=user.id, name="Petak", boundary=from_shape(box(w, s, e, n), srid=4326))
+    db.add_all([ortho, f])
+    db.flush()
+    r = client.post("/api/analyses", headers=me, json={"orthomosaic_id": ortho.id, "field_id": f.id,
+                                                       "ndvi_source": "real_multispectral"})
+    assert r.status_code == 202, r.text
+    a = finish(db, r.json()["id"])
+    assert a.status == "completed" and 0 < a.valid_pixels < 1600  # pixels outside the field excluded
+    before = client.get(f"/api/analyses/{a.id}", headers=me).json()
+    r = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": {"sehat": 0.3}})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["class_breakdown"] != before["class_breakdown"] and body["overlay"]["bounds"] == before["overlay"]["bounds"]
+    assert sum(c["pct"] for c in body["class_breakdown"]) == pytest.approx(100, abs=0.1)
+    assert sum(c["pixels"] for c in body["class_breakdown"]) == a.valid_pixels
+    assert body["stats"]["valid_pixels"] == a.valid_pixels
+    # real_multispectral on an ortho shares the georeferenced path; JPEG-without-footprint is the pct-only test above
+
+
+def test_thresholds_raster_missing(client, db, user, me, tmp_path, fake_generator):
+    a = completed(client, db, user, me, tmp_path)
+    old = a.overlay_png_path
+    (tmp_path / a.ndvi_raster_path).unlink()
+    r = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": {"sehat": 0.5}})
+    assert (r.status_code, r.json()["code"]) == (409, "raster_missing")
+    assert "analisis ulang" in r.json()["detail"]
+    db.expire_all()
+    assert db.get(NdviAnalysis, a.id).overlay_png_path == old and (tmp_path / old).exists()
+    assert not list((tmp_path / "analyses" / str(a.id)).glob("overlay-*"))
+
+
+def test_legacy_overlay_name_never_deleted(client, db, user, me, tmp_path, fake_generator):
+    a = completed(client, db, user, me, tmp_path)
+    legacy = tmp_path / "legacy_ndvi.png"
+    legacy.write_bytes((tmp_path / a.overlay_png_path).read_bytes())
+    a.overlay_png_path = "legacy_ndvi.png"
+    db.flush()
+    r = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": {"sehat": 0.5}})
+    assert r.status_code == 200 and legacy.exists()
+    assert db.get(NdviAnalysis, a.id).overlay_png_path.startswith(f"analyses/{a.id}/overlay-")
+
+
+def test_list_status_validated(client, me):
+    assert client.get("/api/analyses?status=bogus", headers=me).status_code == 422

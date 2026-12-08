@@ -224,19 +224,26 @@ def recompute(db: Session, analysis: NdviAnalysis, lower_bounds: dict[str, float
     defaults). No inference. Area, stats and file of the NDVI are unchanged; the overlay goes to a new
     file name (so cached copies are not shown stale) and the old file is removed. The caller commits."""
     a = analysis
-    npy = resolve(a.ndvi_raster_path)
-    ndvi = np.load(npy)
-    classes = scheme_classes(db, a.scheme_id, lower_bounds)
-    bd = breakdown(ndvi, np.isfinite(ndvi), classes, None if a.total_area_ha is None else float(a.total_area_ha))
+    missing = ApiError(409, "Data NDVI untuk analisis ini tidak tersedia lagi. Jalankan analisis ulang.", "raster_missing")
     image = db.get(Image, a.image_id) if a.image_id else None
     geo = None
-    if a.orthomosaic_id:
-        with rasterio.open(resolve(db.get(OrthoMosaic, a.orthomosaic_id).storage_path)) as ds:
-            geo = SimpleNamespace(transform=ds.transform, crs=ds.crs)
+    try:  # load everything first: a missing file must leave no partial write
+        ndvi = np.load(resolve(a.ndvi_raster_path)) if a.ndvi_raster_path else None
+        if ndvi is not None and a.orthomosaic_id:
+            with rasterio.open(resolve(db.get(OrthoMosaic, a.orthomosaic_id).storage_path)) as ds:
+                geo = SimpleNamespace(transform=ds.transform, crs=ds.crs)
+    except (ApiError, AttributeError, OSError, rasterio.errors.RasterioIOError):
+        ndvi = None
+    if ndvi is None:
+        raise missing
+    classes = scheme_classes(db, a.scheme_id, lower_bounds)
+    bd = breakdown(ndvi, np.isfinite(ndvi), classes, None if a.total_area_ha is None else float(a.total_area_ha))
     index, transform, crs, _, _ = _place(bd.class_index, ndvi, geo, image)
     name = f"overlay-{uuid.uuid4().hex[:8]}.png"
-    write_overlay(index, classes, npy.parent / name)
-    a.overlay_png_path = f"{a.ndvi_raster_path.rpartition('/')[0]}/{name}"
+    out_dir = upload_dir("analyses") / str(a.id)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    write_overlay(index, classes, out_dir / name)
+    a.overlay_png_path = f"analyses/{a.id}/{name}"
     a.class_breakdown, a.damaged_pct, a.damaged_ha = bd.rows, bd.damaged_pct, bd.damaged_ha
     a.hotspots = hotspots(index, classes, transform, crs)
     a.user_thresholds = lower_bounds or None
