@@ -1,0 +1,169 @@
+"""Served HTML pages (route table in app/pages.py) and static checks of every page file."""
+import re
+from html.parser import HTMLParser
+
+import pytest
+
+from app import pages
+from app.pages import APP_PAGES, PAGES, REDIRECTS, WEB_ROOT
+from app.services import codes
+from app.services.sessions import SESSION_COOKIE, create_session_token
+
+ALL_FILES = sorted(set(PAGES.values()) | set(APP_PAGES.values()))
+VOID = {"meta", "link", "input", "img", "br", "hr", "source"}
+
+
+class Page(HTMLParser):
+    """Collects every tag as {tag, attrs, ancestors, text}; text of non-void tags is gathered on close."""
+
+    def __init__(self):
+        super().__init__()
+        self.tags, self.stack, self.html_attrs, self.title = [], [], {}, ""
+        self.head_scripts = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "html":
+            self.html_attrs = a
+        node = {"tag": tag, "attrs": a, "ancestors": [s["tag"] for s in self.stack], "anc": list(self.stack), "text": ""}
+        self.tags.append(node)
+        if tag == "script" and "head" in node["ancestors"]:
+            self.head_scripts.append(a)
+        if tag not in VOID:
+            self.stack.append(node)
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i]["tag"] == tag:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        for s in self.stack:
+            s["text"] += data
+        if self.stack and self.stack[-1]["tag"] == "title":
+            self.title += data
+
+    def find(self, tag):
+        return [t for t in self.tags if t["tag"] == tag]
+
+
+def parse(file: str) -> Page:
+    p = Page()
+    p.feed((WEB_ROOT / file).read_text(encoding="utf-8"))
+    return p
+
+
+def test_public_pages_served(client):
+    for path in PAGES:
+        r = client.get(path)
+        assert r.status_code == 200, path
+        assert r.headers["content-type"].startswith("text/html")
+        assert '<html lang="id">' in r.text
+        assert "no-cache" in r.headers["cache-control"]
+        assert client.head(path).status_code == 200
+
+
+def test_app_page_redirects_to_login(client):
+    r = client.get("/app/dasbor", follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["location"] == "/auth/login?next=%2Fapp%2Fdasbor"
+
+
+def test_app_page_with_session(client, db, user):
+    client.cookies.set(SESSION_COOKIE, create_session_token(user))
+    r = client.get("/app/dasbor", follow_redirects=False)
+    assert r.status_code == 200 and "no-cache" in r.headers["cache-control"]
+    user.status = "suspended"
+    db.flush()
+    assert client.get("/app/dasbor", follow_redirects=False).status_code == 303
+
+
+def test_redirects(client):
+    for src, dst in REDIRECTS.items():
+        r = client.get(src, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == dst, src
+
+
+def test_unknown_path_404_page(client):
+    r = client.get("/tidak-ada")
+    assert r.status_code == 404 and "Halaman tidak ditemukan" in r.text
+
+
+def test_legacy_frontend_moved(client):
+    r = client.get("/lama/")
+    assert r.status_code == 200 and "app.js" in r.text
+    assert client.get("/lama/app.js").status_code == 200
+
+
+def test_tooling_not_served(client):
+    for path in ("/package.json", "/eslint.config.js", "/node_modules/eslint/package.json"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_reset_link_points_to_page():
+    assert codes.LINK_PATH["password_reset"] == "/auth/reset-password"
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_html_basics(file):
+    p = parse(file)
+    assert p.html_attrs.get("lang") == "id"
+    assert p.title.strip()
+    viewport = next(t["attrs"].get("content", "") for t in p.find("meta") if t["attrs"].get("name") == "viewport")
+    assert "maximum-scale" not in viewport and "user-scalable" not in viewport
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_local_assets_exist(file):
+    for t in parse(file).tags:
+        ref = t["attrs"].get("src") or t["attrs"].get("href") or ""
+        if not ref.startswith("/") or ref.startswith("//"):
+            continue
+        path = ref.split("#")[0].split("?")[0]
+        if re.search(r"\.\w+$", path):
+            assert (WEB_ROOT / path.lstrip("/")).is_file(), f"{file}: {ref}"
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_no_third_party_assets(file):
+    for t in parse(file).tags:
+        attr = {"script": "src", "link": "href", "img": "src", "source": "src"}.get(t["tag"])
+        ref = t["attrs"].get(attr, "") if attr else ""
+        assert not ref.startswith(("http:", "https:", "//")), f"{file}: {ref}"
+
+
+def _labelled(p, t):
+    a = t["attrs"]
+    if a.get("aria-label") or a.get("aria-labelledby") or "label" in t["ancestors"]:
+        return True
+    return any(l["attrs"].get("for") == a.get("id") and a.get("id") for l in p.find("label"))
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_inputs_labelled(file):
+    p = parse(file)
+    for t in p.find("input") + p.find("select") + p.find("textarea"):
+        if t["tag"] == "input" and t["attrs"].get("type") in ("hidden", "submit", "button"):
+            continue
+        assert _labelled(p, t), f"{file}: unlabelled {t['attrs']}"
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_images_have_alt(file):
+    for t in parse(file).find("img"):
+        assert "alt" in t["attrs"], f"{file}: {t['attrs']}"
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_buttons_named(file):
+    for t in parse(file).find("button"):
+        assert t["text"].strip() or t["attrs"].get("aria-label"), f"{file}: unnamed button"
+
+
+@pytest.mark.parametrize("file", ALL_FILES)
+def test_password_forms_post(file):
+    for f in parse(file).find("form"):
+        has_pw = any(i["attrs"].get("type") == "password" and f in i["anc"] for i in parse(file).find("input"))
+        if has_pw:
+            assert f["attrs"].get("method", "").lower() == "post", file

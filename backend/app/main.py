@@ -5,7 +5,8 @@ Jalankan dari folder backend/:
     venv/Scripts/python.exe -m uvicorn app.main:app
 
 Lalu buka:
-    http://localhost:8000/              → frontend lama (same origin)
+    http://localhost:8000/              → Beranda (frontend/public, same origin)
+    http://localhost:8000/lama/         → frontend lama
     http://localhost:8000/api/health    → cek status server + database
     http://localhost:8000/docs          → dokumentasi API (Swagger UI)
 
@@ -21,8 +22,9 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app import pages
 from app.api import admin, analyses, auth, batches, cyclegan_ndvi, consents, dashboard, field_io, field_insight, fields, groups, images, me, orthomosaic, reference, subplots, synthetic_ndvi
-from app.config import BACKEND_DIR, get_settings
+from app.config import get_settings
 from app.db import get_db
 from app.errors import install_error_handlers
 from app.logmask import TokenMaskFilter
@@ -58,6 +60,7 @@ app.add_middleware(
 
 for module in (auth, me, consents, admin, reference, field_io, dashboard, field_insight, fields, groups, images, batches, analyses, orthomosaic, subplots, synthetic_ndvi, cyclegan_ndvi):
     app.include_router(module.router)
+app.include_router(pages.router)
 
 
 @app.get("/api/health")
@@ -79,4 +82,4 @@ def _worker_state(db: Session) -> str:
 
 
 # Mounted last so every /api route above wins over the static catch-all.
-app.mount("/", StaticFiles(directory=BACKEND_DIR.parent / "frontend", html=True), name="frontend")
+app.mount("/", StaticFiles(directory=pages.WEB_ROOT, html=True), name="frontend")

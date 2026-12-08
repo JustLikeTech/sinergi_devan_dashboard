@@ -1,34 +1,41 @@
-const globals = require('globals');
+import globals from 'globals';
 
-module.exports = [
+const noDomHtml = {
+  'no-restricted-syntax': [
+    'error',
+    {
+      selector: 'AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]',
+      message: 'Jangan isi innerHTML/outerHTML; bangun DOM dengan ui.h() atau <template>.',
+    },
+    {
+      selector: "CallExpression[callee.property.name='insertAdjacentHTML']",
+      message: 'Jangan pakai insertAdjacentHTML; bangun DOM dengan ui.h() atau <template>.',
+    },
+  ],
+};
+
+export default [
+  { ignores: ['public/lama/**', 'node_modules/**'] },
   {
     files: ['**/*.js'],
-    ignores: ['eslint.config.js'],
-    languageOptions: {
-      ecmaVersion: 2021,
-      sourceType: 'script',
-      globals: {
-        ...globals.browser,
-        L: 'readonly'
-      }
-    },
     rules: {
       'no-dupe-keys': 'error',
       'no-redeclare': 'error',
-      'no-undef': 'error'
-    }
+      'no-undef': 'error',
+      'no-unused-vars': 'error',
+      ...noDomHtml,
+    },
   },
   {
-    // auth.js defines these; app.js only consumes them.
-    files: ['app.js'],
-    languageOptions: {
-      globals: {
-        API_BASE: 'readonly',
-        getToken: 'readonly',
-        getUser: 'readonly',
-        requireAuth: 'readonly',
-        clearAuth: 'readonly'
-      }
-    }
-  }
+    files: ['public/js/**/*.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.browser } },
+  },
+  {
+    files: ['public/js/boot.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'script', globals: { ...globals.browser } },
+  },
+  {
+    files: ['tests/**/*.js', 'eslint.config.js'],
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.node } },
+  },
 ];

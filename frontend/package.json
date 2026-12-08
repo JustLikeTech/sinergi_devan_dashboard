@@ -2,8 +2,10 @@
   "name": "sawah-dashboard-frontend",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Frontend dashboard peta sawah (Leaflet + vanilla JS)",
   "scripts": {
+    "test": "node --test",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix"
   },

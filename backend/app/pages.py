@@ -1,0 +1,56 @@
+"""Route table for the HTML pages in frontend/public (clean URLs, R36).
+
+Each row is one URL -> one file. `/app/*` pages need a valid session cookie; without one the
+browser is sent (303) to the login page with `next` set. Anything else falls through to the
+StaticFiles mount in main.py (assets, /lama/, 404.html).
+"""
+
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import FileResponse, RedirectResponse
+from sqlalchemy.orm import Session
+
+from app.config import BACKEND_DIR
+from app.db import get_db
+from app.services.sessions import get_optional_user
+
+WEB_ROOT: Path = BACKEND_DIR.parent / "frontend" / "public"
+PAGES: dict[str, str] = {"/": "index.html"}
+APP_PAGES: dict[str, str] = {"/app/dasbor": "app/segera.html"}
+REDIRECTS: dict[str, str] = {"/app": "/app/dasbor"}
+
+router = APIRouter(include_in_schema=False)
+
+
+def _html(file: str) -> FileResponse:
+    return FileResponse(WEB_ROOT / file, media_type="text/html", headers={"Cache-Control": "no-cache"})
+
+
+def _public(file: str):
+    def endpoint():
+        return _html(file)
+    return endpoint
+
+
+def _protected(path: str, file: str):
+    def endpoint(request: Request, db: Session = Depends(get_db)):
+        if get_optional_user(request, db) is None:
+            return RedirectResponse("/auth/login?next=" + quote(path, safe=""), status_code=303)
+        return _html(file)
+    return endpoint
+
+
+def _redirect(target: str):
+    def endpoint():
+        return RedirectResponse(target, status_code=303)
+    return endpoint
+
+
+for _path, _file in PAGES.items():
+    router.add_api_route(_path, _public(_file), methods=["GET", "HEAD"])
+for _path, _file in APP_PAGES.items():
+    router.add_api_route(_path, _protected(_path, _file), methods=["GET", "HEAD"])
+for _path, _target in REDIRECTS.items():
+    router.add_api_route(_path, _redirect(_target), methods=["GET", "HEAD"])

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 MAX_SENDS_PER_HOUR = 5
 MAX_SENDS_PER_IP_HOUR = 20
 LINK_TTL_SECONDS = 30 * 60
-LINK_PATH = {"verify_email": "/api/auth/verify-email", "password_reset": "/reset-password"}
+LINK_PATH = {"verify_email": "/api/auth/verify-email", "password_reset": "/auth/reset-password"}
 
 
 def _send(sender, destination: str, text: str) -> None:
