@@ -32,7 +32,7 @@ from app.api.fields import _num, get_owned_field
 from app.config import get_settings, upload_dir
 from app.db import get_db
 from app.errors import ApiError
-from app.models import Field, Image, User
+from app.models import Field, Image, UploadBatch, User
 from app.processing.metadata import PhotoMeta, _status, camera_profile_for, footprint_polygon, read_photo_meta
 from app.schemas.image import ImageOut
 from app.services import storage
@@ -109,7 +109,8 @@ async def store_jpeg(db: Session, user: User, file: UploadFile, field_id: int | 
     stored = await storage.save_upload(file, "images", ".jpg", int(max_mb) * 1024 * 1024, {"jpeg"})
 
     def reuse(existing: Image) -> tuple[Image, bool]:
-        existing.deleted_at = None  # re-uploading a deleted photo restores it
+        if existing.deleted_at is not None:  # re-uploading a deleted photo restores it, outside any old batch
+            existing.deleted_at, existing.batch_id = None, None
         db.commit()
         return existing, False
 
@@ -254,4 +255,11 @@ def delete_image(image_id: int, request: Request, current_user: User = Depends(g
     """Hapus foto (soft delete); berkas tetap ada karena analisis merujuknya."""
     img = _image_for(db, image_id, current_user, request, write=True)
     img.deleted_at = func.now()
+    batch = db.get(UploadBatch, img.batch_id) if img.batch_id else None
+    if batch is not None and batch.status == "uploading":  # a started batch keeps its record of the file
+        from app.api.batches import _recount  # local import: batches imports this module
+
+        img.batch_id = None
+        db.flush()
+        _recount(db, batch)
     db.commit()

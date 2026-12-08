@@ -7,7 +7,7 @@ import pytest
 from PIL import Image as PILImage
 from sqlalchemy import func, select
 
-from app.models import AppSetting, AuditLog, Image, ModelVersion, NdviAnalysis, UploadBatch, User
+from app.models import AppSetting, AuditLog, Field, Image, ModelVersion, NdviAnalysis, UploadBatch, User
 from tests.test_images import SAMPLE, needs_sample
 
 PASSWORD = "Rahasia#123"
@@ -221,3 +221,92 @@ def test_stage_mapping():
     assert stage_for("processing", ["completed", "failed"]) == "klasifikasi"
     for s in ("completed", "partly_failed", "failed"):
         assert stage_for(s, ["completed"]) == "selesai"
+
+
+def test_cap_rechecked_after_lock(client, auth, db, monkeypatch):
+    """Parallel adds pass the unlocked check; the locked re-check must still enforce the cap."""
+    from app.api import batches
+
+    db.get(AppSetting, "max_batch_files").value = 2
+    b = _batch(client, auth)
+    assert _add(client, auth, b["id"], _jpeg(1)).status_code == 201
+    real = batches.store_jpeg
+
+    async def racing(db_, user, file):
+        out = await real(db_, user, file)
+        db_.get(AppSetting, "max_batch_files").value = 1  # another add "filled" the batch meanwhile
+        return out
+
+    monkeypatch.setattr(batches, "store_jpeg", racing)
+    r = _add(client, auth, b["id"], _jpeg(2))
+    assert r.status_code == 422 and r.json()["code"] == "batch_full"
+    got = client.get(f"/api/batches/{b['id']}", headers=auth).json()
+    assert got["file_count"] == 1 and len(got["files"]) == 1
+    assert db.scalar(select(func.count()).select_from(Image).where(Image.sha256 == _sha(_jpeg(2)))) == 0
+
+
+def _sha(data):
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
+def test_duplicate_in_other_batch_conflicts(client, auth, db):
+    b1, b2 = _batch(client, auth), _batch(client, auth)
+    iid = _add(client, auth, b1["id"]).json()["id"]
+    r = _add(client, auth, b2["id"])
+    assert r.status_code == 409 and r.json()["code"] == "file_in_other_batch"
+    assert db.get(Image, iid).batch_id == b1["id"]
+    # a soft-deleted photo is restored into the new batch instead
+    assert client.delete(f"/api/images/{iid}", headers=auth).status_code == 204
+    r = _add(client, auth, b2["id"])
+    assert r.status_code == 200 and db.get(Image, iid).batch_id == b2["id"]
+    assert client.get(f"/api/batches/{b1['id']}", headers=auth).json()["file_count"] == 0
+    assert client.get(f"/api/batches/{b2['id']}", headers=auth).json()["file_count"] == 1
+
+
+def test_reupload_in_full_batch_is_ok(client, auth, db):
+    db.get(AppSetting, "max_batch_files").value = 1
+    b = _batch(client, auth)
+    assert _add(client, auth, b["id"]).status_code == 201
+    assert _add(client, auth, b["id"]).status_code == 200
+    assert _add(client, auth, b["id"], _jpeg(4)).json()["code"] == "batch_full"
+
+
+def test_delete_image_updates_uploading_batch(client, auth, db):
+    b = _batch(client, auth)
+    iid = _add(client, auth, b["id"]).json()["id"]
+    assert client.delete(f"/api/images/{iid}", headers=auth).status_code == 204
+    assert db.get(Image, iid).batch_id is None
+    assert client.get(f"/api/batches/{b['id']}", headers=auth).json()["file_count"] == 0
+    # started batch keeps its record
+    b2 = _batch(client, auth)
+    jid = _add(client, auth, b2["id"], _jpeg(3)).json()["id"]
+    client.post(f"/api/batches/{b2['id']}/start", headers=auth)
+    assert client.delete(f"/api/images/{jid}", headers=auth).status_code == 204
+    assert db.get(Image, jid).batch_id == b2["id"]
+
+
+def test_remove_preexisting_photo_only_detaches(client, auth, db):
+    iid = client.post("/api/images/upload", headers=auth, files={"file": ("a.jpg", _jpeg(), "image/jpeg")}).json()["id"]
+    db.get(Image, iid).created_at = datetime.now(timezone.utc) - timedelta(days=1)  # test clock is frozen per transaction
+    db.flush()
+    b = _batch(client, auth)
+    assert _add(client, auth, b["id"]).status_code == 200
+    assert client.delete(f"/api/batches/{b['id']}/files/{iid}", headers=auth).status_code == 204
+    row = db.get(Image, iid)
+    assert row.batch_id is None and row.deleted_at is None
+
+
+def test_start_falls_back_when_image_field_deleted(client, auth, db):
+    sq = [[0, 0], [0, 0.001], [0.001, 0.001], [0.001, 0]]
+    f_img = client.post("/api/fields", headers=auth, json={"name": "A", "coords": sq}).json()["id"]
+    f_batch = client.post("/api/fields", headers=auth, json={"name": "B", "coords": sq}).json()["id"]
+    b = _batch(client, auth, field_id=f_batch)
+    iid = _add(client, auth, b["id"]).json()["id"]
+    assert client.patch(f"/api/images/{iid}", headers=auth, json={"field_id": f_img}).status_code == 200
+    db.get(Field, f_img).deleted_at = datetime.now(timezone.utc)  # the API cascade would also delete the photo
+    db.flush()
+    r = client.post(f"/api/batches/{b['id']}/start", headers=auth)
+    assert r.status_code == 202, r.text
+    assert db.scalar(select(NdviAnalysis.field_id).where(NdviAnalysis.batch_id == b["id"])) == f_batch

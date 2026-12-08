@@ -24,9 +24,10 @@ from app.api.fields import _num, get_owned_field
 from app.api.images import _missing, store_jpeg
 from app.db import get_db
 from app.errors import ApiError
-from app.models import CameraProfile, Image, NdviAnalysis, UploadBatch, User
+from app.models import CameraProfile, Field, Image, NdviAnalysis, UploadBatch, User
 from app.processing.metadata import gsd_from_numbers
 from app.schemas.batch import BatchCreate, BatchCreated, BatchFileOut, BatchOut, BatchStarted, BatchSummary
+from app.services import storage
 from app.services.analyses import _model, check_tile_and_thresholds, queue_analysis
 from app.services.appsettings import get_setting
 from app.services.audit import audit
@@ -81,8 +82,10 @@ def _settings(db: Session, raw: dict | None) -> dict:
 def _batch_for(db: Session, batch_id: int, user: User, request: Request, write: bool = False,
                lock: bool = False) -> UploadBatch:
     """Own batch; an admin may read (audited) someone else's, never write."""
-    batch = db.scalars(select(UploadBatch).where(UploadBatch.id == batch_id).with_for_update(of=UploadBatch)
-                       if lock else select(UploadBatch).where(UploadBatch.id == batch_id)).first()
+    query = select(UploadBatch).where(UploadBatch.id == batch_id)
+    if lock:  # populate_existing: the session may hold a stale copy from before the lock was won
+        query = query.with_for_update(of=UploadBatch).execution_options(populate_existing=True)
+    batch = db.scalars(query).first()
     if batch is None:
         raise ApiError(404, "Batch tidak ditemukan", "not_found")
     if batch.owner_id != user.id:
@@ -121,6 +124,11 @@ def _file_row(db: Session, img: Image, analysis: NdviAnalysis | None) -> BatchFi
         analysis_id=analysis.id if analysis else None, analysis_status=analysis.status if analysis else None)
 
 
+def _live_field(db: Session, field_id: int | None, user: User) -> int | None:
+    f = db.get(Field, field_id) if field_id else None
+    return f.id if f is not None and f.deleted_at is None and f.owner_id == user.id else None
+
+
 def _analyses_by_image(db: Session, batch_id: int) -> dict[int, NdviAnalysis]:
     rows = db.scalars(select(NdviAnalysis).where(NdviAnalysis.batch_id == batch_id).order_by(NdviAnalysis.id))
     return {a.image_id: a for a in rows}  # later (retried) analyses win
@@ -152,15 +160,23 @@ async def add_file(batch_id: int, request: Request, response: Response, file: Up
     batch = _batch_for(db, batch_id, current_user, request, write=True)
     if batch.status != "uploading":
         raise STARTED
-    if batch.file_count >= int(get_setting(db, "max_batch_files", 50)):
-        raise ApiError(422, "Batch sudah penuh", "batch_full")
     img, created = await store_jpeg(db, current_user, file)
+    # Parallel adds all pass the unlocked check above, so status and the cap are decided here under the lock.
     batch = _batch_for(db, batch_id, current_user, request, write=True, lock=True)
     if batch.status != "uploading":
         raise STARTED
-    if img.batch_id is None:  # a duplicate already in another batch stays there
+    if img.batch_id is not None and img.batch_id != batch.id:  # duplicate that belongs to another live batch
+        raise ApiError(409, "Foto ini sudah ada di batch lain.", "file_in_other_batch")
+    if img.batch_id is None:
+        _recount(db, batch)
+        if batch.file_count >= int(get_setting(db, "max_batch_files", 50)):
+            if created:  # brand new in this request: nothing else references it, so drop row and file
+                db.delete(img)
+                storage.remove_quietly(img.storage_path)
+            db.commit()
+            raise ApiError(422, "Batch sudah penuh", "batch_full")
         img.batch_id = batch.id
-    _recount(db, batch)
+        _recount(db, batch)
     db.commit()
     if not created:
         response.status_code = status.HTTP_200_OK
@@ -205,7 +221,8 @@ def start_batch(batch_id: int, request: Request, current_user: User = Depends(ge
     try:
         for img in images:
             queue_analysis(db, current_user, image=img, model_version_id=s["model_version_id"],
-                           field_id=None if img.field_id else batch.field_id, tile_size_px=s["tile_size_px"],
+                           field_id=None if _live_field(db, img.field_id, current_user)
+                           else _live_field(db, batch.field_id, current_user), tile_size_px=s["tile_size_px"],
                            user_thresholds=s["user_thresholds"], batch_id=batch.id)
     except BaseException:
         db.rollback()
@@ -225,6 +242,8 @@ def remove_file(batch_id: int, image_id: int, request: Request, current_user: Us
     img = db.get(Image, image_id)
     if img is None or img.deleted_at is not None or img.batch_id != batch.id:
         raise ApiError(404, "Foto tidak ditemukan di batch ini", "not_found")
-    img.batch_id, img.deleted_at = None, func.now()
+    img.batch_id = None
+    if img.created_at >= batch.created_at:  # a photo that predates the batch is only detached
+        img.deleted_at = func.now()
     _recount(db, batch)
     db.commit()
