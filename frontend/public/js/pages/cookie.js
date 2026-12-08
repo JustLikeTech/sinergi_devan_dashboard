@@ -1,8 +1,8 @@
 // Cookie page: status line and the switches form.
-import { api, ApiError } from '../lib/api.js';
+import { api } from '../lib/api.js';
 import { buildConsentSwitches, consentLabel, saveConsent } from '../lib/consent.js';
 import { formatDateWib } from '../lib/format.js';
-import { h, toast, setBusy } from '../lib/ui.js';
+import { h, toast, setBusy, apiErrorText } from '../lib/ui.js';
 
 export const statusText = (c) => c?.choice
   ? `Pilihan Anda: ${consentLabel(c.choice)} · disimpan ${formatDateWib(c.date)}`
@@ -22,13 +22,13 @@ if (typeof document !== 'undefined') {
         await saveConsent('custom', sw.flags());
         toast('Pilihan cookie disimpan.');
       } catch (err) {
-        toast(err instanceof ApiError ? err.detail : 'Pilihan cookie gagal disimpan. Coba lagi.', 'd');
+        toast(apiErrorText(err), 'd');
       } finally { setBusy(save, false); }
     } }, sw.node, save);
     slot.replaceChildren(form);
   };
   document.addEventListener('sawahku:consent', (e) => render(e.detail));
   api('/api/consents/cookies').then(render, (err) => {
-    status.textContent = err instanceof ApiError ? err.detail : 'Pilihan Anda tidak dapat dimuat.';
+    status.textContent = apiErrorText(err);
   });
 }

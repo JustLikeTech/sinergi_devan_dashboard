@@ -46,7 +46,9 @@ router = APIRouter(include_in_schema=False)
 
 
 def _html(file: str, root: Path = WEB_ROOT) -> FileResponse:
-    return FileResponse(root / file, media_type="text/html", headers={"Cache-Control": "no-cache"})
+    # session-guarded pages are no-store so Back after logout cannot restore them from the bfcache
+    cache = "no-store" if root == APP_ROOT else "no-cache"
+    return FileResponse(root / file, media_type="text/html", headers={"Cache-Control": cache})
 
 
 def _public(file: str):
@@ -63,6 +65,21 @@ def _protected(path: str, file: str):
     return endpoint
 
 
+def _post_back(path: str):
+    """Native form POST (JS not loaded yet): body is never read or logged; send the browser back to the page."""
+    def endpoint():
+        return RedirectResponse(path, status_code=303)
+    return endpoint
+
+
+def _protected_post(path: str):
+    def endpoint(request: Request, db: Session = Depends(get_db)):
+        if get_optional_user(request, db) is None:
+            return RedirectResponse("/auth/login?next=" + quote(path, safe=""), status_code=303)
+        return RedirectResponse(path, status_code=303)
+    return endpoint
+
+
 def _redirect(target: str):
     def endpoint():
         return RedirectResponse(target, status_code=303)
@@ -71,8 +88,10 @@ def _redirect(target: str):
 
 for _path, _file in PAGES.items():
     router.add_api_route(_path, _public(_file), methods=["GET", "HEAD"])
+    router.add_api_route(_path, _post_back(_path), methods=["POST"])
 for _path, _file in APP_PAGES.items():
     router.add_api_route(_path, _protected(_path, _file), methods=["GET", "HEAD"])
+    router.add_api_route(_path, _protected_post(_path), methods=["POST"])
 for _path, _target in REDIRECTS.items():
     router.add_api_route(_path, _redirect(_target), methods=["GET", "HEAD"])
 
@@ -84,9 +103,16 @@ def _app_fallback(path: str, request: Request, db: Session = Depends(get_db)):
     app_dir = APP_ROOT.resolve()
     target = (app_dir / path).resolve()
     if target.is_file() and target.is_relative_to(app_dir):
-        return FileResponse(target, headers={"Cache-Control": "no-cache"})
+        return FileResponse(target, headers={"Cache-Control": "no-store"})
     return FileResponse(WEB_ROOT / "404.html", status_code=404, media_type="text/html")
 
 
 # Registered after the explicit rows so those win.
 router.add_api_route("/app/{path:path}", _app_fallback, methods=["GET", "HEAD"])
+
+
+def _app_fallback_post(request: Request, db: Session = Depends(get_db)):
+    return _protected_post(request.url.path)(request, db)
+
+
+router.add_api_route("/app/{path:path}", _app_fallback_post, methods=["POST"])

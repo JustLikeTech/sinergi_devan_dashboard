@@ -3,6 +3,7 @@ import './lib/consent.js';
 import { api, setUnauthorizedHandler } from './lib/api.js';
 import { applyMode, loadPrefs, mergePrefs, savePrefs } from './lib/prefs.js';
 import { clearPreauth } from './lib/preauth.js';
+import { RESET_KEY, RESET_MASK_KEY } from './lib/reset-flow.js';
 import { apiErrorText, h, icon, toast } from './lib/ui.js';
 
 export const NAV_ITEMS = [
@@ -59,6 +60,8 @@ async function logout(button) {
     return;
   }
   clearPreauth();
+  sessionStorage.removeItem(RESET_KEY);
+  sessionStorage.removeItem(RESET_MASK_KEY);
   location.assign('/auth/login');
 }
 

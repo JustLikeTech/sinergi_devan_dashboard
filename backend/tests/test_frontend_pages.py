@@ -75,7 +75,7 @@ def test_app_page_redirects_to_login(client):
 def test_app_page_with_session(client, db, user):
     client.cookies.set(SESSION_COOKIE, create_session_token(user))
     r = client.get("/app/dasbor", follow_redirects=False)
-    assert r.status_code == 200 and "no-cache" in r.headers["cache-control"]
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     user.status = "suspended"
     db.flush()
     assert client.get("/app/dasbor", follow_redirects=False).status_code == 303
@@ -90,10 +90,24 @@ def test_app_file_paths_need_session(client, user):
         r = client.get(path, follow_redirects=False)
         assert r.status_code in (303, 404) and '<main id="main"></main>' not in r.text, path
     client.cookies.set(SESSION_COOKIE, create_session_token(user))
-    assert client.get("/app/segera.html").status_code == 200
+    r = client.get("/app/segera.html")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert client.get("/app/nada.html").status_code == 404
     assert client.get("/app/%2e%2e/index.html").status_code == 404
     assert client.get("/css/x.css").status_code == 404  # static mount still reachable, no redirect
+
+
+def test_native_post_goes_back_to_page(client, user):
+    r = client.post("/auth/login", data={"identifier": "x", "password": "rahasia"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login"
+    r = client.post("/app/profil", data={"full_name": "x"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=%2Fapp%2Fprofil"
+    r = client.post("/app/segera.html", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?next=")
+    client.cookies.set(SESSION_COOKIE, create_session_token(user))
+    for path in ("/app/profil", "/app/dasbor", "/app/segera.html"):
+        r = client.post(path, data={"a": "b"}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == path, path
 
 
 def test_redirects(client):
@@ -427,3 +441,13 @@ def test_profil_security_and_prefs_markup():
         sw = [t for t in p.find("input") if t["attrs"].get("name") == n][0]["attrs"]
         assert sw["type"] == "checkbox" and sw["role"] == "switch"
     assert "Contoh teks: Padi di Petak C perlu dicek minggu ini." in " ".join(t["text"] for t in p.find("p"))
+
+
+def test_404_page_loads_public_module():
+    html = (WEB_ROOT / "404.html").read_text(encoding="utf-8")
+    assert '"/js/pages/public.js"' in html and html.index('"/js/boot.js"') < html.index('"/js/pages/public.js"')
+
+
+def test_login_uses_shared_password_toggle():
+    assert "aria-pressed" not in (WEB_ROOT / "auth/login.html").read_text(encoding="utf-8")
+    assert "enhancePasswordField" in (WEB_ROOT / "js/pages/login.js").read_text(encoding="utf-8")

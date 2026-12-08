@@ -26,12 +26,21 @@ async function main() {
   let profile;
 
   initTabs(document.querySelector('.tabs'));
+  // Before the first await: a submit while loading (or after a failed load) must never fall back to a native POST.
+  let loaded = false;
+  for (const f of document.querySelectorAll('form[method=post]')) {
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!loaded) showAlert(f.querySelector('[data-form-alert]'), 'd', 'Halaman belum termuat sempurna.', 'Muat ulang halaman, lalu coba lagi.');
+    });
+  }
   try {
     profile = await ready;
   } catch (err) {
     showAlert(form.querySelector('[data-form-alert]'), 'd', apiErrorText(err));
     return;
   }
+  loaded = true;
 
   const current = () => Object.fromEntries(EDIT_FIELDS.map((k) => [k, form.elements[k].value]));
   const dirty = () => Object.keys(profileDiff(profile, current())).length > 0;

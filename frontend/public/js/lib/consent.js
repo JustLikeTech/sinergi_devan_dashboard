@@ -1,5 +1,5 @@
-import { api, ApiError } from './api.js';
-import { h, toast, showAlert } from './ui.js';
+import { api } from './api.js';
+import { h, toast, showAlert, apiErrorText } from './ui.js';
 
 const NAME = 'sawahku_consent';
 const CHOICES = ['accept_all', 'reject_non_essential', 'custom'];
@@ -56,7 +56,7 @@ async function persist(choice, flags, onDone, onError) {
   try {
     await saveConsent(choice, flags);
   } catch (err) {
-    const msg = err instanceof ApiError ? err.detail : 'Pilihan cookie gagal disimpan. Coba lagi.';
+    const msg = apiErrorText(err);
     if (onError) onError(msg); else toast(msg, 'd');
     return;
   }

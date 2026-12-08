@@ -5,6 +5,7 @@ import { safeNext } from '../lib/validate.js';
 import { savePreauth } from '../lib/preauth.js';
 import { formatCountdown } from '../lib/format.js';
 import { loginOutcome, loginFailure, secondsUntil } from '../lib/auth-flow.js';
+import { enhancePasswordField } from '../components/password-field.js';
 import { h, showAlert, showApiError, clearFieldErrors, setBusy } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
@@ -17,15 +18,9 @@ if (typeof document !== 'undefined') {
   const alertEl = form.querySelector('[data-form-alert]');
   const submit = document.getElementById('submit');
   const pw = document.getElementById('password');
-  const toggle = document.getElementById('toggle-pw');
   let lockTimer = null;
 
-  toggle.addEventListener('click', () => {
-    const show = pw.type === 'password';
-    pw.type = show ? 'text' : 'password';
-    toggle.textContent = show ? 'Sembunyikan' : 'Tampilkan';
-    toggle.setAttribute('aria-pressed', String(show));
-  });
+  enhancePasswordField(pw, { rules: false });
 
   const goVerify = () => location.assign('/auth/verify-code');
 

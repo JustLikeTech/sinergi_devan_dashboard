@@ -63,7 +63,8 @@ dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
 .contact-head span { overflow-wrap: anywhere; }
 .contact-edit { margin-top: var(--sp-3); padding: var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
 .crop-canvas { display: block; width: 17.5rem; max-width: 100%; aspect-ratio: 1; margin: 0 auto var(--sp-4); border-radius: 50%; background: var(--c-line); }
-dialog.modal { overflow-y: auto; max-width: min(30rem, 92vw); }
+dialog.modal { overflow-y: auto; }
+@media (min-width: 48em) { dialog.modal { max-width: min(30rem, 92vw); } }
 
 
 /* Keamanan & Preferensi */
