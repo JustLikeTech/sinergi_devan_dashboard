@@ -151,3 +151,23 @@ def test_errors_are_api_errors(client, auth):
     r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "planted": "kemarin"},
                     headers=auth)
     assert r.status_code == 422 and r.json()["code"] == "invalid_date"
+
+
+def test_list_default_limit_100(client, auth, db):
+    u = db.scalar(select(User).where(User.username == "petani1"))
+    db.add_all([Field(owner_id=u.id, name=f"F{i}") for i in range(101)])
+    db.flush()
+    r = client.get("/api/fields", headers=auth)
+    assert len(r.json()) == 100 and r.headers["X-Total-Count"] == "101"
+
+
+def test_legacy_breakdown_gets_label_and_color(client, auth, db):
+    f = _mk(client, auth, "Lama")
+    _analyse(db, f["id"], {"sehat": {"pct": 80, "ha": 1.0}, "rusak": {"pct": 20, "ha": 0.2}})
+    latest = client.get(f"/api/fields/{f['id']}", headers=auth).json()["latest"]
+    assert latest["dominant_class"] == "sehat" and latest["dominant_label"] and latest["dominant_color"]
+
+
+def test_admin_own_list_not_audited(client, admin, db):
+    assert client.get("/api/fields", headers=admin).status_code == 200
+    assert not list(db.scalars(select(AuditLog).where(AuditLog.action == "admin_view")))

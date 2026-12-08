@@ -182,7 +182,7 @@ def field_to_out(f: Field, db: Session, latest: RowMapping | None = None,
     coords = geom_to_coords(f.boundary)
 
     # avg_ndvi stays None when there's genuinely no NDVI source (e.g. a pure
-    # geometry/area-only Pen Tool mask on the base map) — coercing to 0.0
+    # geometry/area-only Pen Tool mask on the base map) - coercing to 0.0
     # would misrepresent "no data" as a real (and alarmingly low) reading.
     avg_ndvi = _num(latest["ndvi_mean"]) if has_a else None
     damage_percent = _num(latest["damaged_pct"]) if has_a else None
@@ -282,7 +282,7 @@ def list_fields(
     q: str | None = Query(None, max_length=100),
     health_class: str | None = Query(None, max_length=30),
     page: int = Query(1, ge=1, le=10000),
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(100, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

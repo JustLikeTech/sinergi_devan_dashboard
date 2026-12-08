@@ -1,7 +1,8 @@
 """Read side shared by field lists, insight, dashboard and groups: one definition of "latest"."""
-from sqlalchemy import RowMapping, text
+from sqlalchemy import RowMapping, select, text
 from sqlalchemy.orm import Session
 
+from app.models import HealthClass, HealthClassScheme
 from app.processing.classify import ClassDef
 
 
@@ -19,9 +20,14 @@ def latest_rows(db: Session, *, owner_id: int | None = None, group_id: int | Non
         params["field_ids"] = field_ids
     sql = "SELECT * FROM v_field_latest" + (" WHERE " + " AND ".join(where) if where else "")
     rows = [dict(r) for r in db.execute(text(sql + " ORDER BY field_id"), params).mappings()]
-    for r in rows:  # inline analyses store {code: {pct, ha}}; the pipeline stores a list of rows
-        if isinstance(r["class_breakdown"], dict):
-            r["class_breakdown"] = [{"class": k, **v} for k, v in r["class_breakdown"].items()]
+    legacy = [r for r in rows if isinstance(r["class_breakdown"], dict)]
+    if legacy:  # inline analyses store {code: {pct, ha}}; the pipeline stores rows with label and color
+        look = {c.code: c for c in db.scalars(select(HealthClass).join(HealthClassScheme).where(
+            HealthClassScheme.is_active).order_by(HealthClass.sort_order))}
+        for r in legacy:
+            r["class_breakdown"] = [{"class": k, "label": look[k].label_id if k in look else None,
+                                     "color": look[k].color_hex if k in look else None, **v}
+                                    for k, v in r["class_breakdown"].items()]
     return rows
 
 
