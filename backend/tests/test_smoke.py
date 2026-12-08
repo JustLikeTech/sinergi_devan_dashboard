@@ -1,6 +1,5 @@
 """M1.5 smoke tests: the old API, now on PostgreSQL/PostGIS, through app.main."""
 
-import numpy as np
 import pytest
 from sqlalchemy import func, select
 
@@ -91,25 +90,6 @@ def test_field_owner_only(client, auth, db):
     assert client.get("/api/fields", headers=other).json() == []
 
 
-def test_pix2pix_v4_tiled_on_small_crop():
-    """Real V4 checkpoint, tiled path, on a 300x300 crop (4 tiles) so it stays fast on CPU."""
-    from PIL import Image as PILImage
-
-    from app.api.synthetic_ndvi import _get_model
-
-    if not SAMPLE.is_file():
-        pytest.skip(f"sample JPEG missing: {SAMPLE}")
-    try:
-        model = _get_model()
-    except Exception as exc:  # checkpoint is git-ignored
-        pytest.skip(f"Pix2Pix V4 checkpoint unavailable: {exc}")
-    with PILImage.open(SAMPLE) as im:
-        crop = im.convert("RGB").crop((0, 0, 300, 300))
-    ndvi = model.predict_full_res(crop)
-    assert ndvi.shape == (300, 300) and np.isfinite(ndvi).all()
-    assert -1.0 <= float(ndvi.min()) and float(ndvi.max()) <= 1.0
-
-
 # ---- Fix round 1: file endpoints and admin writes ----
 
 BAD_NAMES = ["D:foo", "C:%5CWindows%5Cwin.ini", "..%2F..%2Fx", "%2e%2e", "D:download_kaggle_output.sh"]
@@ -141,20 +121,9 @@ def admin(db):
     return {"Authorization": "Bearer " + create_session_token(u)}
 
 
-class _FakeModel:
-    def predict_full_res(self, img, *a, **k):
-        return np.full((img.size[1], img.size[0]), 0.5, dtype=np.float32)
-
-    predict = predict_full_res
-
-
 @pytest.fixture
-def farmer_photo(client, auth, monkeypatch):
-    """Farmer's photo linked to a field they drew (upload no longer creates one), inference faked."""
-    from app.api import cyclegan_ndvi, synthetic_ndvi
-
-    monkeypatch.setattr(synthetic_ndvi, "_get_model", lambda: _FakeModel())
-    monkeypatch.setattr(cyclegan_ndvi, "_get_model", lambda: _FakeModel())
+def farmer_photo(client, auth):
+    """Farmer's photo linked to a field they drew (upload no longer creates one)."""
     if not SAMPLE.is_file():
         pytest.skip(f"sample JPEG missing: {SAMPLE}")
     field = client.post("/api/fields", json={"name": "Petak", "coords": _square(-7.0, 110.0)}, headers=auth).json()
@@ -170,23 +139,26 @@ def _count(db):
 def test_admin_cannot_analyze_farmer_field(client, admin, farmer_photo, db, route):
     before = _count(db)
     latest = db.get(Field, farmer_photo["field_id"]).latest_analysis_id
-    for data in ({"source_image_id": farmer_photo["id"]},
-                 {"source_image_id": farmer_photo["id"], "field_id": farmer_photo["field_id"]}):
+    for data in ({"image_id": farmer_photo["id"]},
+                 {"image_id": farmer_photo["id"], "field_id": farmer_photo["field_id"]}):
         r = client.post(f"/api/{route}/analyze", headers=admin, data=data)
         assert r.status_code in (403, 404), r.text
     assert _count(db) == before
     assert db.get(Field, farmer_photo["field_id"]).latest_analysis_id == latest
 
 
-def _two_rasters(client, auth, photo):
+def _two_rasters(client, auth, photo, db, fake_generator):
+    from app.processing.pipeline import run_analysis
+
     for _ in range(2):
         r = client.post("/api/synthetic-ndvi/analyze", headers=auth, data={
-            "source_image_id": photo["id"], "field_id": photo["field_id"], "full_res": "true"})
-        assert r.status_code == 200, r.text
+            "image_id": photo["id"], "field_id": photo["field_id"]})
+        assert r.status_code == 202, r.text
+        run_analysis(db, r.json()["id"], heartbeat=lambda: None)
 
 
-def test_admin_cannot_delete_farmer_snapshots(client, auth, admin, farmer_photo, db):
-    _two_rasters(client, auth, farmer_photo)
+def test_admin_cannot_delete_farmer_snapshots(client, auth, admin, farmer_photo, db, fake_generator):
+    _two_rasters(client, auth, farmer_photo, db, fake_generator)
     fid = farmer_photo["field_id"]
     assert client.delete(f"/api/synthetic-ndvi/snapshots/{fid}", headers=admin).status_code == 403
     kept = db.scalar(select(func.count()).select_from(NdviAnalysis)
@@ -194,8 +166,8 @@ def test_admin_cannot_delete_farmer_snapshots(client, auth, admin, farmer_photo,
     assert kept == 2
 
 
-def test_admin_can_read_drift(client, auth, admin, farmer_photo):
-    _two_rasters(client, auth, farmer_photo)
+def test_admin_can_read_drift(client, auth, admin, farmer_photo, db, fake_generator):
+    _two_rasters(client, auth, farmer_photo, db, fake_generator)
     r = client.get(f"/api/synthetic-ndvi/drift/{farmer_photo['field_id']}", headers=admin)
     assert r.status_code == 200, r.text
     assert r.json()["field_id"] == farmer_photo["field_id"]

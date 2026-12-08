@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.api import admin, auth, batches, cyclegan_ndvi, consents, fields, images, me, orthomosaic, reference, subplots, synthetic_ndvi
+from app.api import admin, analyses, auth, batches, cyclegan_ndvi, consents, fields, images, me, orthomosaic, reference, subplots, synthetic_ndvi
 from app.config import BACKEND_DIR, get_settings
 from app.db import get_db
 from app.errors import install_error_handlers
@@ -56,7 +56,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, me, consents, admin, reference, fields, images, batches, orthomosaic, subplots, synthetic_ndvi, cyclegan_ndvi):
+for module in (auth, me, consents, admin, reference, fields, images, batches, analyses, orthomosaic, subplots, synthetic_ndvi, cyclegan_ndvi):
     app.include_router(module.router)
 
 

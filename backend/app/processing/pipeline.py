@@ -3,8 +3,10 @@
 import logging
 import shutil
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable
 
 import numpy as np
@@ -32,7 +34,7 @@ from app.processing.raster import border_black_mask, find_band_files, ndvi_from_
 from app.services.appsettings import get_setting
 from app.services.storage import resolve
 
-__all__ = ["MESSAGES", "PipelineError", "run_analysis"]
+__all__ = ["MESSAGES", "PipelineError", "recompute", "run_analysis"]
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +110,20 @@ def _load(db: Session, a: NdviAnalysis, image, ortho, field, heartbeat):
     return _generate(db, a, rgb, heartbeat), ~border_black_mask(rgb), None
 
 
+def _place(class_index: np.ndarray, ndvi_out: np.ndarray, geo, image):
+    """-> (index, transform, crs, geo_ndvi, bounds): the class map and NDVI on the grid the overlay is drawn on.
+    `geo` is anything with .transform/.crs (GeoRaster); a georeferenced JPEG is rotated north-up."""
+    if geo is not None and geo.crs is not None:
+        # shortcut: overlay stays on the raster grid; fine for field-sized UTM rasters, reproject if it drifts
+        bounds = transform_bounds(geo.crs, "EPSG:4326", *array_bounds(*class_index.shape, geo.transform))
+        return class_index, geo.transform, geo.crs, ndvi_out, bounds
+    if image is not None and image.footprint is not None:
+        footprint, yaw = to_shape(image.footprint), image.gimbal_yaw_deg
+        index, transform = north_up(class_index, footprint, yaw)
+        return index, transform, "EPSG:4326", north_up(ndvi_out, footprint, yaw)[0], array_bounds(*index.shape, transform)
+    return class_index, None, None, None, None
+
+
 def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[], None]) -> None:
     image = db.get(Image, a.image_id) if a.image_id else None
     ortho = db.get(OrthoMosaic, a.orthomosaic_id) if a.orthomosaic_id else None
@@ -135,16 +151,7 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     ndvi_out = np.where(bd.class_index >= 0, ndvi, np.nan).astype(np.float32)
     np.save(out_dir / "ndvi.npy", ndvi_out)
 
-    index, transform, crs, geo_ndvi, bounds = bd.class_index, None, None, None, None
-    if geo is not None and geo.crs is not None:
-        transform, crs, geo_ndvi = geo.transform, geo.crs, ndvi_out
-        # shortcut: overlay stays on the raster grid; fine for field-sized UTM rasters, reproject if it drifts
-        bounds = transform_bounds(crs, "EPSG:4326", *array_bounds(*index.shape, transform))
-    elif image is not None and image.footprint is not None:
-        footprint, yaw = to_shape(image.footprint), image.gimbal_yaw_deg
-        index, transform = north_up(bd.class_index, footprint, yaw)
-        geo_ndvi, crs = north_up(ndvi_out, footprint, yaw)[0], "EPSG:4326"
-        bounds = array_bounds(*index.shape, transform)
+    index, transform, crs, geo_ndvi, bounds = _place(bd.class_index, ndvi_out, geo, image)
     write_overlay(index, classes, out_dir / "overlay.png")
 
     batch = db.get(UploadBatch, a.batch_id) if a.batch_id else None
@@ -210,3 +217,27 @@ def run_analysis(db: Session, analysis_id: int, *, heartbeat: Callable[[], None]
     a.duration_ms = int((time.monotonic() - t0) * 1000)
     db.commit()
     log.info("analysis %s %s in %d ms", analysis_id, a.status, a.duration_ms)
+
+
+def recompute(db: Session, analysis: NdviAnalysis, lower_bounds: dict[str, float] | None) -> None:
+    """Re-class a completed analysis from its stored ndvi.npy with new class lower bounds (None = scheme
+    defaults). No inference. Area, stats and file of the NDVI are unchanged; the overlay goes to a new
+    file name (so cached copies are not shown stale) and the old file is removed. The caller commits."""
+    a = analysis
+    npy = resolve(a.ndvi_raster_path)
+    ndvi = np.load(npy)
+    classes = scheme_classes(db, a.scheme_id, lower_bounds)
+    bd = breakdown(ndvi, np.isfinite(ndvi), classes, None if a.total_area_ha is None else float(a.total_area_ha))
+    image = db.get(Image, a.image_id) if a.image_id else None
+    geo = None
+    if a.orthomosaic_id:
+        with rasterio.open(resolve(db.get(OrthoMosaic, a.orthomosaic_id).storage_path)) as ds:
+            geo = SimpleNamespace(transform=ds.transform, crs=ds.crs)
+    index, transform, crs, _, _ = _place(bd.class_index, ndvi, geo, image)
+    name = f"overlay-{uuid.uuid4().hex[:8]}.png"
+    write_overlay(index, classes, npy.parent / name)
+    a.overlay_png_path = f"{a.ndvi_raster_path.rpartition('/')[0]}/{name}"
+    a.class_breakdown, a.damaged_pct, a.damaged_ha = bd.rows, bd.damaged_pct, bd.damaged_ha
+    a.hotspots = hotspots(index, classes, transform, crs)
+    a.user_thresholds = lower_bounds or None
+    db.flush()
