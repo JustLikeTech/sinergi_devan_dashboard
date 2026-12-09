@@ -110,3 +110,10 @@ test('responseError calls the handler for session_expired unless a token is give
   assert.equal(seen.length, 1);
   setUnauthorizedHandler(null);
 });
+
+test('apiPage tolerates 204 and non-array bodies', async () => {
+  stub(async () => new Response(null, { status: 204 }));
+  assert.deepEqual(await apiPage('/api/fields'), { items: [], total: 0 });
+  stub(async () => json({ a: 1 }));
+  assert.deepEqual(await apiPage('/api/fields'), { items: [], total: 0 });
+});

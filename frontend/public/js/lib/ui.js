@@ -156,7 +156,7 @@ export function openDialog({ title, body, actions, onClose }) {
   const err = h('div', { class: 'modal-err', hidden: true });
   const buttons = actions.map((a) => h('button', {
     type: 'button', class: `btn ${a.kind || ''}`.trim(), autofocus: a.autofocus,
-    onclick: (e) => { active = e.currentTarget; a.onClick(ctx); },
+    onclick: (e) => { if (busy) return; active = e.currentTarget; a.onClick(ctx); },
   }, a.label));
   const dialog = h('dialog', { class: 'modal', 'aria-labelledby': `${id}-t` },
     h('h2', { id: `${id}-t` }, title), body, err, h('div', { class: 'row-actions' }, buttons));
@@ -164,20 +164,28 @@ export function openDialog({ title, body, actions, onClose }) {
   let active = null;
   const ctx = {
     dialog,
-    close: () => dialog.close(),
+    close: () => { if (!busy) dialog.close(); },
     setError(e) {
       if (!e) { err.hidden = true; return; }
       err.replaceChildren(h('p', { role: 'alert' }, typeof e === 'string' ? e : apiErrorText(e)));
       err.hidden = false;
+      (active || buttons[0])?.focus(); // after a failed action focus returns to its button
     },
     setBusy(b) {
       busy = b;
-      for (const btn of buttons) btn.disabled = b;
-      if (active) setBusy(active, b);
+      // aria-disabled, not disabled: the focused button keeps focus (clicks are ignored while busy).
+      for (const btn of buttons) btn.setAttribute('aria-disabled', String(b));
+      if (active) {
+        active.setAttribute('aria-busy', String(b));
+        if (b) { active.dataset.label = active.textContent; active.textContent = 'Memproses…'; }
+        else if (active.dataset.label !== undefined) active.textContent = active.dataset.label;
+      }
     },
   };
   dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
+  dialog.addEventListener('keydown', (e) => { if (busy && e.key === 'Escape') e.preventDefault(); });
   dialog.addEventListener('close', () => {
+    if (busy) { dialog.showModal(); return; } // Chrome closes on a second Esc even when cancel was prevented
     dialog.remove();
     if (opener?.isConnected) opener.focus();
     onClose?.();

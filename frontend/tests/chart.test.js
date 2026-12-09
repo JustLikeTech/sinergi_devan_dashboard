@@ -16,3 +16,12 @@ test('pageCount', () => {
   assert.equal(pageCount(0, 20), 1);
   assert.equal(pageCount(41, 20), 3);
 });
+
+test('pagerState', async () => {
+  const { pagerState } = await import('../public/js/components/pager.js');
+  assert.deepEqual(pagerState(1, 41, 20), { prevDisabled: true, nextDisabled: false, label: 'Halaman 1 dari 3' });
+  assert.equal(pagerState(2, 41, 20).prevDisabled, false);
+  assert.equal(pagerState(2, 41, 20).nextDisabled, false);
+  assert.equal(pagerState(3, 41, 20).nextDisabled, true);
+  assert.equal(pagerState(1, 0, 20).nextDisabled, true);
+});

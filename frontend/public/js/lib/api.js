@@ -72,5 +72,6 @@ export async function api(path, opts) {
 export async function apiPage(path) {
   const { res, data } = await request(path);
   const total = parseInt(res.headers.get('X-Total-Count'), 10);
-  return { items: data, total: Number.isNaN(total) ? data.length : total };
+  const items = Array.isArray(data) ? data : [];
+  return { items, total: Number.isNaN(total) ? items.length : total };
 }

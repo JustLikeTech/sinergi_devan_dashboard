@@ -45,3 +45,10 @@ test('formatPct empty parameter', () => {
   assert.equal(formatPct(null, 1, '–'), '–');
   assert.equal(formatPct(7.5, 1, '–'), '7,5%');
 });
+
+test('formatBytes never shows 1024 KB', async () => {
+  const { formatBytes } = await import('../public/js/lib/format.js');
+  assert.equal(formatBytes(1048575), '1,0 MB');
+  assert.equal(formatBytes(1048064), '1,0 MB');
+  assert.equal(formatBytes(1047000), '1022 KB');
+});

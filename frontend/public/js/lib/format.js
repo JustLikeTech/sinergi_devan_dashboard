@@ -33,7 +33,7 @@ export function formatDateOnly(value) {
 
 export function formatBytes(n) {
   if (!Number.isFinite(n)) return '';
-  return n >= 1048576 ? `${formatDecimal(n / 1048576, 1)} MB` : `${Math.round(n / 1024)} KB`;
+  return n >= 1048576 - 512 ? `${formatDecimal(n / 1048576, 1)} MB` : `${Math.round(n / 1024)} KB`;
 }
 
 export function relativeDays(iso, now = Date.now()) {
