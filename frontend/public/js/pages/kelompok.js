@@ -91,7 +91,7 @@ function groupSection(g, sum) {
     acts.canAdd && !readOnly() && addForm(g),
     acts.canLeave && !readOnly() && h('div', { class: 'row-actions' },
       h('button', { type: 'button', class: 'btn sec', onclick: () => confirmLeave(g) }, 'Keluar dari kelompok'),
-      canDissolve(g, me) && h('button', { type: 'button', class: 'btn sec danger', onclick: (e) => confirmDissolve(e, g) }, 'Bubarkan kelompok')));
+      canDissolve(g, me) && h('button', { type: 'button', class: 'btn danger', onclick: (e) => confirmDissolve(e, g) }, 'Bubarkan kelompok')));
 }
 
 async function load() {
