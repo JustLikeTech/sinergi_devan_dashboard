@@ -73,7 +73,30 @@
 </div>
 </section>
 <div id="lahan-state"></div>
-<section id="detail" aria-label="Detail lahan" hidden></section>
+<section id="detail" aria-label="Detail lahan" hidden>
+<div class="detail-head"><h2 id="detail-title" tabindex="-1">Detail lahan</h2><button type="button" class="btn sec" id="detail-close">Tutup detail</button></div>
+<div id="detail-state"></div>
+<div id="detail-body">
+<section id="detail-info" class="card"><h3>Info lahan</h3>
+<div data-body></div>
+<div class="row-actions"><button type="button" class="btn sec" id="detail-edit">Ubah data</button><a class="btn sec" id="detail-upload" href="/app/unggah">Unggah Foto Baru</a></div>
+</section>
+<section id="detail-latest" class="card"><h3>Analisis terakhir</h3><div data-body></div></section>
+<section id="detail-children" class="card" hidden><h3>Petak di lahan ini</h3><div data-body></div></section>
+<section id="detail-zones" class="card"><h3>Zona</h3>
+<div data-body></div>
+<button type="button" class="btn sec only-pro" id="zone-draw" aria-describedby="tools-hint">Gambar zona</button>
+<form id="zone-form" hidden novalidate>
+<div class="fld"><label class="f" for="zone-name">Nama zona</label><div class="inp"><input id="zone-name" name="plot_id" type="text" maxlength="100" autocomplete="off"></div></div>
+<div class="check-row"><input id="zone-petak" name="create_petak" type="checkbox"><label for="zone-petak">Jadikan petak baru</label></div>
+<div class="row-actions"><button type="submit" class="btn">Simpan zona</button><button type="button" class="btn sec" id="zone-cancel">Batal</button></div>
+</form>
+</section>
+<section id="detail-trend" class="card"><h3>Tren</h3><div data-body></div></section>
+<section id="detail-compare" class="card only-pro"><h3>Bandingkan dua analisis</h3><div data-body></div></section>
+<section id="detail-drift" class="card only-pro"><h3>Perubahan antar tanggal</h3><div data-body></div></section>
+</div>
+</section>
 <div id="field-cards" class="only-amatir cards-grid"></div>
 <div id="pro-panel" class="only-pro">
 <div class="filter-bar">

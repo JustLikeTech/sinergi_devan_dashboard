@@ -430,6 +430,7 @@ export function init(c) {
   c.startAdd = guarded(startAdd);
   c.startPetak = guarded(() => startPetak(c));
   c.onSelect = () => sync(c);
+  c.zoneTool = { draw: (opts) => guarded(() => drawTool(c, opts))(), end: endSession, hint: setHint }; // for the detail panel's zone drawing
   $('tool-draw').addEventListener('click', guarded(() => drawBoundary(c)));
   $('tool-edit').addEventListener('click', guarded(() => editPoints(c)));
   $('tool-split').addEventListener('click', guarded(() => splitPlot(c)));

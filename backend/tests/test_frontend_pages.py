@@ -615,6 +615,31 @@ def test_lahan_tools_markup():
     assert opts[0] == "Tidak dibagikan"
 
 
+def test_lahan_detail_markup():
+    p = parse("app/lahan.html")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    detail = by_id["detail"]
+    inside = [t for t in p.tags if any(a is detail for a in t["anc"])]
+
+    def pro(t):
+        return "only-pro" in (t["attrs"].get("class") or "").split() or any("only-pro" in (a["attrs"].get("class") or "").split() for a in t["anc"])
+
+    heads = {t["text"].strip(): t for t in inside if t["tag"] in ("h2", "h3")}
+    for name in ("Info lahan", "Analisis terakhir", "Petak di lahan ini", "Zona", "Tren"):
+        assert name in heads and not pro(heads[name]), name
+    for name in ("Bandingkan dua analisis", "Perubahan antar tanggal"):
+        assert name in heads and pro(heads[name]), name
+    for i in ("detail-info", "detail-latest", "detail-children", "detail-zones", "detail-trend", "detail-compare", "detail-drift"):
+        assert i in by_id and any(a is detail for a in by_id[i]["anc"]), i
+    controls = {t["text"].strip(): t for t in inside if t["tag"] in ("button", "a")}
+    for name in ("Ubah data", "Unggah Foto Baru", "Gambar zona", "Tutup detail"):
+        assert name in controls, name
+    assert pro(controls["Gambar zona"]) and not pro(controls["Tutup detail"])
+    box = [t for t in inside if t["tag"] == "input" and t["attrs"].get("name") == "create_petak"]
+    assert len(box) == 1 and box[0]["attrs"]["type"] == "checkbox"
+    assert "Jadikan petak baru" in {t["text"].strip() for t in inside if t["tag"] == "label"}
+
+
 def test_disabled_button_style_and_step_spacing():
     base = (WEB_ROOT / "css" / "base.css").read_text(encoding="utf-8")
     assert re.search(r"\.btn:disabled, \.btn\[aria-disabled=true\]\s*\{[^}]*dashed[^}]*cursor:\s*not-allowed", base)

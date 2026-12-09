@@ -9,6 +9,7 @@ import { renderPager } from '../components/pager.js';
 import { createMap, fieldPolygon } from '../components/map.js';
 import { lineChart } from '../components/chart.js';
 import { init as initEdit } from './lahan-edit.js';
+import { openDetail, closeDetail, refreshDetail } from './lahan-detail.js';
 import {
   buildTree, cardModel, plotRow, PLOT_COLUMNS, fieldQuery, bulkSummary, importSummary, trendSeries,
 } from '../lib/fields-flow.js';
@@ -68,6 +69,7 @@ async function reload() {
   fillParents();
   await drawMap();
   if (isPro()) await loadTable();
+  await refreshDetail(ctx);
 }
 
 // A failed (re)load is shown in the page's own state container, never by replacing #main's children.
@@ -75,11 +77,7 @@ const refresh = () => reload().catch((err) => $('lahan-state').replaceChildren(s
 
 // ---- selection and URL ----
 
-function showDetail(id) {
-  // stub until M5b.7 (lahan-detail.js): bring the card or row into view
-  const el = [...document.querySelectorAll(`[data-field-id="${id}"]`)].find((e) => e.offsetParent !== null);
-  el?.scrollIntoView({ block: 'nearest' });
-}
+const showDetail = (id) => openDetail(id, ctx);
 
 function select(id) {
   if (location.pathname !== `/app/lahan/${id}`) history.pushState({}, '', `/app/lahan/${id}`);
@@ -97,6 +95,7 @@ function fromPath() {
   ctx.onSelect?.();
   const m = /^\/app\/lahan\/(\d+)$/.exec(location.pathname);
   if (m) showDetail(Number(m[1]));
+  else closeDetail(ctx, { focus: false });
 }
 
 // ---- map ----

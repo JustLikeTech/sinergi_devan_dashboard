@@ -109,3 +109,21 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 .leaflet-marker-icon.vertex { width: 2.75rem; height: 2.75rem; margin: -1.375rem 0 0 -1.375rem; box-sizing: border-box; border: 3px solid var(--c-ink); border-radius: 50%; background: var(--c-surface); cursor: pointer; }
 .leaflet-marker-icon.vertex.sel { background: var(--c-warn); }
 .leaflet-marker-icon.vertex:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
+
+/* Lahan detail panel: it takes the place of the list in the side panel (below the map on phones and tablets) */
+#panel.has-detail > #field-cards, #panel.has-detail > #pro-panel { display: none !important; }
+#detail { display: grid; gap: var(--sp-3); align-content: start; }
+#detail[hidden], #detail [hidden] { display: none; }
+#detail-body { display: grid; gap: var(--sp-3); }
+.detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.detail-head h2 { margin: 0; font-size: var(--fs-2); }
+#detail .card h3 { margin: 0 0 var(--sp-2); font-size: 1rem; }
+#detail .card p { margin: 0 0 var(--sp-2); }
+.latest-label { display: flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
+.class-rows, .zone-rows, .child-list { margin: 0 0 var(--sp-2); padding: 0; list-style: none; display: grid; gap: var(--sp-1); }
+.class-rows li { display: flex; align-items: center; gap: var(--sp-2); }
+.class-rows li span:last-child { margin-left: auto; }
+.zone-rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.check-row { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0; }
+.check-row input { width: 1.5rem; height: 1.5rem; accent-color: var(--c-primary); }
+#zone-form { margin-top: var(--sp-3); }
