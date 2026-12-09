@@ -182,3 +182,7 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 #groups .zone-rows li { align-items: center; }
 .add-member { margin-top: var(--sp-3); }
 #groups .row-actions { margin-top: var(--sp-3); }
+.code-big { font: 700 2rem/1.2 var(--font-mono, monospace); letter-spacing: .2em; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-4); margin: 0; }
+.kv dt { color: var(--c-muted, inherit); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }

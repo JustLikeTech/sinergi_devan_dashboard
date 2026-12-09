@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NAV_ITEMS, activeItem, modeMessage, initials } from '../public/js/shell.js';
+import { NAV_ITEMS, ADMIN_NAV_ITEMS, activeItem, navItemsFor, isAdminArea, crumbItems, modeMessage, initials } from '../public/js/shell.js';
 
 test('NAV_ITEMS labels and hrefs', () => {
   assert.deepEqual(NAV_ITEMS.map((i) => i.label),
@@ -34,4 +34,26 @@ test('crumbItems puts Dasbor first once', async () => {
   assert.deepEqual(crumbItems([{ label: 'Lahan & Petak' }]).map((i) => i.label), ['Dasbor', 'Lahan & Petak']);
   assert.deepEqual(crumbItems([{ label: 'Dasbor' }]).map((i) => i.label), ['Dasbor']);
   assert.equal(crumbItems([])[0].href, '/app/dasbor');
+});
+
+test('admin nav', () => {
+  assert.deepEqual(ADMIN_NAV_ITEMS.map((i) => i.label),
+    ['Pengguna', 'Konten & Pengaturan', 'Laporan', 'Log Audit', 'Kembali ke Aplikasi']);
+  assert.equal(activeItem('/admin/users/5'), 'users');
+  assert.equal(activeItem('/admin/audit-log'), 'audit-log');
+  assert.equal(activeItem('/adminx'), null);
+  assert.equal(isAdminArea('/admin'), true);
+  assert.equal(isAdminArea('/app/dasbor'), false);
+});
+
+test('navItemsFor', () => {
+  assert.deepEqual(navItemsFor('/app/dasbor', 'admin').map((i) => i.key),
+    ['dasbor', 'lahan', 'unggah', 'analisis', 'kelompok', 'admin', 'profil']);
+  assert.deepEqual(navItemsFor('/app/dasbor', 'user'), NAV_ITEMS);
+  assert.deepEqual(navItemsFor('/admin/users', 'admin'), ADMIN_NAV_ITEMS);
+});
+
+test('crumbItems', () => {
+  assert.equal(crumbItems([{ label: 'Admin', href: '/admin/users' }, { label: 'Pengguna' }]).length, 2);
+  assert.equal(crumbItems([{ label: 'Lahan & Petak' }])[0].label, 'Dasbor');
 });

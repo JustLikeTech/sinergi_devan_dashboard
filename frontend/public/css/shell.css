@@ -83,3 +83,9 @@ dialog.modal { overflow-y: auto; }
 .sample { padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
 .modal-err { margin-bottom: var(--sp-3); padding: var(--sp-3); border-radius: var(--r); background: var(--c-danger-bg); color: var(--c-danger); font-weight: 600; }
 .modal-err p { margin: 0; }
+/* Admin pages have no mode toggle: the avatar joins row 1 beside the title. */
+@media (max-width: 47.99em) {
+  body[data-area=admin] .top { grid-template-rows: auto; }
+  body[data-area=admin] .top h1 { grid-column: 2; }
+  body[data-area=admin] .top .av { grid-row: 1; }
+}

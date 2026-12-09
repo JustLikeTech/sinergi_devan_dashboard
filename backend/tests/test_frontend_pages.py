@@ -1,5 +1,6 @@
 """Served HTML pages (route table in app/pages.py) and static checks of every page file."""
 import re
+from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import quote
 
@@ -903,3 +904,45 @@ def test_register_page_has_no_role_field():
     for t in p.find("input") + p.find("select"):
         assert not {t["attrs"].get("name"), t["attrs"].get("id")} & {"role", "is_admin"}
     assert "Admin" not in (WEB_ROOT / "auth/register.html").read_text(encoding="utf-8")
+
+
+JS = WEB_ROOT / "js"
+BACKEND_APP = Path(pages.__file__).parent
+
+
+def _label_keys(name):
+    body = re.search(rf"export const {name} = \{{(.*?)\n?\}};", (JS / "lib/labels.js").read_text(encoding="utf-8"), re.S).group(1)
+    return set(re.findall(r"(?:^|[\s,{])([a-z_]+):\s*'", body))
+
+
+def test_audit_action_labels_cover_backend():
+    src = "\n".join(p.read_text(encoding="utf-8") for p in BACKEND_APP.rglob("*.py"))
+    assert set(re.findall(r'audit\(db, "([a-z_]+)"', src)) | {"status_change", "role_change"} == _label_keys("AUDIT_ACTION_LABEL")
+    assert set(re.findall(r'entity="([a-z_]+)"', src)) == _label_keys("ENTITY_LABEL")
+
+
+def test_setting_forms_match_rules():
+    from app.api.admin import SETTING_RULES
+    src = (JS / "lib/admin-flow.js").read_text(encoding="utf-8")
+    forms = src[src.index("export const SETTING_FORMS"):src.index("export const READONLY_SETTINGS")]
+    keys = re.findall(r"key: '([a-z_]+)'", forms)
+    assert keys and set(keys) <= set(SETTING_RULES)
+    for key in keys:
+        block = re.split(r"\{ key: '", forms)[1:]
+        block = next(b for b in block if b.startswith(key + "'"))
+        fields = [(m[0] or None, int(m[1]), int(m[2])) for m in re.findall(
+            r"(?:num|int)\((?:'([a-z_]+)'|null), '[^']*', (\d+), (\d+)\)", block)]
+        assert fields, key
+        for name, lo, hi in fields:
+            for v, ok in ((lo, True), (hi, True), (lo - 1, False), (hi + 1, False)):
+                if name is None:
+                    value = v
+                else:
+                    value = {n: l for n, l, _ in fields}
+                    value[name] = v
+                assert bool(SETTING_RULES[key](value)) is ok, (key, name, v)
+
+
+def test_icons_have_admin_symbols():
+    svg = (WEB_ROOT / "img/icons.svg").read_text(encoding="utf-8")
+    assert 'id="shield"' in svg and 'id="chart"' in svg

@@ -15,9 +15,26 @@ export const NAV_ITEMS = [
   { key: 'profil', href: '/app/profil', label: 'Profil & Pengaturan', icon: 'user' },
 ];
 
+export const ADMIN_NAV_ITEMS = [
+  { key: 'users', href: '/admin/users', label: 'Pengguna', icon: 'users' },
+  { key: 'content', href: '/admin/content', label: 'Konten & Pengaturan', icon: 'shield' },
+  { key: 'reports', href: '/admin/reports', label: 'Laporan', icon: 'chart' },
+  { key: 'audit-log', href: '/admin/audit-log', label: 'Log Audit', icon: 'clock' },
+  { key: 'back', href: '/app/dasbor', label: 'Kembali ke Aplikasi', icon: 'home' },
+];
+export const ADMIN_LINK = { key: 'admin', href: '/admin/users', label: 'Admin', icon: 'shield' };
+export const isAdminArea = (pathname) => /^\/admin(\/|$)/.test(pathname);
+
 export function activeItem(pathname) {
-  const m = /^\/app\/([^/]+)(?:\/|$)/.exec(pathname);
-  return NAV_ITEMS.find((i) => i.key === m?.[1])?.key ?? null;
+  const m = /^\/(app|admin)\/([^/]+)(?:\/|$)/.exec(pathname);
+  const items = m?.[1] === 'admin' ? ADMIN_NAV_ITEMS.filter((i) => i.key !== 'back') : NAV_ITEMS;
+  return items.find((i) => i.key === m?.[2])?.key ?? null;
+}
+
+export function navItemsFor(pathname, role) {
+  if (isAdminArea(pathname)) return ADMIN_NAV_ITEMS;
+  if (role !== 'admin') return NAV_ITEMS;
+  return [...NAV_ITEMS.slice(0, -1), ADMIN_LINK, NAV_ITEMS.at(-1)]; // 'profil' stays last
 }
 
 export const modeMessage = (mode) => `Mode ${mode === 'professional' ? 'Profesional' : 'Amatir'} aktif.`;
@@ -66,7 +83,7 @@ async function logout(button) {
 }
 
 const HOME_CRUMB = { label: 'Dasbor', href: '/app/dasbor' };
-export const crumbItems = (items) => (items[0]?.label === HOME_CRUMB.label ? items : [HOME_CRUMB, ...items]);
+export const crumbItems = (items) => (['Dasbor', 'Admin'].includes(items[0]?.label) ? items : [HOME_CRUMB, ...items]);
 
 // First child of #main; pages render into their own containers and never replace #main's children.
 export function setBreadcrumb(items) {
@@ -80,7 +97,7 @@ export function setBreadcrumb(items) {
   main.prepend(nav);
 }
 
-const navList = (active) => h('ul', { class: 'nav-list' }, NAV_ITEMS.map((i) =>
+const navList = (active, items) => h('ul', { class: 'nav-list' }, items.map((i) =>
   h('li', {}, h('a', { href: i.href, 'aria-current': i.key === active ? 'page' : false }, icon(i.icon), i.label))));
 
 const logoutButton = () => h('button', { type: 'button', class: 'nav-out', onclick: (e) => logout(e.currentTarget) },
@@ -89,16 +106,16 @@ const logoutButton = () => h('button', { type: 'button', class: 'nav-out', oncli
 const logo = () => h('a', { class: 'logo', href: '/app/dasbor' },
   h('img', { src: '/img/logo.svg', alt: '', width: 32, height: 32 }), 'Sawahku');
 
-function buildNav(active) {
+function buildNav(active, items) {
   const side = document.getElementById('shell-nav');
   side.className = 'side on-dark';
-  side.append(logo(), h('nav', { 'aria-label': 'Menu aplikasi' }, navList(active)), logoutButton());
+  side.append(logo(), h('nav', { 'aria-label': 'Menu aplikasi' }, navList(active, items)), logoutButton());
 }
 
-function buildDrawer(active, toggle) {
+function buildDrawer(active, items, toggle) {
   const close = h('button', { type: 'button', class: 'drawer-close' }, icon('x'), 'Tutup menu');
   const drawer = h('dialog', { class: 'drawer on-dark', id: 'drawer', 'aria-label': 'Menu aplikasi' },
-    h('div', { class: 'drawer-body' }, close, h('nav', { 'aria-label': 'Menu aplikasi' }, navList(active)), logoutButton()));
+    h('div', { class: 'drawer-body' }, close, h('nav', { 'aria-label': 'Menu aplikasi' }, navList(active, items)), logoutButton()));
   close.addEventListener('click', () => drawer.close());
   drawer.addEventListener('click', (e) => { if (e.target === drawer || e.target.closest('a')) drawer.close(); });
   drawer.addEventListener('close', () => {
@@ -142,17 +159,17 @@ export function updateProfileUi(profile) {
     h('span', { class: 'av-name' }, profile.nickname || profile.full_name || ''));
 }
 
-function buildTop(active) {
-  const label = NAV_ITEMS.find((i) => i.key === active)?.label ?? '';
+function buildTop(active, items, withMode) {
+  const label = items.find((i) => i.key === active)?.label ?? '';
   const title = document.body.dataset.title || label;
   const toggle = h('button', { type: 'button', class: 'menu-btn', 'aria-expanded': 'false', 'aria-controls': 'drawer' },
     icon('menu'), 'Menu');
   const top = document.getElementById('shell-top');
   top.className = 'top';
-  top.append(toggle, h('h1', {}, title), modeGroup(),
+  top.append(toggle, h('h1', {}, title), ...(withMode ? [modeGroup()] : []),
     h('a', { id: 'shell-avatar', class: 'av', href: '/app/profil', 'aria-label': 'Profil & Pengaturan' }, icon('user')));
   if (title) document.title = `${title} · Sawahku`;
-  buildDrawer(active, toggle);
+  buildDrawer(active, items, toggle);
 }
 
 async function load() {
@@ -171,9 +188,18 @@ function init() {
     suspendLeaveGuards();
     location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}&sesi=habis`);
   });
-  buildNav(active);
-  buildTop(active);
+  const admin = isAdminArea(location.pathname);
+  const items = navItemsFor(location.pathname, null);
+  buildNav(active, items);
+  buildTop(active, items, !admin); // AFD 5: the mode toggle lives on /app screens only
   const me = load();
+  if (!admin) {
+    me.then((m) => {
+      if (m.role !== 'admin') return;
+      const list = navList(active, navItemsFor(location.pathname, m.role));
+      for (const old of document.querySelectorAll('.nav-list')) old.replaceWith(list.cloneNode(true));
+    }, () => {});
+  }
   me.catch((err) => toast(apiErrorText(err), 'd'));
   return me;
 }

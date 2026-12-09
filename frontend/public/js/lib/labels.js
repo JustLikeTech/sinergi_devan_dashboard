@@ -19,3 +19,18 @@ export const GROUP_ROLE_LABEL = { leader: 'Ketua', member: 'Anggota' };
 export const STAGES = ['Unggah', 'Validasi metadata', 'Inferensi Pix2Pix', 'Klasifikasi NDVI', 'Hitung luas'];
 export const HEALTHY = ['sangat_sehat', 'sehat']; // mirrors services/insight.pct_sehat; the only class codes in JS (R85)
 export const damagedCodes = (healthClasses) => healthClasses.classes.filter((c) => c.is_damaged).map((c) => c.code);
+export const USER_STATUS_LABEL = { pending: 'Menunggu verifikasi', active: 'Aktif', suspended: 'Ditangguhkan' };
+export const USER_TYPE_LABEL = { petani: 'Petani', kelompok_tani: 'Kelompok Tani', mitra_industri: 'Mitra Industri' };
+export const ROLE_LABEL = { user: 'Pengguna', admin: 'Admin' };
+export const AUDIT_ACTION_LABEL = {
+  account_locked: 'Akun terkunci', admin_password_reset: 'Kode atur ulang oleh admin', admin_view: 'Admin melihat data',
+  contact_change: 'Kontak diubah', delete_request: 'Permintaan hapus akun', field_delete: 'Lahan dihapus',
+  field_split: 'Lahan dibelah', group_create: 'Kelompok dibuat', group_member_add: 'Anggota kelompok ditambah',
+  group_member_remove: 'Anggota kelompok dikeluarkan', login_failed: 'Gagal masuk', password_change: 'Kata sandi diubah',
+  password_reset: 'Kata sandi diatur ulang', register: 'Pendaftaran', role_change: 'Akses sistem diubah',
+  scheme_change: 'Skema kelas diaktifkan', setting_change: 'Pengaturan diubah', status_change: 'Status akun diubah',
+  user_type_change: 'Peran profil diubah',
+};
+export const ENTITY_LABEL = { user: 'Pengguna', field: 'Lahan', ndvi_analysis: 'Analisis', image: 'Foto',
+  orthomosaic: 'Ortomosaik', upload_batch: 'Batch unggah', farmer_group: 'Kelompok tani', app_setting: 'Pengaturan',
+  health_class_scheme: 'Skema kelas' };
