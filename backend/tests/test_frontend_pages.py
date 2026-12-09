@@ -996,6 +996,22 @@ def test_admin_user_markup():
     assert any(s["attrs"].get("src") == "/js/pages/admin-user.js" for s in p.find("script"))
 
 
+def test_admin_content_markup():
+    p = parse("app/admin/content.html")
+    ids = {t["attrs"].get("id"): t for t in p.tags}
+
+    def heading(sec):
+        return [t["text"].strip() for t in p.find("h2") if ids[sec] in t["anc"]]
+    assert heading("schemes") == ["Skema kelas kesehatan"] and heading("settings") == ["Pengaturan sistem"]
+    assert heading("settings-readonly") == ["Diatur lewat server"]
+    assert all(ids[s]["tag"] == "section" for s in ("schemes", "settings", "settings-readonly"))
+    text = " ".join(t["text"] for t in p.tags)
+    assert "Perubahan langsung berlaku untuk semua pengguna dan dicatat di log audit." in text
+    assert ("Skema aktif dipakai untuk legenda dan ringkasan dasbor serta analisis NDVI asli. "
+            "Analisis sintetis tetap memakai skema model masing-masing; hasil lama tidak berubah.") in text
+    assert any(s["attrs"].get("src") == "/js/pages/admin-content.js" for s in p.find("script"))
+
+
 def test_reset_code_not_logged():
     src = (JS / "components/user-actions.js").read_text(encoding="utf-8")
     for bad in ("console.", "sessionStorage", "localStorage", "history."):
