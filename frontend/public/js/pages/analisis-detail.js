@@ -15,7 +15,7 @@ const $ = (el) => document.getElementById(el);
 const id = Number(location.pathname.split('/').pop());
 const FINAL = ['completed', 'completed_pct_only', 'failed'];
 const OK = ['completed', 'completed_pct_only'];
-const S = { me: null, a: null, health: null, status: null, map: null, layers: [], fitted: false, errors: 0, fields: null, imageId: null };
+const S = { me: null, a: null, health: null, status: null, map: null, layers: [], hot: [], seq: 0, image: null, fitted: false, errors: 0, fields: null, imageId: null };
 
 const isPro = () => document.documentElement.dataset.mode === 'professional';
 const mine = () => S.a && S.me && canEdit(S.a, S.me);
@@ -68,7 +68,7 @@ async function renderMeta(a) {
   const draw = (img) => $('meta-body').replaceChildren(...metaLines(a, img).map((t) => h('p', {}, t)), ...alerts);
   draw(null);
   if (a.image_id == null) return;
-  if (S.imageId !== a.image_id) S.image = await api(`/api/images/${a.image_id}`).catch(() => null);
+  if (S.imageId !== a.image_id || !S.image) S.image = await api(`/api/images/${a.image_id}`).catch(() => null);
   S.imageId = a.image_id;
   draw(S.image);
 }
@@ -76,12 +76,23 @@ async function renderMeta(a) {
 // ---- map and hotspots ----
 
 const damagedColor = (a) => {
-  const cls = S.health?.classes.find((c) => c.is_damaged);
   const row = (a.class_breakdown ?? []).find((r) => damagedCodes(S.health ?? { classes: [] }).includes(r.class));
-  return cls?.color_hex ?? row?.color ?? cssVar('--c-danger');
+  return row?.color ?? S.health?.classes.find((c) => c.is_damaged)?.color_hex ?? cssVar('--c-danger');
 };
 
+function mapFailed(a) {
+  S.mapReady = null; // let the retry build the map again
+  $('map-wrap').hidden = true;
+  const note = $('map-error');
+  note.replaceChildren(h('p', {}, 'Peta tidak bisa dimuat. Angka hasil tetap tersedia di bawah.'),
+    h('button', { type: 'button', class: 'btn sec', onclick: () => { note.hidden = true; renderMap(a).catch(() => mapFailed(a)); } }, 'Coba lagi'));
+  note.hidden = false;
+  renderHotspots(a, false);
+}
+
 function renderHotspots(a, hasMap) {
+  for (const l of S.hot) l.remove();
+  S.hot = [];
   const list = a.hotspots ?? [];
   $('hotspots').hidden = !list.length;
   const color = damagedColor(a);
@@ -89,14 +100,14 @@ function renderHotspots(a, hasMap) {
     const text = `Titik rawan ${i + 1}: ${hs.area_ha == null ? 'luas tidak tersedia' : formatHa(hs.area_ha)} (${hs.pixel_count} piksel)`;
     const bounds = [[hs.south, hs.west], [hs.north, hs.east]];
     if (!hasMap) return h('li', {}, text);
-    const rect = hotspotRect(bounds, { color, label: text }).addTo(S.map);
-    S.layers.push(rect);
+    if (isPro()) S.hot.push(hotspotRect(bounds, { color, label: text }).addTo(S.map)); // rectangles Pro only (R67)
     return h('li', {}, text, ' ', h('button', { type: 'button', class: 'btn sec', 'aria-label': `Tampilkan titik rawan ${i + 1}`,
       onclick: () => { S.map.fitBounds(bounds); $('result-map').focus(); } }, 'Tampilkan'));
   }));
 }
 
 async function renderMap(a) {
+  const mine_ = ++S.seq; // a newer render (poll or PATCH) supersedes this one
   const ov = a.overlay;
   const hasMap = Boolean(ov?.bounds);
   $('map-wrap').hidden = !hasMap;
@@ -107,13 +118,13 @@ async function renderMap(a) {
     renderHotspots(a, false);
     return;
   }
-  S.map ??= await createMap($('result-map'), { label: 'Peta hasil analisis NDVI sintetis' });
+  S.mapReady ??= createMap($('result-map'), { label: 'Peta hasil analisis NDVI sintetis' }).then((m) => { S.map = m; });
+  await S.mapReady;
+  const f = a.field_id != null ? await api(`/api/fields/${a.field_id}`).catch(() => null) : null;
+  if (mine_ !== S.seq) return;
   for (const l of S.layers) l.remove();
   S.layers = [overlay(ov).addTo(S.map)];
-  if (a.field_id != null) {
-    const f = await api(`/api/fields/${a.field_id}`).catch(() => null);
-    if (f?.coords?.length >= 3) S.layers.push(fieldPolygon(f.coords, { color: null, name: f.name }).addTo(S.map));
-  }
+  if (f?.coords?.length >= 3) S.layers.push(fieldPolygon(f.coords, { color: null, name: f.name }).addTo(S.map));
   if (!S.fitted) { S.fitted = true; S.map.fitBounds(ov.bounds); }
   renderHotspots(a, true);
 }
@@ -130,7 +141,7 @@ async function patchBounds(lowerBounds) {
 
 function renderBar(a) {
   renderThresholdBar($('threshold-bar'), { thresholds: a.thresholds ?? {}, classes: barClasses(a),
-    editable: isPro() && mine(), onApply: patchBounds, onReset: () => patchBounds(null) });
+    editable: isPro() && mine(), numbers: isPro(), onApply: patchBounds, onReset: () => patchBounds(null) });
 }
 
 // ---- fallback (pct-only) and CycleGAN run ----
@@ -165,10 +176,15 @@ async function renderFallback(a) {
   $('fallback-warn').replaceChildren(h('p', {}, a.warning),
     h('p', {}, 'Untuk luas dalam hektare, salin foto langsung dari kartu SD drone, atau pilih lahan / isi luasnya di bawah.'));
   for (const f of [$('fb-field-form'), $('fb-manual-form')]) f.hidden = !show;
-  if (!show || S.fields) return;
-  S.fields = (await apiPage('/api/fields?limit=100').catch(() => ({ items: [] }))).items.filter((f) => f.coords?.length >= 3);
+  if (!show) return;
+  if (S.fields) { $('fb-field-form').hidden = false; return; }
+  const items = (await apiPage('/api/fields?limit=100').catch(() => ({ items: [] }))).items.filter((f) => f.coords?.length >= 3);
+  if (!items.length) { // not cached, so a later render can try again
+    $('fb-field-form').hidden = true;
+    return;
+  }
+  S.fields = items;
   $('fb-field').replaceChildren(...S.fields.map((f) => h('option', { value: String(f.id) }, f.name)));
-  $('fb-field-form').hidden = !S.fields.length;
 }
 
 function setupFallback() {
@@ -187,7 +203,9 @@ function setupFallback() {
     try {
       const q = await api('/api/analyses', { method: 'POST', body: { image_id: S.a.image_id, field_id: S.a.field_id, ndvi_source: 'synthetic_cyclegan' } });
       toast('Analisis pembanding diantrekan.');
-      btn.replaceWith(h('a', { class: 'btn sec', href: `/app/analisis/${q.id}` }, `Lihat analisis pembanding #${q.id}`));
+      const link = h('a', { class: 'btn sec', href: `/app/analisis/${q.id}` }, `Lihat analisis pembanding #${q.id}`);
+      btn.replaceWith(link);
+      link.focus();
     } catch (err) {
       btn.removeAttribute('aria-disabled');
       showAlert($('cyclegan-msg'), 'd', 'Pembanding belum bisa dibuat', apiErrorText(err));
@@ -204,8 +222,10 @@ function renderDone(a) {
   renderReadout(a);
   renderBar(a);
   renderFallback(a);
-  $('cyclegan-btn').hidden = !(mine() && a.image_id != null && a.ndvi_source === 'synthetic_pix2pix' && a.field_id != null);
-  renderMap(a).catch(() => {});
+  const cg = mine() && a.image_id != null && a.ndvi_source === 'synthetic_pix2pix';
+  $('cyclegan-btn').hidden = !(cg && a.field_id != null);
+  $('cyclegan-hint').hidden = !(cg && a.field_id == null);
+  renderMap(a).catch(() => mapFailed(a));
   renderMeta(a);
 }
 
@@ -219,12 +239,13 @@ function render(a) {
   $('failed').hidden = a.status !== 'failed';
   $('result').hidden = !done;
   if (!FINAL.includes(a.status)) {
-    renderStages($('stages'), stageFor(a.status), { announce: false });
+    renderStages($('stages'), stageFor(a.status), { announce: false, currentHint: a.status === 'queued' ? ' (menunggu antrean)' : undefined });
     if (changed) $('an-live').textContent = a.status === 'running' ? 'Analisis sedang diproses.' : 'Analisis menunggu antrean.';
   }
   if (a.status === 'failed') {
     $('failed-msg').textContent = a.error_message ?? '';
     $('retry-btn').hidden = !a.can_retry;
+    if (changed && wasRunning) $('an-live').textContent = 'Analisis gagal.';
   }
   if (done) {
     renderDone(a);
@@ -287,7 +308,7 @@ async function main() {
   setupFallback();
   $('retry-btn').addEventListener('click', onRetry);
   document.addEventListener('visibilitychange', () => poller.visibility());
-  document.addEventListener('sawahku:mode', () => { if (S.a && OK.includes(S.a.status)) renderBar(S.a); });
+  document.addEventListener('sawahku:mode', () => { if (S.a && OK.includes(S.a.status)) { renderBar(S.a); renderHotspots(S.a, Boolean(S.a.overlay?.bounds && S.map)); } });
   await poller.start();
 }
 

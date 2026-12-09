@@ -4,8 +4,8 @@ import { h, showAlert, apiErrorText } from '../lib/ui.js';
 import { formatDecimal } from '../lib/format.js';
 import { barSegments, thresholdInputs, checkBounds } from '../lib/thresholds.js';
 
-// classes: [{code, label_id, color_hex, ndvi_min}] high -> low. onApply(lowerBounds) / onReset() return promises.
-export function renderThresholdBar(container, { thresholds, classes, editable, onApply, onReset }) {
+// numbers: show boundary numbers (Profesional); editable: also the inputs. classes: [{code, label_id, color_hex, ndvi_min}] high -> low. onApply(lowerBounds) / onReset() return promises.
+export function renderThresholdBar(container, { thresholds, classes, editable, numbers = editable, onApply, onReset }) {
   const q = (sel) => container.querySelector(sel);
   const msg = q('#th-msg');
   msg.hidden = true;
@@ -13,7 +13,7 @@ export function renderThresholdBar(container, { thresholds, classes, editable, o
     const fill = h('div', { class: 'th-fill' });
     fill.style.backgroundColor = s.color;
     const li = h('li', {}, fill, h('span', {}, s.label),
-      editable && h('span', { class: 'th-num' }, `mulai ${formatDecimal(thresholds[s.code], 2)}`));
+      numbers && h('span', { class: 'th-num' }, `mulai ${formatDecimal(thresholds[s.code], 2)}`));
     li.style.flex = `${s.widthPct} 1 0`;
     return li;
   }));

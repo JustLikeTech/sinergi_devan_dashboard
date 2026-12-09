@@ -37,6 +37,7 @@
 <div id="result" hidden>
 <section class="card" aria-labelledby="map-h">
 <h2 id="map-h" tabindex="-1">Peta NDVI sintetis</h2>
+<div id="map-error" class="alert w" role="alert" hidden></div>
 <div id="map-wrap"><div id="result-map" class="map" tabindex="-1"></div></div>
 <img id="overlay-img" class="overlay-img" alt="Peta NDVI sintetis hasil analisis" hidden>
 <p id="overlay-note" class="help" hidden>Foto tidak punya koordinat, jadi peta ditampilkan tanpa latar satelit.</p>
@@ -88,6 +89,7 @@
 <h2 id="meta-h">Rincian teknis</h2>
 <div id="meta-body"></div>
 <div class="row-actions"><button type="button" class="btn sec" id="cyclegan-btn" hidden>Buat pembanding CycleGAN</button></div>
+<p id="cyclegan-hint" class="help" hidden>Pembanding CycleGAN butuh foto yang sudah terhubung ke lahan.</p>
 <div id="cyclegan-msg" class="alert d" tabindex="-1" hidden></div>
 </section>
 </div>
