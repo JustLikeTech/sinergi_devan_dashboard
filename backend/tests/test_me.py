@@ -31,9 +31,17 @@ def sender(monkeypatch):
 
 
 def _user(db, **kw):
-    u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PASSWORD),
-                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(UTC),
-                **kw})
+    u = User(
+        **{
+            "username": "budi",
+            "full_name": "Budi",
+            "password_hash": hash_password(PASSWORD),
+            "user_type": "petani",
+            "status": "active",
+            "age_confirmed_at": datetime.now(UTC),
+            **kw,
+        }
+    )
     db.add(u)
     db.flush()
     return u
@@ -70,10 +78,22 @@ def test_get_me(client, me):
 
 
 def test_patch_me_updates_and_audits_type_change(client, me, db):
-    r = client.patch("/api/me", json={"full_name": "Budi S", "bio": "halo", "user_type": "kelompok_tani",
-                                      "ui_mode": "professional", "username": "Budi.S"})
+    r = client.patch(
+        "/api/me",
+        json={
+            "full_name": "Budi S",
+            "bio": "halo",
+            "user_type": "kelompok_tani",
+            "ui_mode": "professional",
+            "username": "Budi.S",
+        },
+    )
     assert r.status_code == 200
-    assert (r.json()["username"], r.json()["user_type"], r.json()["ui_mode"]) == ("budi.s", "kelompok_tani", "professional")
+    assert (r.json()["username"], r.json()["user_type"], r.json()["ui_mode"]) == (
+        "budi.s",
+        "kelompok_tani",
+        "professional",
+    )
     assert db.scalar(select(AuditLog).where(AuditLog.action == "user_type_change", AuditLog.actor_id == me.id))
 
 
@@ -201,8 +221,17 @@ def test_preferences_validation(client, me):
 def test_export_has_no_hashes(client, me, db):
     other = _user(db, username="siti")
     db.add_all([Field(owner_id=me.id, name="Lahan A", manual_area_ha=2), Field(owner_id=other.id, name="Rahasia")])
-    db.add(Image(uploader_id=me.id, storage_path="/secret/path.jpg", original_filename="a.jpg", mime_type="image/jpeg",
-                 size_bytes=10, sha256="f" * 64, metadata_status="complete"))
+    db.add(
+        Image(
+            uploader_id=me.id,
+            storage_path="/secret/path.jpg",
+            original_filename="a.jpg",
+            mime_type="image/jpeg",
+            size_bytes=10,
+            sha256="f" * 64,
+            metadata_status="complete",
+        )
+    )
     db.flush()
     r = client.get("/api/me/export")
     assert r.headers["content-disposition"] == 'attachment; filename="sawahku-data-saya.json"'
@@ -211,7 +240,15 @@ def test_export_has_no_hashes(client, me, db):
     assert set(data) >= {"profile", "consents", "cookie_consents", "fields", "images", "analyses"}
     assert [f["name"] for f in data["fields"]] == ["Lahan A"]
     assert data["images"][0]["original_filename"] == "a.jpg"
-    for forbidden in ("password_hash", "sha256", "f" * 64, "/secret/path.jpg", "storage_path", "Rahasia", "avatar_path"):
+    for forbidden in (
+        "password_hash",
+        "sha256",
+        "f" * 64,
+        "/secret/path.jpg",
+        "storage_path",
+        "Rahasia",
+        "avatar_path",
+    ):
         assert forbidden not in text
 
 
@@ -230,7 +267,11 @@ def test_avatar_pixel_cap_and_alpha(client, me):
     PilImage.new("RGBA", (40, 40), (0, 0, 0, 0)).save(buf, "PNG")
     r = client.post("/api/me/avatar", files={"file": ("a.png", buf.getvalue(), "image/png")})
     assert r.status_code == 200 and "?v=" in r.json()["avatar_url"]
-    assert PilImage.open(io.BytesIO(client.get("/api/me/avatar/96").content)).convert("RGB").getpixel((5, 5)) == (255, 255, 255)
+    assert PilImage.open(io.BytesIO(client.get("/api/me/avatar/96").content)).convert("RGB").getpixel((5, 5)) == (
+        255,
+        255,
+        255,
+    )
 
 
 def test_pillow_global_limit_untouched():
@@ -238,8 +279,16 @@ def test_pillow_global_limit_untouched():
 
 
 def test_mitra_company_name_cannot_be_blanked(client, db):
-    u = _user(db, username="ops", user_type="mitra_industri", company_name="PT A", email="o@p.id", phone=PHONE,
-              email_verified_at=datetime.now(UTC), phone_verified_at=datetime.now(UTC))
+    u = _user(
+        db,
+        username="ops",
+        user_type="mitra_industri",
+        company_name="PT A",
+        email="o@p.id",
+        phone=PHONE,
+        email_verified_at=datetime.now(UTC),
+        phone_verified_at=datetime.now(UTC),
+    )
     client.cookies.set(SESSION_COOKIE, create_session_token(u))
     for blank in (None, "  "):
         r = client.patch("/api/me", json={"company_name": blank})
@@ -247,8 +296,10 @@ def test_mitra_company_name_cannot_be_blanked(client, db):
 
 
 def test_change_password_rate_limited(client, me, rate_limit_on):
-    codes_ = [client.post("/api/me/password", json={"current_password": "x", "new_password": "y"}).status_code
-              for _ in range(11)]
+    codes_ = [
+        client.post("/api/me/password", json={"current_password": "x", "new_password": "y"}).status_code
+        for _ in range(11)
+    ]
     assert codes_[-1] == 429 and codes_[0] == 400
 
 

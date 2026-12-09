@@ -38,5 +38,6 @@ def analyze_rgb(
     db: Session = Depends(get_db),
 ):
     """Alias of POST /api/analyses (synthetic_pix2pix); uploading a file here is no longer supported."""
-    return queue_alias(db, current_user, "synthetic_pix2pix",
-                       image_id if image_id is not None else source_image_id, field_id)
+    return queue_alias(
+        db, current_user, "synthetic_pix2pix", image_id if image_id is not None else source_image_id, field_id
+    )

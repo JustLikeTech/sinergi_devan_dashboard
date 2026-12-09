@@ -29,7 +29,7 @@ def write_overlay(class_index: np.ndarray, classes: list[ClassDef], out: Path) -
         img = img.resize((max(1, round(w * scale)), max(1, round(h * scale))), PILImage.NEAREST)
     lut = np.zeros((len(classes) + 1, 4), dtype=np.uint8)
     for i, c in enumerate(classes, start=1):
-        lut[i] = [int(c.color[k:k + 2], 16) for k in (1, 3, 5)] + [255]
+        lut[i] = [int(c.color[k : k + 2], 16) for k in (1, 3, 5)] + [255]
     out.parent.mkdir(parents=True, exist_ok=True)
     PILImage.fromarray(lut[np.asarray(img)], "RGBA").save(out, "PNG")
 
@@ -58,9 +58,17 @@ def north_up(array: np.ndarray, footprint, yaw_deg: float | None) -> tuple[np.nd
     dst_transform = Affine((east - west) / dst_w, 0, west, 0, -(north - south) / dst_h, north)
     nodata = np.nan if array.dtype.kind == "f" else -1
     dst = np.full((dst_h, dst_w), nodata, dtype=array.dtype)
-    reproject(source=array, destination=dst, src_transform=transform, src_crs="EPSG:4326",
-              dst_transform=dst_transform, dst_crs="EPSG:4326", resampling=Resampling.nearest,
-              src_nodata=nodata, dst_nodata=nodata)
+    reproject(
+        source=array,
+        destination=dst,
+        src_transform=transform,
+        src_crs="EPSG:4326",
+        dst_transform=dst_transform,
+        dst_crs="EPSG:4326",
+        resampling=Resampling.nearest,
+        src_nodata=nodata,
+        dst_nodata=nodata,
+    )
     return dst, dst_transform
 
 
@@ -79,8 +87,17 @@ def to_wgs84_north_up(array: np.ndarray, transform: Affine, crs) -> tuple[np.nda
     dst_transform, dst_w, dst_h = calculate_default_transform(crs, "EPSG:4326", w, h, *_true_bounds(transform, w, h))
     nodata = np.nan if array.dtype.kind == "f" else -1
     dst = np.full((dst_h, dst_w), nodata, dtype=array.dtype)
-    reproject(source=array, destination=dst, src_transform=transform, src_crs=crs, dst_transform=dst_transform,
-              dst_crs="EPSG:4326", resampling=Resampling.nearest, src_nodata=nodata, dst_nodata=nodata)
+    reproject(
+        source=array,
+        destination=dst,
+        src_transform=transform,
+        src_crs=crs,
+        dst_transform=dst_transform,
+        dst_crs="EPSG:4326",
+        resampling=Resampling.nearest,
+        src_nodata=nodata,
+        dst_nodata=nodata,
+    )
     return dst, dst_transform
 
 
@@ -93,8 +110,11 @@ def hotspots(class_index: np.ndarray, classes: list[ClassDef], transform, crs) -
     if n == 0:
         return []
     h, w = class_index.shape
-    to_wgs = None if crs is None or str(crs).upper().endswith("4326") else Transformer.from_crs(
-        crs, "EPSG:4326", always_xy=True)
+    to_wgs = (
+        None
+        if crs is None or str(crs).upper().endswith("4326")
+        else Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    )
     px_ha = pixel_area_m2(transform, crs, w, h) / 10000 if crs is not None else None
     counts = np.bincount(labels.ravel())
     found = []
@@ -106,9 +126,17 @@ def hotspots(class_index: np.ndarray, classes: list[ClassDef], transform, crs) -
         if to_wgs:
             pts = [to_wgs.transform(x, y) for x, y in pts]
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        found.append({"west": min(xs), "east": max(xs), "south": min(ys), "north": max(ys),
-                      "lng": (min(xs) + max(xs)) / 2, "lat": (min(ys) + max(ys)) / 2,
-                      "pixel_count": int(counts[k]),
-                      "area_ha": None if px_ha is None else round(int(counts[k]) * px_ha, 4)})
+        found.append(
+            {
+                "west": min(xs),
+                "east": max(xs),
+                "south": min(ys),
+                "north": max(ys),
+                "lng": (min(xs) + max(xs)) / 2,
+                "lat": (min(ys) + max(ys)) / 2,
+                "pixel_count": int(counts[k]),
+                "area_ha": None if px_ha is None else round(int(counts[k]) * px_ha, 4),
+            }
+        )
     found.sort(key=lambda x: x["pixel_count"], reverse=True)
     return found[:MAX_HOTSPOTS]

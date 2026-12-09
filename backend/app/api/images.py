@@ -56,11 +56,22 @@ def find_matching_field(lat: float, lng: float, db: Session, user_id: int) -> Fi
 
 def _missing(img: Image) -> list[str]:
     gps = to_shape(img.gps_point) if img.gps_point is not None else None
-    return _status(PhotoMeta(
-        width_px=img.width_px, height_px=img.height_px, captured_at=img.captured_at, camera_model=img.camera_model,
-        lat=gps.y if gps else None, lng=gps.x if gps else None, altitude_abs_m=None,
-        altitude_rel_m=_num(img.altitude_rel_m), focal_length_mm=None, gimbal_pitch_deg=_num(img.gimbal_pitch_deg),
-        gimbal_yaw_deg=None, gimbal_roll_deg=None))[1]
+    return _status(
+        PhotoMeta(
+            width_px=img.width_px,
+            height_px=img.height_px,
+            captured_at=img.captured_at,
+            camera_model=img.camera_model,
+            lat=gps.y if gps else None,
+            lng=gps.x if gps else None,
+            altitude_abs_m=None,
+            altitude_rel_m=_num(img.altitude_rel_m),
+            focal_length_mm=None,
+            gimbal_pitch_deg=_num(img.gimbal_pitch_deg),
+            gimbal_yaw_deg=None,
+            gimbal_roll_deg=None,
+        )
+    )[1]
 
 
 def image_to_out(img: Image, db: Session) -> ImageOut:
@@ -69,17 +80,29 @@ def image_to_out(img: Image, db: Session) -> ImageOut:
     gps = to_shape(img.gps_point) if img.gps_point is not None else None
     url = f"/api/images/{img.id}/file"
     return ImageOut(
-        id=img.id, user_id=img.uploader_id, field_id=img.field_id,
-        original_filename=img.original_filename, stored_filename=stored_filename, file_size=img.size_bytes,
-        latitude=gps.y if gps else None, longitude=gps.x if gps else None, altitude=_num(img.altitude_abs_m),
+        id=img.id,
+        user_id=img.uploader_id,
+        field_id=img.field_id,
+        original_filename=img.original_filename,
+        stored_filename=stored_filename,
+        file_size=img.size_bytes,
+        latitude=gps.y if gps else None,
+        longitude=gps.x if gps else None,
+        altitude=_num(img.altitude_abs_m),
         camera_model=img.camera_model,
         capture_date=img.captured_at.isoformat() if img.captured_at else None,
-        image_width=img.width_px, image_height=img.height_px,
-        gimbal_pitch=_num(img.gimbal_pitch_deg), gimbal_yaw=_num(img.gimbal_yaw_deg),
+        image_width=img.width_px,
+        image_height=img.height_px,
+        gimbal_pitch=_num(img.gimbal_pitch_deg),
+        gimbal_yaw=_num(img.gimbal_yaw_deg),
         flight_altitude=_num(img.altitude_rel_m),
         auto_linked="true" if img.auto_linked else "false",
-        metadata_status=img.metadata_status, missing=_missing(img),
-        field_name=field.name if field else None, image_url=url, created_at=img.created_at)
+        metadata_status=img.metadata_status,
+        missing=_missing(img),
+        field_name=field.name if field else None,
+        image_url=url,
+        created_at=img.created_at,
+    )
 
 
 def _image_for(db: Session, image_id: int, user: User, request: Request, write: bool = False) -> Image:
@@ -120,21 +143,37 @@ async def store_jpeg(db: Session, user: User, file: UploadFile, field_id: int | 
         profile = camera_profile_for(db, meta.camera_model)
         poly = footprint_polygon(meta, profile)
         has_gps = meta.lat is not None and meta.lng is not None
-        field = None if field_id is not None else (find_matching_field(meta.lat, meta.lng, db, user.id)
-                                                   if has_gps else None)
+        field = (
+            None
+            if field_id is not None
+            else (find_matching_field(meta.lat, meta.lng, db, user.id) if has_gps else None)
+        )
         img = Image(
-            uploader_id=user.id, field_id=field_id or (field.id if field else None),
-            auto_linked=field is not None, storage_path=stored.rel_path,
+            uploader_id=user.id,
+            field_id=field_id or (field.id if field else None),
+            auto_linked=field is not None,
+            storage_path=stored.rel_path,
             original_filename=os.path.basename((file.filename or "unknown").replace("\\", "/")),
-            mime_type="image/jpeg", size_bytes=stored.size_bytes, sha256=stored.sha256,
-            width_px=meta.width_px, height_px=meta.height_px, captured_at=meta.captured_at,
-            camera_profile_id=profile.id if profile else None, camera_model=meta.camera_model,
+            mime_type="image/jpeg",
+            size_bytes=stored.size_bytes,
+            sha256=stored.sha256,
+            width_px=meta.width_px,
+            height_px=meta.height_px,
+            captured_at=meta.captured_at,
+            camera_profile_id=profile.id if profile else None,
+            camera_model=meta.camera_model,
             gps_point=from_shape(Point(meta.lng, meta.lat), srid=4326) if has_gps else None,
-            altitude_abs_m=meta.altitude_abs_m, altitude_rel_m=meta.altitude_rel_m,
-            focal_length_mm=meta.focal_length_mm, gimbal_pitch_deg=meta.gimbal_pitch_deg,
-            gimbal_yaw_deg=meta.gimbal_yaw_deg, gimbal_roll_deg=meta.gimbal_roll_deg,
+            altitude_abs_m=meta.altitude_abs_m,
+            altitude_rel_m=meta.altitude_rel_m,
+            focal_length_mm=meta.focal_length_mm,
+            gimbal_pitch_deg=meta.gimbal_pitch_deg,
+            gimbal_yaw_deg=meta.gimbal_yaw_deg,
+            gimbal_roll_deg=meta.gimbal_roll_deg,
             footprint=from_shape(poly, srid=4326) if poly else None,
-            exif=meta.exif, xmp=meta.xmp, metadata_status=meta.metadata_status)
+            exif=meta.exif,
+            xmp=meta.xmp,
+            metadata_status=meta.metadata_status,
+        )
         db.add(img)
         db.commit()
     except IntegrityError:  # a parallel upload of the same file won the (uploader_id, sha256) race
@@ -180,22 +219,29 @@ def list_images(
     db: Session = Depends(get_db),
 ):
     """Foto milik sendiri, terbaru dulu."""
-    q = (select(Image).where(Image.uploader_id == current_user.id, Image.deleted_at.is_(None))
-         .order_by(Image.created_at.desc(), Image.id.desc()).offset((page - 1) * limit).limit(limit))
+    q = (
+        select(Image)
+        .where(Image.uploader_id == current_user.id, Image.deleted_at.is_(None))
+        .order_by(Image.created_at.desc(), Image.id.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+    )
     if field_id is not None:
         q = q.where(Image.field_id == field_id)
     return [image_to_out(img, db) for img in db.scalars(q)]
 
 
 @router.get("/{image_id}", response_model=ImageOut)
-def get_image(image_id: int, request: Request, current_user: User = Depends(get_current_user),
-              db: Session = Depends(get_db)):
+def get_image(
+    image_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     return image_to_out(_image_for(db, image_id, current_user, request), db)
 
 
 @router.get("/{image_id}/file")
-def get_image_file(image_id: int, request: Request, current_user: User = Depends(get_current_user),
-                   db: Session = Depends(get_db)):
+def get_image_file(
+    image_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Berkas JPEG asli."""
     img = _image_for(db, image_id, current_user, request)
     return FileResponse(storage.resolve(img.storage_path), media_type="image/jpeg", filename=img.original_filename)
@@ -206,8 +252,13 @@ class ImagePatch(BaseModel):
 
 
 @router.patch("/{image_id}", response_model=ImageOut)
-def patch_image(image_id: int, body: ImagePatch, request: Request, current_user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def patch_image(
+    image_id: int,
+    body: ImagePatch,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Tautkan foto ke petak milik sendiri, atau lepas tautan (null)."""
     img = _image_for(db, image_id, current_user, request, write=True)
     if body.field_id is not None:
@@ -218,8 +269,9 @@ def patch_image(image_id: int, body: ImagePatch, request: Request, current_user:
 
 
 @router.delete("/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_image(image_id: int, request: Request, current_user: User = Depends(get_current_user),
-                 db: Session = Depends(get_db)):
+def delete_image(
+    image_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Hapus foto (soft delete); berkas tetap ada karena analisis merujuknya."""
     img = _image_for(db, image_id, current_user, request, write=True)
     img.deleted_at = func.now()

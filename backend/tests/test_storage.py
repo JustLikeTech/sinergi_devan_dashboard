@@ -23,8 +23,11 @@ def tmp_storage(tmp_path, monkeypatch):
 
 
 def save(data, max_bytes=10_000_000, kinds=frozenset({"jpeg"})):
-    return asyncio.run(storage.save_upload(UploadFile(file=io.BytesIO(data), filename="a.jpg"),
-                                           "images", ".jpg", max_bytes, set(kinds)))
+    return asyncio.run(
+        storage.save_upload(
+            UploadFile(file=io.BytesIO(data), filename="a.jpg"), "images", ".jpg", max_bytes, set(kinds)
+        )
+    )
 
 
 def test_save_upload_byte_identical(tmp_storage):

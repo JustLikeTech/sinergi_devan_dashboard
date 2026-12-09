@@ -10,9 +10,12 @@ def test_health_classes_active_scheme(client):
     body = r.json()
     assert body["code"] == "model_v4_5"
     assert [(c["label_id"], c["color_hex"], c["is_damaged"]) for c in body["classes"]] == [
-        ("Sangat Sehat", "#1a9850", False), ("Sehat", "#91cf60", False),
-        ("Kurang Sehat", "#fee08b", False), ("Rusak", "#d73027", True),
-        ("Non Vegetasi", "#8c8c8c", False)]
+        ("Sangat Sehat", "#1a9850", False),
+        ("Sehat", "#91cf60", False),
+        ("Kurang Sehat", "#fee08b", False),
+        ("Rusak", "#d73027", True),
+        ("Non Vegetasi", "#8c8c8c", False),
+    ]
     assert float(body["classes"][0]["ndvi_min"]) == 0.6
 
 

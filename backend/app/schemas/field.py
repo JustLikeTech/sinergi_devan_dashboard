@@ -22,6 +22,7 @@ Point = Annotated[list[Annotated[float, Field(allow_inf_nan=False)]], Field(min_
 
 # ---- Nested types (untuk weather) ----
 
+
 class ForecastDay(BaseModel):
     date: str
     condition: str
@@ -39,13 +40,17 @@ class WeatherData(BaseModel):
 
 # ---- Request: Create ----
 
+
 class FieldCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     color: str = Field(default="#1D9E75", max_length=10)
     farmer: str | None = Field(default=None, max_length=100)
     crop_type: str = Field(default="rice", pattern=r"^(rice|edamame)$")
     variety: str | None = Field(default=None, max_length=50)
-    status: str = Field(default="growing", pattern=r"^(growing|ready|harvest|persemaian|vegetatif_awal|vegetatif_akhir|reproduktif|pengisian|pematangan)$")
+    status: str = Field(
+        default="growing",
+        pattern=r"^(growing|ready|harvest|persemaian|vegetatif_awal|vegetatif_akhir|reproduktif|pengisian|pematangan)$",
+    )
 
     # Lokasi
     location: str | None = Field(default=None, max_length=100)
@@ -83,13 +88,17 @@ class FieldCreate(BaseModel):
 
 # ---- Request: Update (semua field opsional) ----
 
+
 class FieldUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     color: str | None = Field(default=None, max_length=10)
     farmer: str | None = None
     crop_type: str | None = Field(default=None, pattern=r"^(rice|edamame)$")
     variety: str | None = None
-    status: str | None = Field(default=None, pattern=r"^(growing|ready|harvest|persemaian|vegetatif_awal|vegetatif_akhir|reproduktif|pengisian|pematangan)$")
+    status: str | None = Field(
+        default=None,
+        pattern=r"^(growing|ready|harvest|persemaian|vegetatif_awal|vegetatif_akhir|reproduktif|pengisian|pematangan)$",
+    )
 
     location: str | None = None
     provinsi: str | None = None
@@ -127,6 +136,7 @@ class FieldUpdate(BaseModel):
 
 
 # ---- Response ----
+
 
 class LatestOut(BaseModel):
     analysis_id: int

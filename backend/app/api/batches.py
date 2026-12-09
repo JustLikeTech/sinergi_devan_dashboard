@@ -47,8 +47,14 @@ router = APIRouter(prefix="/api/batches", tags=["Batches"])
 
 WIB = timezone(timedelta(hours=7))
 SECONDS_PER_FILE = 40
-DEFAULT_SETTINGS = {"model_version_id": None, "user_thresholds": None, "tile_size_px": 256,
-                    "skip_without_gps": False, "save_geotiff": False, "mosaic": False}
+DEFAULT_SETTINGS = {
+    "model_version_id": None,
+    "user_thresholds": None,
+    "tile_size_px": 256,
+    "skip_without_gps": False,
+    "save_geotiff": False,
+    "mosaic": False,
+}
 STARTED = ApiError(409, "Batch sudah dimulai", "batch_started")
 
 
@@ -88,8 +94,9 @@ def _settings(db: Session, raw: dict | None) -> dict:
     return s
 
 
-def _batch_for(db: Session, batch_id: int, user: User, request: Request, write: bool = False,
-               lock: bool = False) -> UploadBatch:
+def _batch_for(
+    db: Session, batch_id: int, user: User, request: Request, write: bool = False, lock: bool = False
+) -> UploadBatch:
     """Own batch; an admin may read (audited) someone else's, never write."""
     query = select(UploadBatch).where(UploadBatch.id == batch_id)
     if lock:  # populate_existing: the session may hold a stale copy from before the lock was won
@@ -111,8 +118,10 @@ def _live_images(batch_id: int):
 
 def _recount(db: Session, batch: UploadBatch) -> None:
     batch.file_count, batch.total_bytes = db.execute(
-        select(func.count(), func.coalesce(func.sum(Image.size_bytes), 0))
-        .where(Image.batch_id == batch.id, Image.deleted_at.is_(None))).one()
+        select(func.count(), func.coalesce(func.sum(Image.size_bytes), 0)).where(
+            Image.batch_id == batch.id, Image.deleted_at.is_(None)
+        )
+    ).one()
 
 
 def _file_row(db: Session, img: Image, analysis: NdviAnalysis | None) -> BatchFileOut:
@@ -120,17 +129,28 @@ def _file_row(db: Session, img: Image, analysis: NdviAnalysis | None) -> BatchFi
 
     gps = to_shape(img.gps_point) if img.gps_point is not None else None
     profile = db.get(CameraProfile, img.camera_profile_id) if img.camera_profile_id else None
-    gsd = gsd_from_numbers(profile, img.width_px, _num(img.altitude_rel_m), _num(img.gimbal_pitch_deg),
-                           _num(img.focal_length_mm))
+    gsd = gsd_from_numbers(
+        profile, img.width_px, _num(img.altitude_rel_m), _num(img.gimbal_pitch_deg), _num(img.focal_length_mm)
+    )
     pitch = _num(img.gimbal_pitch_deg)
     flags = (["no_gps"] if gps is None else []) + (["not_nadir"] if pitch is not None and pitch > -85 else [])
     return BatchFileOut(
-        id=img.id, file=img.original_filename, size=img.size_bytes, camera=img.camera_model,
-        captured_at=img.captured_at, lat=gps.y if gps else None, lng=gps.x if gps else None,
-        altitude_rel_m=_num(img.altitude_rel_m), gimbal_pitch_deg=pitch,
-        gsd_cm=round(gsd * 100, 2) if gsd else None, metadata_status=img.metadata_status,
-        missing=_missing(img), flags=flags,
-        analysis_id=analysis.id if analysis else None, analysis_status=analysis.status if analysis else None)
+        id=img.id,
+        file=img.original_filename,
+        size=img.size_bytes,
+        camera=img.camera_model,
+        captured_at=img.captured_at,
+        lat=gps.y if gps else None,
+        lng=gps.x if gps else None,
+        altitude_rel_m=_num(img.altitude_rel_m),
+        gimbal_pitch_deg=pitch,
+        gsd_cm=round(gsd * 100, 2) if gsd else None,
+        metadata_status=img.metadata_status,
+        missing=_missing(img),
+        flags=flags,
+        analysis_id=analysis.id if analysis else None,
+        analysis_status=analysis.status if analysis else None,
+    )
 
 
 def _live_field(db: Session, field_id: int | None, user: User) -> int | None:
@@ -145,26 +165,47 @@ def _analyses_by_image(db: Session, batch_id: int) -> dict[int, NdviAnalysis]:
 
 @router.post("", response_model=BatchCreated, status_code=status.HTTP_201_CREATED)
 @limiter.shared_limit("30/hour", scope="uploads", key_func=user_key)
-def create_batch(request: Request, response: Response, body: BatchCreate,
-                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_batch(
+    request: Request,
+    response: Response,
+    body: BatchCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Buat batch unggah; analisis baru dimulai lewat /start."""
     if body.field_id is not None:
         get_owned_field(db, body.field_id, current_user, write=True)
     settings = _settings(db, body.settings)
     midnight = datetime.now(WIB).replace(hour=0, minute=0, second=0, microsecond=0)
-    today = db.scalar(select(func.count()).select_from(UploadBatch).where(
-        UploadBatch.owner_id == current_user.id, UploadBatch.created_at >= midnight,
-        UploadBatch.created_at < midnight + timedelta(days=1)))
-    batch = UploadBatch(owner_id=current_user.id, field_id=body.field_id, settings=settings,
-                        code=f"Batch #{midnight:%Y-%m-%d}-{today + 1:02d}", status="uploading")
+    today = db.scalar(
+        select(func.count())
+        .select_from(UploadBatch)
+        .where(
+            UploadBatch.owner_id == current_user.id,
+            UploadBatch.created_at >= midnight,
+            UploadBatch.created_at < midnight + timedelta(days=1),
+        )
+    )
+    batch = UploadBatch(
+        owner_id=current_user.id,
+        field_id=body.field_id,
+        settings=settings,
+        code=f"Batch #{midnight:%Y-%m-%d}-{today + 1:02d}",
+        status="uploading",
+    )
     db.add(batch)
     db.commit()
     return batch
 
 
 @router.patch("/{batch_id}", response_model=BatchCreated)
-def patch_batch(batch_id: int, body: BatchSettingsPatch, request: Request,
-                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def patch_batch(
+    batch_id: int,
+    body: BatchSettingsPatch,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Ganti pengaturan batch selagi masih mengunggah; kunci yang tak dikirim kembali ke bawaan."""
     batch = _batch_for(db, batch_id, current_user, request, write=True, lock=True)
     if batch.status != "uploading":
@@ -175,8 +216,14 @@ def patch_batch(batch_id: int, body: BatchSettingsPatch, request: Request,
 
 
 @router.post("/{batch_id}/files", response_model=BatchFileOut, status_code=status.HTTP_201_CREATED)
-async def add_file(batch_id: int, request: Request, response: Response, file: UploadFile = File(...),
-                   current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def add_file(
+    batch_id: int,
+    request: Request,
+    response: Response,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Tambah satu foto JPEG ke batch (hanya saat status uploading)."""
     batch = _batch_for(db, batch_id, current_user, request, write=True)
     if batch.status != "uploading":
@@ -205,29 +252,53 @@ async def add_file(batch_id: int, request: Request, response: Response, file: Up
 
 
 @router.get("/{batch_id}", response_model=BatchOut)
-def get_batch(batch_id: int, request: Request, current_user: User = Depends(get_current_user),
-              db: Session = Depends(get_db)):
+def get_batch(
+    batch_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     batch = _batch_for(db, batch_id, current_user, request)
     analyses = _analyses_by_image(db, batch.id)
     images = db.scalars(_live_images(batch.id).order_by(Image.id)).all()
     rows = [_file_row(db, img, analyses.get(img.id)) for img in images]
-    coverage = db.scalar(select(func.coalesce(func.sum(func.ST_Area(cast(Image.footprint, Geography))), 0))
-                         .where(Image.batch_id == batch.id, Image.deleted_at.is_(None))) / 10000
+    coverage = (
+        db.scalar(
+            select(func.coalesce(func.sum(func.ST_Area(cast(Image.footprint, Geography))), 0)).where(
+                Image.batch_id == batch.id, Image.deleted_at.is_(None)
+            )
+        )
+        / 10000
+    )
     # Before /start a file still has to be processed; after it only queued/running jobs remain.
-    pending = sum(1 for r in rows if r.analysis_status in ("queued", "running")
-                  or (r.analysis_status is None and batch.status == "uploading"))
+    pending = sum(
+        1
+        for r in rows
+        if r.analysis_status in ("queued", "running") or (r.analysis_status is None and batch.status == "uploading")
+    )
     return BatchOut(
-        id=batch.id, code=batch.code, status=batch.status, settings=batch.settings, field_id=batch.field_id,
-        file_count=batch.file_count, total_bytes=batch.total_bytes, created_at=batch.created_at,
-        started_at=batch.started_at, finished_at=batch.finished_at,
-        stage=stage_for(batch.status, [a.status for a in analyses.values()]), files=rows,
-        summary=BatchSummary(files=len(rows), total_mb=round(batch.total_bytes / 1048576, 2),
-                             coverage_ha=round(float(coverage), 4), estimated_seconds=pending * SECONDS_PER_FILE))
+        id=batch.id,
+        code=batch.code,
+        status=batch.status,
+        settings=batch.settings,
+        field_id=batch.field_id,
+        file_count=batch.file_count,
+        total_bytes=batch.total_bytes,
+        created_at=batch.created_at,
+        started_at=batch.started_at,
+        finished_at=batch.finished_at,
+        stage=stage_for(batch.status, [a.status for a in analyses.values()]),
+        files=rows,
+        summary=BatchSummary(
+            files=len(rows),
+            total_mb=round(batch.total_bytes / 1048576, 2),
+            coverage_ha=round(float(coverage), 4),
+            estimated_seconds=pending * SECONDS_PER_FILE,
+        ),
+    )
 
 
 @router.post("/{batch_id}/start", response_model=BatchStarted, status_code=status.HTTP_202_ACCEPTED)
-def start_batch(batch_id: int, request: Request, current_user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def start_batch(
+    batch_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Antrekan satu analisis per foto dengan pengaturan batch."""
     batch = _batch_for(db, batch_id, current_user, request, write=True, lock=True)
     if batch.status != "uploading":
@@ -241,10 +312,18 @@ def start_batch(batch_id: int, request: Request, current_user: User = Depends(ge
         raise ApiError(422, "Batch belum berisi foto yang bisa dianalisis", "batch_empty")
     try:
         for img in images:
-            queue_analysis(db, current_user, image=img, model_version_id=s["model_version_id"],
-                           field_id=None if _live_field(db, img.field_id, current_user)
-                           else _live_field(db, batch.field_id, current_user), tile_size_px=s["tile_size_px"],
-                           user_thresholds=s["user_thresholds"], batch_id=batch.id)
+            queue_analysis(
+                db,
+                current_user,
+                image=img,
+                model_version_id=s["model_version_id"],
+                field_id=None
+                if _live_field(db, img.field_id, current_user)
+                else _live_field(db, batch.field_id, current_user),
+                tile_size_px=s["tile_size_px"],
+                user_thresholds=s["user_thresholds"],
+                batch_id=batch.id,
+            )
     except BaseException:
         db.rollback()
         raise
@@ -254,8 +333,13 @@ def start_batch(batch_id: int, request: Request, current_user: User = Depends(ge
 
 
 @router.delete("/{batch_id}/files/{image_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_file(batch_id: int, image_id: int, request: Request, current_user: User = Depends(get_current_user),
-                db: Session = Depends(get_db)):
+def remove_file(
+    batch_id: int,
+    image_id: int,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """Keluarkan foto dari batch dan hapus (soft delete); hanya saat status uploading."""
     batch = _batch_for(db, batch_id, current_user, request, write=True, lock=True)
     if batch.status != "uploading":

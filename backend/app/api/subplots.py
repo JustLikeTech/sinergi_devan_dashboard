@@ -39,17 +39,25 @@ def _to_out(s: SubPlot) -> SubPlotOut:
     stats = s.stats or {}
     rows = stats.get("class_breakdown")
     return SubPlotOut(
-        id=s.id, field_id=s.field_id, derived_field_id=stats.get("derived_field_id"), plot_id=s.name,
-        coords=geom_to_coords(s.geom), area_ha=float(s.area_ha or 0.0), avg_ndvi=stats.get("ndvi_mean"),
-        damage_percent=stats.get("damaged_pct"), ndvi_classification=old_classification(rows),
-        class_breakdown=rows, stats_analysis_id=s.stats_analysis_id, created_at=s.created_at)
+        id=s.id,
+        field_id=s.field_id,
+        derived_field_id=stats.get("derived_field_id"),
+        plot_id=s.name,
+        coords=geom_to_coords(s.geom),
+        area_ha=float(s.area_ha or 0.0),
+        avg_ndvi=stats.get("ndvi_mean"),
+        damage_percent=stats.get("damaged_pct"),
+        ndvi_classification=old_classification(rows),
+        class_breakdown=rows,
+        stats_analysis_id=s.stats_analysis_id,
+        created_at=s.created_at,
+    )
 
 
 def _zone_stats(db: Session, zone: SubPlot, latest_id: int | None) -> dict:
     """Stats of the zone on the latest analysis; the pure-geometry keys are None when the analysis has
     no georeferenced raster, the raster is gone, or no valid pixel falls in the zone."""
-    out = {"class_breakdown": None, "ndvi_mean": None, "damaged_pct": None, "damaged_ha": None,
-           "valid_pixels": None}
+    out = {"class_breakdown": None, "ndvi_mean": None, "damaged_pct": None, "damaged_ha": None, "valid_pixels": None}
     a = db.get(NdviAnalysis, latest_id) if latest_id else None
     if a is None:
         return out
@@ -61,15 +69,21 @@ def _zone_stats(db: Session, zone: SubPlot, latest_id: int | None) -> dict:
     if transform is None:
         return out
     to_grid = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
-    inside = geometry_mask([shp_transform(to_grid.transform, to_shape(zone.geom))], out_shape=ndvi.shape,
-                           transform=transform, invert=True)
+    inside = geometry_mask(
+        [shp_transform(to_grid.transform, to_shape(zone.geom))], out_shape=ndvi.shape, transform=transform, invert=True
+    )
     valid = inside & np.isfinite(ndvi)
     try:
         bd = breakdown(ndvi, valid, scheme_classes(db, a.scheme_id, a.user_thresholds), float(zone.area_ha))
     except PipelineError:  # no valid pixel in the zone
         return out
-    out.update(class_breakdown=bd.rows, ndvi_mean=round(bd.stats["mean"], 4), damaged_pct=bd.damaged_pct,
-               damaged_ha=bd.damaged_ha, valid_pixels=bd.valid_pixels)
+    out.update(
+        class_breakdown=bd.rows,
+        ndvi_mean=round(bd.stats["mean"], 4),
+        damaged_pct=bd.damaged_pct,
+        damaged_ha=bd.damaged_ha,
+        valid_pixels=bd.valid_pixels,
+    )
     return out
 
 
@@ -80,8 +94,9 @@ def _apply_stats(db: Session, zone: SubPlot, latest_id: int | None) -> None:
 
 
 @router.post("/api/fields/{field_id}/subplots", response_model=SubPlotOut, status_code=status.HTTP_201_CREATED)
-def create_subplot(field_id: int, body: SubPlotCreate, current_user: User = Depends(get_current_user),
-                   db: Session = Depends(get_db)):
+def create_subplot(
+    field_id: int, body: SubPlotCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     field = get_owned_field(db, field_id, current_user, write=True)
     shape = to_shape(coords_to_geom(body.coords))
     if not shape.is_valid or shape.area == 0:
@@ -93,16 +108,31 @@ def create_subplot(field_id: int, body: SubPlotCreate, current_user: User = Depe
     name = (body.plot_id or "").strip() or f"Area {count + 1}"
     derived_id = None
     if body.create_petak:  # a zone becomes a Petak: a child Field with the zone's boundary, no imagery
-        petak = Field(owner_id=current_user.id, parent_field_id=field.id, name=name, color="#888888",
-                      farmer_name=field.farmer_name, crop_type=field.crop_type,
-                      location_label=field.location_label, province=field.province, regency=field.regency,
-                      district=field.district, yield_t_per_ha=field.yield_t_per_ha,
-                      boundary=coords_to_geom(body.coords), import_source="manual")
+        petak = Field(
+            owner_id=current_user.id,
+            parent_field_id=field.id,
+            name=name,
+            color="#888888",
+            farmer_name=field.farmer_name,
+            crop_type=field.crop_type,
+            location_label=field.location_label,
+            province=field.province,
+            regency=field.regency,
+            district=field.district,
+            yield_t_per_ha=field.yield_t_per_ha,
+            boundary=coords_to_geom(body.coords),
+            import_source="manual",
+        )
         db.add(petak)
         db.flush()
         derived_id = petak.id
-    row = SubPlot(field_id=field_id, created_by=current_user.id, name=name, geom=coords_to_geom(body.coords),
-                  stats={"derived_field_id": derived_id})
+    row = SubPlot(
+        field_id=field_id,
+        created_by=current_user.id,
+        name=name,
+        geom=coords_to_geom(body.coords),
+        stats={"derived_field_id": derived_id},
+    )
     db.add(row)
     db.flush()
     db.refresh(row)  # area_ha is a generated column
@@ -113,11 +143,13 @@ def create_subplot(field_id: int, body: SubPlotCreate, current_user: User = Depe
 
 
 @router.get("/api/fields/{field_id}/subplots", response_model=list[SubPlotOut])
-def list_subplots(field_id: int, request: Request, current_user: User = Depends(get_current_user),
-                  db: Session = Depends(get_db)):
+def list_subplots(
+    field_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     field = get_owned_field(db, field_id, current_user, request=request)
-    rows = db.scalars(select(SubPlot).where(SubPlot.field_id == field_id)
-                      .order_by(SubPlot.created_at, SubPlot.id)).all()
+    rows = db.scalars(
+        select(SubPlot).where(SubPlot.field_id == field_id).order_by(SubPlot.created_at, SubPlot.id)
+    ).all()
     if field.owner_id == current_user.id:  # an admin's read never writes
         stale = [r for r in rows if r.stats_analysis_id != field.latest_analysis_id]
         for r in stale:

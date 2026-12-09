@@ -23,8 +23,14 @@ def me(user):
 
 @pytest.fixture
 def admin(db):
-    u = User(username="admin1", full_name="Admin", password_hash="x", role="admin", status="active",
-             age_confirmed_at=datetime.now(UTC))
+    u = User(
+        username="admin1",
+        full_name="Admin",
+        password_hash="x",
+        role="admin",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(u)
     db.flush()
     return headers(u)
@@ -62,7 +68,7 @@ def test_post_rules(client, db, user, me, tmp_path):
         assert (r.status_code, r.json()["code"]) == (status, code), r.text
 
     err(422, "one_source", {}, image_id=None)
-    err(404, "not_found", {}, image_id=10 ** 9)
+    err(404, "not_found", {}, image_id=10**9)
     err(422, "invalid_model", {"model_version_id": cg})
     err(422, "bands_missing", {"ndvi_source": "real_multispectral"})
     err(422, "invalid_area", {"manual_area_ha": 0})
@@ -144,7 +150,7 @@ def test_thresholds_rules(client, db, user, me, tmp_path, fake_generator):
     a = completed(client, db, user, me, tmp_path)
     bad = client.patch(url(a.id), headers=me, json={"lower_bounds": {"sehat": 5}})
     assert (bad.status_code, bad.json()["code"]) == (422, "invalid_thresholds")
-    assert client.patch(url(10 ** 9), headers=me, json={"lower_bounds": None}).status_code == 404
+    assert client.patch(url(10**9), headers=me, json={"lower_bounds": None}).status_code == 404
 
 
 def test_retry_only_failed(client, db, user, me, tmp_path, fake_generator):
@@ -172,18 +178,29 @@ def test_admin_reads_audited_cannot_write(client, db, user, me, admin, tmp_path,
     a.status = "completed_pct_only"
     db.flush()
     assert client.get(f"/api/analyses/{a.id}/overlay", headers=admin).status_code == 200
-    audits = db.scalars(select(AuditLog).where(AuditLog.action == "admin_view", AuditLog.entity == "ndvi_analysis",
-                                               AuditLog.entity_id == a.id)).all()
+    audits = db.scalars(
+        select(AuditLog).where(
+            AuditLog.action == "admin_view", AuditLog.entity == "ndvi_analysis", AuditLog.entity_id == a.id
+        )
+    ).all()
     assert len(audits) == 2
-    assert client.patch(f"/api/analyses/{a.id}/thresholds", headers=admin, json={"lower_bounds": None}).status_code == 403
+    assert (
+        client.patch(f"/api/analyses/{a.id}/thresholds", headers=admin, json={"lower_bounds": None}).status_code == 403
+    )
     assert client.post(f"/api/analyses/{a.id}/retry", headers=admin).status_code == 403
     assert db.get(NdviAnalysis, a.id).status == "completed_pct_only"
 
 
 def test_other_user_forbidden(client, db, user, me, tmp_path):
     a = post(client, me, make_image(db, user, tmp_path)).json()["id"]
-    siti = User(username="siti", full_name="Siti", password_hash="x", user_type="petani", status="active",
-                age_confirmed_at=datetime.now(UTC))
+    siti = User(
+        username="siti",
+        full_name="Siti",
+        password_hash="x",
+        user_type="petani",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(siti)
     db.flush()
     other = headers(siti)
@@ -253,18 +270,36 @@ def test_thresholds_recompute_ortho_keeps_field_mask(client, db, user, me, tmp_p
     x, y = Transformer.from_crs("EPSG:4326", "EPSG:32749", always_xy=True).transform(110.40, -7.25)
     ndvi = np.tile(np.linspace(0.9, -0.9, 40, dtype=np.float32), (40, 1))
     (tmp_path / "orthomosaics").mkdir()
-    with rasterio.open(tmp_path / "orthomosaics/n.tif", "w", driver="GTiff", height=40, width=40, count=1,
-                       dtype="float32", crs="EPSG:32749", transform=from_origin(x - 200, y + 200, 10, 10)) as ds:
+    with rasterio.open(
+        tmp_path / "orthomosaics/n.tif",
+        "w",
+        driver="GTiff",
+        height=40,
+        width=40,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32749",
+        transform=from_origin(x - 200, y + 200, 10, 10),
+    ) as ds:
         ds.write(ndvi, 1)
-    ortho = OrthoMosaic(owner_id=user.id, kind="ndvi_real", storage_path="orthomosaics/n.tif",
-                        original_filename="n.tif", size_bytes=1, sha256="0" * 64)
+    ortho = OrthoMosaic(
+        owner_id=user.id,
+        kind="ndvi_real",
+        storage_path="orthomosaics/n.tif",
+        original_filename="n.tif",
+        size_bytes=1,
+        sha256="0" * 64,
+    )
     to_wgs = Transformer.from_crs("EPSG:32749", "EPSG:4326", always_xy=True)
     (w, s), (e, n) = to_wgs.transform(x - 100, y - 100), to_wgs.transform(x + 100, y + 100)
     f = Field(owner_id=user.id, name="Petak", boundary=from_shape(box(w, s, e, n), srid=4326))
     db.add_all([ortho, f])
     db.flush()
-    r = client.post("/api/analyses", headers=me, json={"orthomosaic_id": ortho.id, "field_id": f.id,
-                                                       "ndvi_source": "real_multispectral"})
+    r = client.post(
+        "/api/analyses",
+        headers=me,
+        json={"orthomosaic_id": ortho.id, "field_id": f.id, "ndvi_source": "real_multispectral"},
+    )
     assert r.status_code == 202, r.text
     a = finish(db, r.json()["id"])
     assert a.status == "completed" and 0 < a.valid_pixels < 1600  # pixels outside the field excluded
@@ -272,7 +307,10 @@ def test_thresholds_recompute_ortho_keeps_field_mask(client, db, user, me, tmp_p
     r = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": {"sehat": 0.3}})
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["class_breakdown"] != before["class_breakdown"] and body["overlay"]["bounds"] == before["overlay"]["bounds"]
+    assert (
+        body["class_breakdown"] != before["class_breakdown"]
+        and body["overlay"]["bounds"] == before["overlay"]["bounds"]
+    )
     assert sum(c["pct"] for c in body["class_breakdown"]) == pytest.approx(100, abs=0.1)
     assert sum(c["pixels"] for c in body["class_breakdown"]) == a.valid_pixels
     assert body["stats"]["valid_pixels"] == a.valid_pixels
@@ -311,6 +349,7 @@ def test_layer_overlay_url_resolves(client, db, user, me, tmp_path, fake_generat
     from shapely.geometry import box
 
     from app.models import Field
+
     f = Field(owner_id=user.id, name="Petak L", boundary=from_shape(box(110.4, -7.25, 110.401, -7.249), srid=4326))
     db.add(f)
     db.flush()
@@ -325,6 +364,7 @@ def test_layer_overlay_url_resolves(client, db, user, me, tmp_path, fake_generat
 
 def test_retry_reopens_finished_batch(client, db, user, me, tmp_path, fake_generator):
     from app.models import UploadBatch
+
     b = UploadBatch(owner_id=user.id, code="Batch #2026-12-08-09", status="failed", finished_at=datetime.now(UTC))
     db.add(b)
     db.flush()

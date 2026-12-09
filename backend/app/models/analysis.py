@@ -26,8 +26,7 @@ from app.db import Base, IdPk, Timestamps, enum_check
 class HealthClassScheme(IdPk, Base):
     __tablename__ = "health_class_schemes"
     __table_args__ = (
-        Index("uq_health_class_schemes_one_active", "is_active", unique=True,
-              postgresql_where=text("is_active")),
+        Index("uq_health_class_schemes_one_active", "is_active", unique=True, postgresql_where=text("is_active")),
     )
 
     code: Mapped[str] = mapped_column(unique=True)
@@ -36,8 +35,7 @@ class HealthClassScheme(IdPk, Base):
     is_active: Mapped[bool] = mapped_column(server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
-    classes: Mapped[list["HealthClass"]] = relationship(
-        back_populates="scheme", order_by="HealthClass.sort_order")
+    classes: Mapped[list["HealthClass"]] = relationship(back_populates="scheme", order_by="HealthClass.sort_order")
 
 
 class HealthClass(IdPk, Timestamps, Base):
@@ -63,8 +61,7 @@ class ModelVersion(IdPk, Base):
     __tablename__ = "model_versions"
     __table_args__ = (
         enum_check("model_versions", "family", "pix2pix", "cyclegan"),
-        Index("uq_model_versions_default_per_family", "family", unique=True,
-              postgresql_where=text("is_default")),
+        Index("uq_model_versions_default_per_family", "family", unique=True, postgresql_where=text("is_default")),
     )
 
     name: Mapped[str] = mapped_column(unique=True)
@@ -78,8 +75,7 @@ class ModelVersion(IdPk, Base):
     is_default: Mapped[bool] = mapped_column(server_default=text("false"))
     is_selectable: Mapped[bool] = mapped_column(server_default=text("false"))
     scheme_id: Mapped[int] = mapped_column(ForeignKey("health_class_schemes.id"), index=True)
-    supported_tile_sizes: Mapped[list[int]] = mapped_column(
-        ARRAY(Integer), server_default=text("'{256}'"))
+    supported_tile_sizes: Mapped[list[int]] = mapped_column(ARRAY(Integer), server_default=text("'{256}'"))
     notes: Mapped[str | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -87,15 +83,11 @@ class ModelVersion(IdPk, Base):
 class NdviAnalysis(IdPk, Timestamps, Base):
     __tablename__ = "ndvi_analyses"
     __table_args__ = (
-        enum_check("ndvi_analyses", "ndvi_source",
-                   "real_multispectral", "synthetic_pix2pix", "synthetic_cyclegan"),
-        enum_check("ndvi_analyses", "status",
-                   "queued", "running", "completed", "completed_pct_only", "failed"),
-        enum_check("ndvi_analyses", "area_source",
-                   "geotiff_crs", "exif_estimated", "field_polygon", "manual", "none"),
+        enum_check("ndvi_analyses", "ndvi_source", "real_multispectral", "synthetic_pix2pix", "synthetic_cyclegan"),
+        enum_check("ndvi_analyses", "status", "queued", "running", "completed", "completed_pct_only", "failed"),
+        enum_check("ndvi_analyses", "area_source", "geotiff_crs", "exif_estimated", "field_polygon", "manual", "none"),
         CheckConstraint("(image_id IS NULL) <> (orthomosaic_id IS NULL)", name="one_source"),
-        CheckConstraint("ndvi_source = 'real_multispectral' OR model_version_id IS NOT NULL",
-                        name="model_required"),
+        CheckConstraint("ndvi_source = 'real_multispectral' OR model_version_id IS NOT NULL", name="model_required"),
         Index("idx_analyses_queue", "queued_at", postgresql_where=text("status = 'queued'")),
         Index("idx_analyses_field", "field_id", text("finished_at DESC")),
     )

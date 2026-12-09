@@ -7,15 +7,24 @@ from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 STATUS_CODES = {
-    400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed", 409: "conflict",
-    413: "too_large", 422: "validation_error", 423: "account_locked", 429: "rate_limited",
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    409: "conflict",
+    413: "too_large",
+    422: "validation_error",
+    423: "account_locked",
+    429: "rate_limited",
     500: "server_error",
 }
 
 
 class ApiError(HTTPException):
-    def __init__(self, status_code: int, detail: str, code: str, headers: dict | None = None,
-                 errors: list[dict] | None = None):
+    def __init__(
+        self, status_code: int, detail: str, code: str, headers: dict | None = None, errors: list[dict] | None = None
+    ):
         super().__init__(status_code=status_code, detail=detail, headers=headers)
         self.code = code
         self.errors = errors  # 422 only: [{"field", "detail", "code"}]
@@ -55,13 +64,15 @@ def _rate_limited(request: Request, exc: RateLimitExceeded) -> JSONResponse:
     retry = str(exc.limit.limit.get_expiry())
     return JSONResponse(
         {"detail": "Terlalu banyak permintaan, coba lagi nanti", "code": "rate_limited"},
-        status_code=429, headers={"Retry-After": retry},
+        status_code=429,
+        headers={"Retry-After": retry},
     )
 
 
 def _send_failed(request: Request, exc: SendError) -> JSONResponse:
-    return JSONResponse({"detail": "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "code": "send_failed"},
-                        status_code=503)
+    return JSONResponse(
+        {"detail": "Kode belum bisa dikirim. Coba lagi beberapa saat lagi.", "code": "send_failed"}, status_code=503
+    )
 
 
 def _server_error(request: Request, exc: Exception) -> JSONResponse:

@@ -26,8 +26,17 @@ def sender(monkeypatch):
 
 
 def _user(db, **kw):
-    u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PASSWORD),
-                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(UTC), **kw})
+    u = User(
+        **{
+            "username": "budi",
+            "full_name": "Budi",
+            "password_hash": hash_password(PASSWORD),
+            "user_type": "petani",
+            "status": "active",
+            "age_confirmed_at": datetime.now(UTC),
+            **kw,
+        }
+    )
     db.add(u)
     db.flush()
     return u
@@ -41,8 +50,16 @@ def farmer(db):
 @pytest.fixture
 def mitra(db):
     now = datetime.now(UTC)
-    return _user(db, username="ops", user_type="mitra_industri", company_name="PT Pabrik", email=EMAIL,
-                 phone=PHONE, phone_verified_at=now, email_verified_at=now)
+    return _user(
+        db,
+        username="ops",
+        user_type="mitra_industri",
+        company_name="PT Pabrik",
+        email=EMAIL,
+        phone=PHONE,
+        phone_verified_at=now,
+        email_verified_at=now,
+    )
 
 
 def _forgot(client, identifier, **kw):
@@ -106,8 +123,11 @@ def test_admin_reset_code_for_farmer(client, db, sender, farmer):
     body = r.json()
     assert re.fullmatch(r"\d{6}", body["code"]) and body["expires_at"]
     assert sender.sent == []
-    assert db.scalar(select(AuditLog.id).where(AuditLog.action == "admin_password_reset",
-                                               AuditLog.actor_id == admin.id, AuditLog.entity_id == farmer.id))
+    assert db.scalar(
+        select(AuditLog.id).where(
+            AuditLog.action == "admin_password_reset", AuditLog.actor_id == admin.id, AuditLog.entity_id == farmer.id
+        )
+    )
     assert _reset(client, "budi", code=body["code"]).status_code == 200
     assert _login(client, "budi", NEW).status_code == 200
     # the plain code never lands in the audit trail
@@ -141,8 +161,11 @@ def test_reset_revokes_old_sessions_and_devices(client, db, sender, mitra):
     # trusted device made through the real two-step login
     r = _login(client, EMAIL, PASSWORD)
     code = _code(sender, PHONE)
-    r = client.post("/api/auth/login/verify", headers={"Authorization": f"Bearer {r.json()['pre_auth_token']}"},
-                    json={"code": code, "trust_device": True})
+    r = client.post(
+        "/api/auth/login/verify",
+        headers={"Authorization": f"Bearer {r.json()['pre_auth_token']}"},
+        json={"code": code, "trust_device": True},
+    )
     assert r.status_code == 200 and DEVICE_COOKIE in client.cookies
     client.cookies.delete("sawahku_session")
     db.execute(update(AuthCode).values(created_at=AuthCode.created_at - timedelta(minutes=2)))

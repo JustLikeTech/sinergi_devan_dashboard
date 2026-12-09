@@ -88,10 +88,13 @@ def _finish_one(index: int, name: str | None, geom, src_crs: CRS | None) -> Impo
         t = Transformer.from_crs(src_crs, 4326, always_xy=True)
         geom = shapely.transform(geom, lambda c: np.column_stack(t.transform(c[:, 0], c[:, 1])))
     pts = list(geom.exterior.coords) + [p for r in geom.interiors for p in r.coords]
-    if not all(math.isfinite(x) and math.isfinite(y) and LON[0] <= x <= LON[1] and LAT[0] <= y <= LAT[1]
-               for x, y, *_ in pts):
+    if not all(
+        math.isfinite(x) and math.isfinite(y) and LON[0] <= x <= LON[1] and LAT[0] <= y <= LAT[1] for x, y, *_ in pts
+    ):
         return _err(index, name, "out_of_range")
-    fixed = make_valid(Polygon([p[:2] for p in geom.exterior.coords], [[p[:2] for p in r.coords] for r in geom.interiors]))
+    fixed = make_valid(
+        Polygon([p[:2] for p in geom.exterior.coords], [[p[:2] for p in r.coords] for r in geom.interiors])
+    )
     polys = [g for g in getattr(fixed, "geoms", [fixed]) if isinstance(g, Polygon) and g.area > 0]
     if len(polys) != 1:
         return _err(index, name, "invalid_geometry")
@@ -99,6 +102,7 @@ def _finish_one(index: int, name: str | None, geom, src_crs: CRS | None) -> Impo
 
 
 # ---------------- GeoJSON ----------------
+
 
 def _crs_from_geojson(doc: dict) -> CRS | None:
     crs = doc.get("crs")
@@ -143,6 +147,7 @@ def _parse_geojson(data: bytes) -> list[ImportedFeature]:
 
 # ---------------- KML ----------------
 
+
 def _local(tag) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
@@ -186,6 +191,7 @@ def _parse_kml(data: bytes) -> list[ImportedFeature]:
 
 # ---------------- SHP (stdlib reader) ----------------
 
+
 def _signed_area(ring) -> float:
     return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1])) / 2
 
@@ -196,8 +202,8 @@ def _shp_records(shp: bytes):
         raise _bad()
     pos = 100
     while pos + 8 <= len(shp):
-        _num, words = struct.unpack(">2i", shp[pos:pos + 8])
-        body = shp[pos + 8:pos + 8 + words * 2]
+        _num, words = struct.unpack(">2i", shp[pos : pos + 8])
+        body = shp[pos + 8 : pos + 8 + words * 2]
         pos += 8 + words * 2
         if len(body) != words * 2 or words < 2:
             raise _bad()
@@ -208,8 +214,8 @@ def _shp_records(shp: bytes):
         nparts, npts = struct.unpack("<2i", body[36:44])
         if nparts < 0 or npts < 0 or 44 + 4 * nparts + 16 * npts > len(body):
             raise _bad()
-        starts = list(struct.unpack(f"<{nparts}i", body[44:44 + 4 * nparts])) + [npts]
-        flat = struct.unpack(f"<{2 * npts}d", body[44 + 4 * nparts:44 + 4 * nparts + 16 * npts])
+        starts = list(struct.unpack(f"<{nparts}i", body[44 : 44 + 4 * nparts])) + [npts]
+        flat = struct.unpack(f"<{2 * npts}d", body[44 + 4 * nparts : 44 + 4 * nparts + 16 * npts])
         pts = list(zip(flat[::2], flat[1::2]))
         if any(not 0 <= a <= b <= npts for a, b in zip(starts, starts[1:])):
             raise _bad()
@@ -222,16 +228,16 @@ def _dbf_names(dbf: bytes | None) -> list[str | None]:
     n, hlen, rlen = struct.unpack("<IHH", dbf[4:12])
     cols, pos = [], 32
     while pos + 32 <= min(hlen, len(dbf)) and dbf[pos] != 0x0D:
-        cols.append((dbf[pos:pos + 11].split(b"\0")[0].decode("ascii", "ignore"), dbf[pos + 16]))
+        cols.append((dbf[pos : pos + 11].split(b"\0")[0].decode("ascii", "ignore"), dbf[pos + 16]))
         pos += 32
     out = []
     for i in range(min(n, MAX_FEATURES + 1)):
-        rec = dbf[hlen + i * rlen:hlen + (i + 1) * rlen]
+        rec = dbf[hlen + i * rlen : hlen + (i + 1) * rlen]
         if len(rec) < rlen:
             break
         vals, off = {}, 1
         for cname, width in cols:
-            raw = rec[off:off + width]
+            raw = rec[off : off + width]
             off += width
             try:
                 vals[cname] = raw.decode("utf-8")

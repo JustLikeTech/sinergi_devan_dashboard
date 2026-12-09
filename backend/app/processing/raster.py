@@ -72,8 +72,9 @@ def _find_band(base: str, suffix: str) -> Path | None:
     dirs = [CITRA_DB_DIR] + [d for d in CITRA_DB_DIR.glob("*") if d.is_dir()] if CITRA_DB_DIR.is_dir() else []
     for d in dirs:
         hits = glob.glob(os.path.join(glob.escape(str(d)), f"{glob.escape(base)}_{suffix}.*"))
-        hits = hits or [f for f in map(str, d.iterdir())
-                        if os.path.basename(f).lower().startswith(f"{base}_{suffix}.".lower())]
+        hits = hits or [
+            f for f in map(str, d.iterdir()) if os.path.basename(f).lower().startswith(f"{base}_{suffix}.".lower())
+        ]
         hits = sorted(h for h in hits if _is_tif(h))
         if hits:
             return Path(hits[0])

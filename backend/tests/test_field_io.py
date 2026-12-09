@@ -1,4 +1,5 @@
 """M4.4: POST /api/fields/import."""
+
 import logging
 
 from sqlalchemy import select
@@ -44,6 +45,7 @@ def test_import_under_parent(client, auth, other):
 
 def test_import_limits(client, auth, monkeypatch):
     import app.api.field_io as fio
+
     monkeypatch.setattr(fio, "MAX_FILE", 1000)
     r = _post(client, auth, b" " * 1001)
     assert r.status_code == 413 and r.json()["code"] == "file_too_large"
@@ -81,8 +83,10 @@ from datetime import datetime, timedelta, timezone  # noqa: E402
 
 from tests.test_fields import _analyse, _mk, _rows  # noqa: E402
 
-HEADER = ("ID;Petak;Lahan induk;Luas (ha);Varietas;Tanam;Fase;HST;NDVI rata-rata;Simpangan baku;"
-          "% Sehat;Kelas dominan;Analisis terakhir")
+HEADER = (
+    "ID;Petak;Lahan induk;Luas (ha);Varietas;Tanam;Fase;HST;NDVI rata-rata;Simpangan baku;"
+    "% Sehat;Kelas dominan;Analisis terakhir"
+)
 
 
 def _csv(client, h, qs=""):
@@ -125,8 +129,17 @@ def test_export_geojson(client, auth, db):
     assert body["type"] == "FeatureCollection" and len(body["features"]) == 2
     a, b = body["features"]
     assert a["type"] == "Feature" and set(a["properties"]) == {
-        "id", "name", "parent_field_id", "area_ha", "variety", "planting_date", "growth_phase", "ndvi_mean",
-        "dominant_class", "photo_date"}
+        "id",
+        "name",
+        "parent_field_id",
+        "area_ha",
+        "variety",
+        "planting_date",
+        "growth_phase",
+        "ndvi_mean",
+        "dominant_class",
+        "photo_date",
+    }
     ring = a["geometry"]["coordinates"][0]
     assert ring[0] == ring[-1] and ring[0][0] > 100 and ring[0][1] < 0  # [lng, lat]
     assert a["properties"]["dominant_class"] == "sehat" and b["geometry"] is None

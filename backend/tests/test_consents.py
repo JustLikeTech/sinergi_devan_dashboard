@@ -12,8 +12,14 @@ BODY = {"functional": True, "analytics": False, "marketing": False, "choice": "c
 
 
 def _login(client, db):
-    u = User(username="budi", full_name="Budi", password_hash=hash_password("Rahasia#123"), user_type="petani",
-             status="active", age_confirmed_at=datetime.now(UTC))
+    u = User(
+        username="budi",
+        full_name="Budi",
+        password_hash=hash_password("Rahasia#123"),
+        user_type="petani",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(u)
     db.flush()
     client.cookies.set(SESSION_COOKIE, create_session_token(u))
@@ -55,13 +61,23 @@ def test_logged_in_consent_row(client, db):
 def test_accept_all_forces_true(client):
     r = client.put(URL, json={"functional": False, "analytics": False, "marketing": False, "choice": "accept_all"})
     assert (r.json()["functional"], r.json()["analytics"], r.json()["marketing"]) == (True, True, True)
-    r = client.put(URL, json={"functional": True, "analytics": True, "marketing": True, "choice": "reject_non_essential"})
+    r = client.put(
+        URL, json={"functional": True, "analytics": True, "marketing": True, "choice": "reject_non_essential"}
+    )
     assert (r.json()["functional"], r.json()["analytics"], r.json()["marketing"]) == (False, False, False)
     assert client.put(URL, json={**BODY, "choice": "nope"}).status_code == 422
 
 
 def test_tampered_cookies_ignored(client, db):
-    for bad in ("not json", '{"choice": "x"}', '[1]', "[" * 500 + "]" * 500, "[" * 5000, "x" * 2000, '{"functional": 1, "analytics": true, "marketing": true, "choice": "custom"}'):
+    for bad in (
+        "not json",
+        '{"choice": "x"}',
+        "[1]",
+        "[" * 500 + "]" * 500,
+        "[" * 5000,
+        "x" * 2000,
+        '{"functional": 1, "analytics": true, "marketing": true, "choice": "custom"}',
+    ):
         client.cookies.set("sawahku_consent", bad)
         assert client.get(URL).json() == {"choice": None}
     client.cookies.set("sawahku_anon", "not-a-uuid")

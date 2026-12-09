@@ -23,5 +23,6 @@ def analyze_rgb(
     db: Session = Depends(get_db),
 ):
     """Alias of POST /api/analyses (synthetic_cyclegan)."""
-    return queue_alias(db, current_user, "synthetic_cyclegan",
-                       image_id if image_id is not None else source_image_id, field_id)
+    return queue_alias(
+        db, current_user, "synthetic_cyclegan", image_id if image_id is not None else source_image_id, field_id
+    )

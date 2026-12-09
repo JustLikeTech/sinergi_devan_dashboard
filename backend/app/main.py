@@ -75,7 +75,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (auth, me, consents, admin, reference, field_io, dashboard, field_insight, fields, groups, images, batches, analyses, orthomosaic, subplots, synthetic_ndvi, cyclegan_ndvi):
+for module in (
+    auth,
+    me,
+    consents,
+    admin,
+    reference,
+    field_io,
+    dashboard,
+    field_insight,
+    fields,
+    groups,
+    images,
+    batches,
+    analyses,
+    orthomosaic,
+    subplots,
+    synthetic_ndvi,
+    cyclegan_ndvi,
+):
     app.include_router(module.router)
 app.include_router(pages.router)
 

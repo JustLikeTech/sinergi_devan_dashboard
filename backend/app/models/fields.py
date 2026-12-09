@@ -41,7 +41,8 @@ class Field(IdPk, Timestamps, Base):
     import_source: Mapped[str | None]
     boundary = mapped_column(Geometry("POLYGON", srid=4326, spatial_index=True), nullable=True)
     area_ha_polygon: Mapped[Decimal | None] = mapped_column(
-        Numeric(12, 4), Computed(AREA_HA.format("boundary"), persisted=True))
+        Numeric(12, 4), Computed(AREA_HA.format("boundary"), persisted=True)
+    )
     manual_area_ha: Mapped[Decimal | None] = mapped_column(Numeric(12, 4))
     planting_date: Mapped[date | None]
     expected_harvest_date: Mapped[date | None]
@@ -49,9 +50,10 @@ class Field(IdPk, Timestamps, Base):
     weather: Mapped[Any | None] = mapped_column(JSONB)
     damage_causes: Mapped[Any | None] = mapped_column(JSONB)
     # fields <-> ndvi_analyses is circular, so this FK is added after both tables exist.
-    latest_analysis_id: Mapped[int | None] = mapped_column(ForeignKey(
-        "ndvi_analyses.id", use_alter=True, name="fk_fields_latest_analysis", ondelete="SET NULL"),
-        index=True)
+    latest_analysis_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ndvi_analyses.id", use_alter=True, name="fk_fields_latest_analysis", ondelete="SET NULL"),
+        index=True,
+    )
     deleted_at: Mapped[datetime | None]
 
     owner: Mapped["User"] = relationship(back_populates="fields")  # noqa: F821
@@ -66,8 +68,7 @@ class SubPlot(IdPk, Timestamps, Base):
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str]
     geom = mapped_column(Geometry("POLYGON", srid=4326, spatial_index=True), nullable=False)
-    area_ha: Mapped[Decimal | None] = mapped_column(
-        Numeric(12, 4), Computed(AREA_HA.format("geom"), persisted=True))
+    area_ha: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), Computed(AREA_HA.format("geom"), persisted=True))
     stats: Mapped[Any | None] = mapped_column(JSONB)
     stats_analysis_id: Mapped[int | None] = mapped_column(ForeignKey("ndvi_analyses.id"), index=True)
 

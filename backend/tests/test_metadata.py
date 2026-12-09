@@ -13,9 +13,20 @@ SAMPLES = sorted(glob.glob(str(BACKEND_DIR.parent / "citra_database" / "D" / "*_
 
 
 def meta(**kw) -> PhotoMeta:
-    base = dict(width_px=4000, height_px=3000, captured_at=None, camera_model=None, lat=-7.5, lng=110.5,
-                altitude_abs_m=None, altitude_rel_m=None, focal_length_mm=None, gimbal_pitch_deg=None,
-                gimbal_yaw_deg=None, gimbal_roll_deg=None)
+    base = dict(
+        width_px=4000,
+        height_px=3000,
+        captured_at=None,
+        camera_model=None,
+        lat=-7.5,
+        lng=110.5,
+        altitude_abs_m=None,
+        altitude_rel_m=None,
+        focal_length_mm=None,
+        gimbal_pitch_deg=None,
+        gimbal_yaw_deg=None,
+        gimbal_roll_deg=None,
+    )
     return PhotoMeta(**{**base, **kw})
 
 
@@ -48,7 +59,9 @@ def test_gsd_needs_nadir(db):
     profile = camera_profile_for(db, "FC300S")
     assert gsd_m(meta(altitude_rel_m=50, gimbal_pitch_deg=-60), profile) is None
     assert gsd_m(meta(altitude_rel_m=50, gimbal_pitch_deg=-89), None) is None
-    assert gsd_m(meta(altitude_rel_m=50, gimbal_pitch_deg=-89), profile) == pytest.approx(6.17 * 50 / (3.61 * 4000), abs=1e-9)
+    assert gsd_m(meta(altitude_rel_m=50, gimbal_pitch_deg=-89), profile) == pytest.approx(
+        6.17 * 50 / (3.61 * 4000), abs=1e-9
+    )
     poly = footprint_polygon(meta(altitude_rel_m=50, gimbal_pitch_deg=-89, gimbal_yaw_deg=0), profile)
     assert poly.is_valid and poly.contains(poly.centroid) and abs(poly.centroid.x - 110.5) < 1e-6
     assert footprint_polygon(meta(altitude_rel_m=None), profile) is None

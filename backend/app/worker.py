@@ -38,9 +38,14 @@ def claim(db: Session, worker_id: str) -> int | None:
     if analysis_id is not None:
         # same transaction: a long-queued row must not look stale before its first heartbeat
         db.execute(text("UPDATE ndvi_analyses SET updated_at = now() WHERE id = :id"), {"id": analysis_id})
-        db.execute(text("UPDATE upload_batches SET status = 'processing', started_at = now() "
-                        "WHERE id = (SELECT batch_id FROM ndvi_analyses WHERE id = :id) "
-                        "AND started_at IS NULL"), {"id": analysis_id})
+        db.execute(
+            text(
+                "UPDATE upload_batches SET status = 'processing', started_at = now() "
+                "WHERE id = (SELECT batch_id FROM ndvi_analyses WHERE id = :id) "
+                "AND started_at IS NULL"
+            ),
+            {"id": analysis_id},
+        )
     db.commit()
     db.expire_all()  # raw SQL bypasses the identity map: never serve rows cached from an earlier job
     return analysis_id
@@ -63,7 +68,8 @@ def recover_stale(db: Session, older_than: timedelta = timedelta(minutes=15)) ->
         .where(NdviAnalysis.status == "running", NdviAnalysis.updated_at < func.now() - older_than)
         .values(status="failed", error_message=STALE_MESSAGE, finished_at=func.now())
         .returning(NdviAnalysis.batch_id)
-        .execution_options(synchronize_session=False)).all()
+        .execution_options(synchronize_session=False)
+    ).all()
     db.commit()
     if batch_ids:
         log.warning("%d stale running analyses marked failed", len(batch_ids))
@@ -86,12 +92,18 @@ class Heartbeat:
             return
         self.last = time.monotonic()
         if self.analysis_id is not None:
-            self.db.execute(update(NdviAnalysis).where(NdviAnalysis.id == self.analysis_id)
-                            .values(updated_at=func.now()).execution_options(synchronize_session=False))
+            self.db.execute(
+                update(NdviAnalysis)
+                .where(NdviAnalysis.id == self.analysis_id)
+                .values(updated_at=func.now())
+                .execution_options(synchronize_session=False)
+            )
         value = {"worker_id": self.worker_id, "at": datetime.now(UTC).isoformat()}
-        self.db.execute(insert(AppSetting).values(key="worker_heartbeat", value=value)
-                        .on_conflict_do_update(index_elements=["key"],
-                                               set_={"value": value, "updated_at": func.now()}))
+        self.db.execute(
+            insert(AppSetting)
+            .values(key="worker_heartbeat", value=value)
+            .on_conflict_do_update(index_elements=["key"], set_={"value": value, "updated_at": func.now()})
+        )
         self.db.commit()
 
 

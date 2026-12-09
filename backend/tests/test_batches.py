@@ -14,9 +14,16 @@ PASSWORD = "Rahasia#123"
 
 
 def _login(client, username):
-    r = client.post("/api/auth/register", json={
-        "user_type": "petani", "username": username, "password": PASSWORD,
-        "full_name": username, "age_confirmed": True})
+    r = client.post(
+        "/api/auth/register",
+        json={
+            "user_type": "petani",
+            "username": username,
+            "password": PASSWORD,
+            "full_name": username,
+            "age_confirmed": True,
+        },
+    )
     assert r.status_code == 201, r.text
     r = client.post("/api/auth/login", json={"username": username, "password": PASSWORD})
     client.cookies.clear()
@@ -37,8 +44,14 @@ def other(client):
 def admin(db):
     from app.services.sessions import create_session_token
 
-    u = User(username="admin1", full_name="Admin", password_hash="x", role="admin", status="active",
-             age_confirmed_at=datetime.now(UTC))
+    u = User(
+        username="admin1",
+        full_name="Admin",
+        password_hash="x",
+        role="admin",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(u)
     db.flush()
     return {"Authorization": "Bearer " + create_session_token(u)}
@@ -57,16 +70,22 @@ def _batch(client, headers, **body):
 
 
 def _add(client, headers, batch_id, data=None, name="foto.jpg"):
-    return client.post(f"/api/batches/{batch_id}/files", headers=headers,
-                       files={"file": (name, data or _jpeg(), "image/jpeg")})
+    return client.post(
+        f"/api/batches/{batch_id}/files", headers=headers, files={"file": (name, data or _jpeg(), "image/jpeg")}
+    )
 
 
 def test_settings_defaults_filled(client, auth, db):
     b = _batch(client, auth)
     default = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix", ModelVersion.is_default))
     assert b["status"] == "uploading" and b["settings"] == {
-        "model_version_id": default.id, "user_thresholds": None, "tile_size_px": 256,
-        "skip_without_gps": False, "save_geotiff": False, "mosaic": False}
+        "model_version_id": default.id,
+        "user_thresholds": None,
+        "tile_size_px": 256,
+        "skip_without_gps": False,
+        "save_geotiff": False,
+        "mosaic": False,
+    }
     assert db.get(UploadBatch, b["id"]).settings == b["settings"]
 
 
@@ -76,14 +95,17 @@ def test_batch_code_per_day(client, auth, other):
     assert _batch(client, other)["code"] == f"Batch #{wib}-01"
 
 
-@pytest.mark.parametrize("settings,code", [
-    ({"tile_size_px": 100}, "invalid_tile_size"),
-    ({"mosaic": True}, "mosaic_unavailable"),
-    ({"model_version_id": 999999}, "invalid_model"),
-    ({"bogus": 1}, "invalid_settings"),
-    ({"skip_without_gps": "ya"}, "invalid_settings"),
-    ({"user_thresholds": {"zzz": 0.5}}, "invalid_thresholds"),
-])
+@pytest.mark.parametrize(
+    "settings,code",
+    [
+        ({"tile_size_px": 100}, "invalid_tile_size"),
+        ({"mosaic": True}, "mosaic_unavailable"),
+        ({"model_version_id": 999999}, "invalid_model"),
+        ({"bogus": 1}, "invalid_settings"),
+        ({"skip_without_gps": "ya"}, "invalid_settings"),
+        ({"user_thresholds": {"zzz": 0.5}}, "invalid_thresholds"),
+    ],
+)
 def test_invalid_settings(client, auth, settings, code):
     r = client.post("/api/batches", headers=auth, json={"settings": settings})
     assert r.status_code == 422 and r.json()["code"] == code, r.text
@@ -95,8 +117,9 @@ def test_invalid_tile_size(client, auth):
 
 
 def test_other_field_forbidden(client, auth, other):
-    fid = client.post("/api/fields", headers=other, json={
-        "name": "X", "coords": [[0, 0], [0, 1], [1, 1], [1, 0]]}).json()["id"]
+    fid = client.post(
+        "/api/fields", headers=other, json={"name": "X", "coords": [[0, 0], [0, 1], [1, 1], [1, 0]]}
+    ).json()["id"]
     assert client.post("/api/batches", headers=auth, json={"field_id": fid}).status_code in (403, 404)
 
 
@@ -110,8 +133,20 @@ def test_add_get_and_delete_file(client, auth, db):
     assert got["file_count"] == 1 and got["stage"] == "unggah" and len(got["files"]) == 1
     assert got["summary"]["files"] == 1 and got["summary"]["estimated_seconds"] == 40
     assert got["summary"]["coverage_ha"] == 0
-    assert {"file", "format", "size", "camera", "captured_at", "lat", "lng", "altitude_rel_m",
-            "gimbal_pitch_deg", "gsd_cm", "missing", "analysis_id"} <= set(got["files"][0])
+    assert {
+        "file",
+        "format",
+        "size",
+        "camera",
+        "captured_at",
+        "lat",
+        "lng",
+        "altitude_rel_m",
+        "gimbal_pitch_deg",
+        "gsd_cm",
+        "missing",
+        "analysis_id",
+    } <= set(got["files"][0])
     d = client.delete(f"/api/batches/{b['id']}/files/{row['id']}", headers=auth)
     assert d.status_code == 204
     again = client.get(f"/api/batches/{b['id']}", headers=auth).json()
@@ -189,8 +224,14 @@ def test_other_user_batch_forbidden(client, auth, other, admin, db):
     assert client.delete(f"/api/batches/{b['id']}/files/{fid}", headers=other).status_code == 403
     assert client.get("/api/batches/999999", headers=auth).status_code == 404
     assert client.get(f"/api/batches/{b['id']}", headers=admin).status_code == 200
-    assert db.scalar(select(func.count()).select_from(AuditLog).where(
-        AuditLog.action == "admin_view", AuditLog.entity == "upload_batch")) == 1
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "admin_view", AuditLog.entity == "upload_batch")
+        )
+        == 1
+    )
     assert _add(client, admin, b["id"], _jpeg(8)).status_code == 403
     assert client.post(f"/api/batches/{b['id']}/start", headers=admin).status_code == 403
 
@@ -205,8 +246,12 @@ def test_batch_counts_once_for_rate_limit(client, auth, rate_limit_on):
 def test_batch_and_single_uploads_share_one_limit(client, auth, rate_limit_on):
     for i in range(15):
         _batch(client, auth)
-        assert client.post("/api/images/upload", headers=auth,
-                           files={"file": ("a.jpg", _jpeg(i), "image/jpeg")}).status_code == 201
+        assert (
+            client.post(
+                "/api/images/upload", headers=auth, files={"file": ("a.jpg", _jpeg(i), "image/jpeg")}
+            ).status_code
+            == 201
+        )
     r = client.post("/api/batches", headers=auth, json={})
     assert r.status_code == 429 and r.json()["code"] == "rate_limited"
 

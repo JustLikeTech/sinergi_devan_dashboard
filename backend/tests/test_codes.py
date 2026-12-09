@@ -50,7 +50,10 @@ def test_code_hash_only_stored(db, user, sender):
 def test_wrong_code_counts_attempts(db, user, sender):
     code = _issue(db, user)
     for _ in range(5):
-        assert _code_error(verify_code, db, user, "login", "000000" if code != "000000" else "111111").code == "code_invalid"
+        assert (
+            _code_error(verify_code, db, user, "login", "000000" if code != "000000" else "111111").code
+            == "code_invalid"
+        )
     assert _code_error(verify_code, db, user, "login", code).code == "code_attempts"
 
 
@@ -73,8 +76,17 @@ def test_admin_issued_code_does_not_trigger_cooldown(db, user, sender):
 def test_hourly_limit_per_user(db, user, sender):
     now = datetime.now(UTC)
     for m in (50, 40, 30, 20, 2):
-        db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
-                        code_hash="h", expires_at=now, created_at=now - timedelta(minutes=m)))
+        db.add(
+            AuthCode(
+                user_id=user.id,
+                purpose="login",
+                channel="whatsapp",
+                destination_masked="x",
+                code_hash="h",
+                expires_at=now,
+                created_at=now - timedelta(minutes=m),
+            )
+        )
     db.flush()
     e = _code_error(_issue, db, user)
     assert e.status_code == 429 and e.code == "code_limit"
@@ -125,9 +137,19 @@ def test_wrong_attempt_survives_rollback(db, user, sender):
 def test_per_ip_limit(db, user, sender):
     now = datetime.now(UTC)
     for i in range(20):
-        db.add(AuthCode(user_id=user.id, purpose="verify_phone", channel="whatsapp", destination_masked="x",
-                        code_hash="h", expires_at=now, ip="10.0.0.1", created_by=user.id,
-                        created_at=now - timedelta(minutes=5 + i)))
+        db.add(
+            AuthCode(
+                user_id=user.id,
+                purpose="verify_phone",
+                channel="whatsapp",
+                destination_masked="x",
+                code_hash="h",
+                expires_at=now,
+                ip="10.0.0.1",
+                created_by=user.id,
+                created_at=now - timedelta(minutes=5 + i),
+            )
+        )
     db.flush()
     e = _code_error(_issue, db, user)  # created_by rows do not count for the user, but do for the IP
     assert e.status_code == 429 and e.code == "code_limit"
@@ -170,8 +192,17 @@ def _otp(db, **v):
 def test_otp_setting_changes_cooldown(db, user, sender):
     _otp(db, resend_seconds=30)
     now = datetime.now(UTC)
-    db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
-                    code_hash="h", expires_at=now, created_at=now - timedelta(seconds=45)))
+    db.add(
+        AuthCode(
+            user_id=user.id,
+            purpose="login",
+            channel="whatsapp",
+            destination_masked="x",
+            code_hash="h",
+            expires_at=now,
+            created_at=now - timedelta(seconds=45),
+        )
+    )
     db.flush()
     _issue(db, user)  # 45 s ago is past the 30 s cooldown (default 60 s would refuse)
 
@@ -180,8 +211,17 @@ def test_otp_setting_changes_hourly_limit_and_ttl(db, user, sender):
     _otp(db, max_sends_per_hour=2, ttl_seconds=120)
     now = datetime.now(UTC)
     for m in (50, 40):
-        db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
-                        code_hash="h", expires_at=now, created_at=now - timedelta(minutes=m)))
+        db.add(
+            AuthCode(
+                user_id=user.id,
+                purpose="login",
+                channel="whatsapp",
+                destination_masked="x",
+                code_hash="h",
+                expires_at=now,
+                created_at=now - timedelta(minutes=m),
+            )
+        )
     db.flush()
     assert _code_error(_issue, db, user).code == "code_limit"
     db.execute(AuthCode.__table__.delete().where(AuthCode.created_at < now - timedelta(minutes=45)))

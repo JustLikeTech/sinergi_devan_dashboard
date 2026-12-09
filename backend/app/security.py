@@ -21,6 +21,7 @@ ALGORITHM = "HS256"
 
 # ---- Password hashing (bcrypt langsung, tanpa passlib) ----
 
+
 def hash_password(plain: str) -> str:
     """Hash plaintext password menggunakan bcrypt."""
     salt = bcrypt.gensalt()
@@ -37,6 +38,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 # ---- JWT ----
 
+
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
     """
     Buat JWT access token.
@@ -49,9 +51,7 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         Encoded JWT string
     """
     to_encode = data.copy()
-    expire = datetime.now(UTC) + (
-        expires_delta or timedelta(hours=get_settings().jwt_ttl_hours)
-    )
+    expire = datetime.now(UTC) + (expires_delta or timedelta(hours=get_settings().jwt_ttl_hours))
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, get_settings().jwt_secret, algorithm=ALGORITHM)
 

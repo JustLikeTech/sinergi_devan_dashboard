@@ -1,4 +1,3 @@
-
 import numpy as np
 import pytest
 
@@ -73,6 +72,7 @@ def test_override():
 @pytest.mark.slow
 def test_v4_checkpoint_on_crop():
     from PIL import Image
+
     mv = ModelVersion(name="pix2pix_v4", family="pix2pix", checkpoint_path="checkpoints/best_G.pth")
     if not (BACKEND_DIR / mv.checkpoint_path).exists():
         pytest.skip("checkpoint tidak ada")

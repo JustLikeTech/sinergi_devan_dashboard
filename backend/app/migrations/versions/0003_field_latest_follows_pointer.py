@@ -3,13 +3,14 @@
 Revision ID: 0003
 Revises: 0002
 """
+
 import importlib.util
 from pathlib import Path
 
 from alembic import op
 
-revision = '0003'
-down_revision = '0002'
+revision = "0003"
+down_revision = "0002"
 branch_labels = None
 depends_on = None
 
@@ -38,8 +39,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    spec = importlib.util.spec_from_file_location(
-        "m0001", Path(__file__).with_name("0001_initial.py"))
+    spec = importlib.util.spec_from_file_location("m0001", Path(__file__).with_name("0001_initial.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     for view in ("v_group_overview", "v_user_overview", "v_field_latest"):

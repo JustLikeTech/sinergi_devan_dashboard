@@ -51,6 +51,7 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/orthomosaic", tags=["Orthomosaic"])
 PREVIEW_SIDE = 2048
 
+
 # Moved from app.api.images (M3.5); upload-plot is its only caller.
 def reverse_geocode(lat: float, lng: float) -> dict:
     """
@@ -66,13 +67,9 @@ def reverse_geocode(lat: float, lng: float) -> dict:
     }
     try:
         import urllib.request
-        url = (
-            f"https://nominatim.openstreetmap.org/reverse?"
-            f"lat={lat}&lon={lng}&format=json&zoom=16&addressdetails=1"
-        )
-        req = urllib.request.Request(url, headers={
-            "User-Agent": "SawahMonitoring/1.0 (development)"
-        })
+
+        url = f"https://nominatim.openstreetmap.org/reverse?lat={lat}&lon={lng}&format=json&zoom=16&addressdetails=1"
+        req = urllib.request.Request(url, headers={"User-Agent": "SawahMonitoring/1.0 (development)"})
         with urllib.request.urlopen(req, timeout=5) as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
@@ -83,21 +80,19 @@ def reverse_geocode(lat: float, lng: float) -> dict:
 
         # Kabupaten / Kota
         result["kabupaten"] = (
-            addr.get("county") or addr.get("city") or
-            addr.get("city_district") or addr.get("municipality")
+            addr.get("county") or addr.get("city") or addr.get("city_district") or addr.get("municipality")
         )
 
         # Kecamatan
-        result["kecamatan"] = (
-            addr.get("suburb") or addr.get("village") or
-            addr.get("town") or addr.get("neighbourhood")
-        )
+        result["kecamatan"] = addr.get("suburb") or addr.get("village") or addr.get("town") or addr.get("neighbourhood")
 
         # Location name (most specific available)
         result["location"] = (
-            addr.get("village") or addr.get("suburb") or
-            addr.get("neighbourhood") or addr.get("hamlet") or
-            data.get("display_name", "")[:100]
+            addr.get("village")
+            or addr.get("suburb")
+            or addr.get("neighbourhood")
+            or addr.get("hamlet")
+            or data.get("display_name", "")[:100]
         )
 
         log.info("Geocode berhasil")
@@ -108,12 +103,13 @@ def reverse_geocode(lat: float, lng: float) -> dict:
     return result
 
 
-KIND = {"rgb": "rgb", "ndvi": "ndvi_real"}           # old mosaic_type -> orthomosaics.kind
+KIND = {"rgb": "rgb", "ndvi": "ndvi_real"}  # old mosaic_type -> orthomosaics.kind
 MOSAIC_TYPE = {v: k for k, v in KIND.items()}
 KIND_FORM = {"rgb": "rgb", "ndvi_real": "ndvi_real", "ndvi": "ndvi_real"}  # accepted `kind` values
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
+
 
 class OrthoMosaicOut(BaseModel):
     id: int
@@ -137,6 +133,7 @@ class PlotOut(FieldOut):
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+
 def _preview_url(m: OrthoMosaic) -> str | None:
     return f"/api/orthomosaic/{m.id}/preview" if m.preview_path else None
 
@@ -144,38 +141,57 @@ def _preview_url(m: OrthoMosaic) -> str | None:
 def _to_out(m: OrthoMosaic) -> OrthoMosaicOut:
     nodata = None if m.nodata_value is None or math.isnan(m.nodata_value) else m.nodata_value
     return OrthoMosaicOut(
-        id=m.id, field_id=m.field_id, name=m.original_filename, mosaic_type=MOSAIC_TYPE[m.kind], kind=m.kind,
-        preview_url=_preview_url(m), bounds=geom_to_bounds(m.bounds), width=m.width_px,
-        height=m.height_px, crs_epsg=m.crs_epsg, pixel_size_m=None if m.pixel_size_m is None else float(m.pixel_size_m),
-        nodata_value=nodata, created_at=m.created_at.isoformat())
+        id=m.id,
+        field_id=m.field_id,
+        name=m.original_filename,
+        mosaic_type=MOSAIC_TYPE[m.kind],
+        kind=m.kind,
+        preview_url=_preview_url(m),
+        bounds=geom_to_bounds(m.bounds),
+        width=m.width_px,
+        height=m.height_px,
+        crs_epsg=m.crs_epsg,
+        pixel_size_m=None if m.pixel_size_m is None else float(m.pixel_size_m),
+        nodata_value=nodata,
+        created_at=m.created_at.isoformat(),
+    )
 
 
 def _analysis_to_out(a: NdviAnalysis) -> OrthoMosaicOut:
     """A georeferenced NDVI analysis (single photo or Pen Tool crop) shown as an NDVI layer.
     Its id is the analysis id (the old frontend only keys layers by field_id + type)."""
     return OrthoMosaicOut(
-        id=a.id, field_id=a.field_id, name=f"Analisis NDVI #{a.id}", mosaic_type="ndvi",
+        id=a.id,
+        field_id=a.field_id,
+        name=f"Analisis NDVI #{a.id}",
+        mosaic_type="ndvi",
         preview_url=f"/api/analyses/{a.id}/overlay",
-        bounds=geom_to_bounds(a.overlay_bounds), width=None, height=None, created_at=a.created_at.isoformat(),
+        bounds=geom_to_bounds(a.overlay_bounds),
+        width=None,
+        height=None,
+        created_at=a.created_at.isoformat(),
     )
 
 
 def _ndvi_colormap(ndvi: np.ndarray, valid: np.ndarray) -> PILImage.Image:
     """Apply RdYlGn colormap to float32 NDVI array → RGBA PIL image."""
-    stops = np.array([
-        [215, 25,  28],
-        [253, 174, 97],
-        [255, 255, 191],
-        [166, 217, 106],
-        [26,  150, 65],
-    ], dtype=np.float32)
-    t   = np.clip((ndvi + 1.0) / 2.0, 0, 1)
-    t4  = t * 4
+    stops = np.array(
+        [
+            [215, 25, 28],
+            [253, 174, 97],
+            [255, 255, 191],
+            [166, 217, 106],
+            [26, 150, 65],
+        ],
+        dtype=np.float32,
+    )
+    t = np.clip((ndvi + 1.0) / 2.0, 0, 1)
+    t4 = t * 4
     idx = np.clip(np.floor(t4).astype(int), 0, 3)
     frac = (t4 - idx)[..., np.newaxis]
-    rgb  = (stops[idx] + frac * (stops[np.minimum(idx + 1, 4)] - stops[idx])).astype(np.uint8)
+    rgb = (stops[idx] + frac * (stops[np.minimum(idx + 1, 4)] - stops[idx])).astype(np.uint8)
     alpha = np.where(valid, 210, 0).astype(np.uint8)
-    rgba  = np.concatenate([rgb, alpha[..., np.newaxis]], axis=2)
+    rgba = np.concatenate([rgb, alpha[..., np.newaxis]], axis=2)
     return PILImage.fromarray(rgba, "RGBA")
 
 
@@ -208,16 +224,24 @@ def _describe(path: Path, kind: str, preview: Path) -> dict:
     try:
         with rasterio.open(path) as ds:
             if ds.crs is None:
-                raise ApiError(422, "File GeoTIFF tidak punya georeferensi (CRS kosong), kemungkinan ini hasil capture "
-                                    "mentah, bukan orthomosaik yang sudah di-stitch. Lokasinya di peta tidak bisa "
-                                    "ditentukan.", "no_crs")
+                raise ApiError(
+                    422,
+                    "File GeoTIFF tidak punya georeferensi (CRS kosong), kemungkinan ini hasil capture "
+                    "mentah, bukan orthomosaik yang sudah di-stitch. Lokasinya di peta tidak bisa "
+                    "ditentukan.",
+                    "no_crs",
+                )
             if ds.count < (3 if kind == "rgb" else 1):
                 raise ApiError(422, "Jumlah band GeoTIFF tidak sesuai jenis ortomosaik", "invalid_bands")
             west, south, east, north = transform_bounds(ds.crs, "EPSG:4326", *ds.bounds)
-            info = {"crs_epsg": ds.crs.to_epsg(), "width_px": ds.width, "height_px": ds.height,
-                    "pixel_size_m": round(math.sqrt(pixel_area_m2(ds.transform, ds.crs, ds.width, ds.height)), 4),
-                    "bounds": bounds_to_geom({"west": west, "south": south, "east": east, "north": north}),
-                    "nodata_value": ds.nodata}
+            info = {
+                "crs_epsg": ds.crs.to_epsg(),
+                "width_px": ds.width,
+                "height_px": ds.height,
+                "pixel_size_m": round(math.sqrt(pixel_area_m2(ds.transform, ds.crs, ds.width, ds.height)), 4),
+                "bounds": bounds_to_geom({"west": west, "south": south, "east": east, "north": north}),
+                "nodata_value": ds.nodata,
+            }
             _write_preview(ds, kind, preview)
             return info
     except ApiError:
@@ -231,8 +255,9 @@ def _existing(db: Session, user_id: int, sha256: str) -> OrthoMosaic | None:
     return db.scalars(select(OrthoMosaic).where(OrthoMosaic.owner_id == user_id, OrthoMosaic.sha256 == sha256)).first()
 
 
-async def store_ortho(db: Session, user: User, file: UploadFile, kind: str,
-                      field_id: int | None = None) -> tuple[OrthoMosaic, bool]:
+async def store_ortho(
+    db: Session, user: User, file: UploadFile, kind: str, field_id: int | None = None
+) -> tuple[OrthoMosaic, bool]:
     """Store one GeoTIFF for `user` (flushed, the caller commits); returns (mosaic, created). A duplicate (same
     sha256) returns the existing row, restored if it was soft-deleted, with created=False.
     No unique index on (owner_id, sha256) exists, so there is no race to catch: a plain lookup decides."""
@@ -246,12 +271,20 @@ async def store_ortho(db: Session, user: User, file: UploadFile, kind: str,
         return existing, False
     preview_rel = f"ortho/ortho_{uuid.uuid4().hex}_preview.png"
     try:
-        info = await run_in_threadpool(_describe, storage.resolve(stored.rel_path), kind,
-                                       upload_dir("ortho") / os.path.basename(preview_rel))
+        info = await run_in_threadpool(
+            _describe, storage.resolve(stored.rel_path), kind, upload_dir("ortho") / os.path.basename(preview_rel)
+        )
         row = OrthoMosaic(
-            owner_id=user.id, field_id=field_id, kind=kind, storage_path=stored.rel_path, preview_path=preview_rel,
+            owner_id=user.id,
+            field_id=field_id,
+            kind=kind,
+            storage_path=stored.rel_path,
+            preview_path=preview_rel,
             original_filename=os.path.basename((file.filename or "mosaic.tif").replace("\\", "/")),
-            size_bytes=stored.size_bytes, sha256=stored.sha256, **info)
+            size_bytes=stored.size_bytes,
+            sha256=stored.sha256,
+            **info,
+        )
         db.add(row)
         db.flush()
     except BaseException:
@@ -282,6 +315,7 @@ def _drop(row: OrthoMosaic) -> None:
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
+
 @router.get("/", response_model=list[OrthoMosaicOut])
 def list_mosaics(
     current_user: User = Depends(get_current_user),
@@ -295,8 +329,12 @@ def list_mosaics(
     layers = db.scalars(
         select(NdviAnalysis)
         .join(Field, Field.id == NdviAnalysis.field_id)
-        .where(NdviAnalysis.requested_by == current_user.id, Field.deleted_at.is_(None),
-               NdviAnalysis.overlay_png_path.is_not(None), NdviAnalysis.overlay_bounds.is_not(None))
+        .where(
+            NdviAnalysis.requested_by == current_user.id,
+            Field.deleted_at.is_(None),
+            NdviAnalysis.overlay_png_path.is_not(None),
+            NdviAnalysis.overlay_bounds.is_not(None),
+        )
         .order_by(NdviAnalysis.created_at.desc())
     )
     return [_to_out(r) for r in rows] + [_analysis_to_out(a) for a in layers]
@@ -314,7 +352,7 @@ async def upload_mosaic(
     request: Request,
     response: Response,
     file: UploadFile = File(...),
-    kind: str = Form(...),                 # 'rgb' | 'ndvi_real'
+    kind: str = Form(...),  # 'rgb' | 'ndvi_real'
     field_id: int | None = Form(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -360,9 +398,17 @@ async def upload_plot(
         coords = [[b["north"], b["west"]], [b["north"], b["east"]], [b["south"], b["east"]], [b["south"], b["west"]]]
         geo = await run_in_threadpool(reverse_geocode, (b["north"] + b["south"]) / 2, (b["east"] + b["west"]) / 2)
         field = Field(
-            owner_id=current_user.id, name=name, color="#888888", farmer_name=farmer or None,
-            location_label=geo.get("location"), province=geo.get("provinsi"), regency=geo.get("kabupaten"),
-            district=geo.get("kecamatan"), boundary=coords_to_geom(coords), import_source="manual")
+            owner_id=current_user.id,
+            name=name,
+            color="#888888",
+            farmer_name=farmer or None,
+            location_label=geo.get("location"),
+            province=geo.get("provinsi"),
+            regency=geo.get("kabupaten"),
+            district=geo.get("kecamatan"),
+            boundary=coords_to_geom(coords),
+            import_source="manual",
+        )
         db.add(field)
         db.flush()
         if new:
@@ -371,8 +417,7 @@ async def upload_plot(
         if ndvi_file is not None:
             ndvi, new = await store_ortho(db, current_user, ndvi_file, "ndvi_real", field.id)
             created += [ndvi] if new else []
-            analysis = queue_analysis(db, current_user, ortho=ndvi, ndvi_source="real_multispectral",
-                                      field_id=field.id)
+            analysis = queue_analysis(db, current_user, ortho=ndvi, ndvi_source="real_multispectral", field_id=field.id)
         db.commit()
         db.refresh(field)
         return PlotOut(**field_to_out(field, db).model_dump(), analysis_id=analysis.id if analysis else None)
@@ -384,16 +429,18 @@ async def upload_plot(
 
 
 @router.get("/{mosaic_id}/file")
-def get_mosaic_file(mosaic_id: int, request: Request, current_user: User = Depends(get_current_user),
-                    db: Session = Depends(get_db)):
+def get_mosaic_file(
+    mosaic_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Berkas GeoTIFF asli."""
     m = _mosaic_for(db, mosaic_id, current_user, request)
     return FileResponse(storage.resolve(m.storage_path), media_type="image/tiff", filename=m.original_filename)
 
 
 @router.get("/{mosaic_id}/preview")
-def get_mosaic_preview(mosaic_id: int, request: Request, current_user: User = Depends(get_current_user),
-                       db: Session = Depends(get_db)):
+def get_mosaic_preview(
+    mosaic_id: int, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
     """Pratinjau PNG ortomosaik."""
     m = _mosaic_for(db, mosaic_id, current_user, request)
     if not m.preview_path:

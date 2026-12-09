@@ -82,8 +82,11 @@ def test_lower_bounds_must_descend(db, seeded):
             validate_lower_bounds(cls, bad)
         assert e.value.status_code == 422 and e.value.code == "invalid_thresholds"
     validate_lower_bounds(cls, {"sehat": 0.5})
-    over = scheme_classes(db, cls[0] and db.scalar(select(HealthClassScheme.id).where(
-        HealthClassScheme.code == "model_v4_5")), {"sehat": 0.5})
+    over = scheme_classes(
+        db,
+        cls[0] and db.scalar(select(HealthClassScheme.id).where(HealthClassScheme.code == "model_v4_5")),
+        {"sehat": 0.5},
+    )
     assert over[1].lo == 0.5 and over[0].lo == 0.6 and over[2].hi == 0.5 and over[0].hi == 1.0 and over[-1].lo == -1.0
 
 
@@ -101,11 +104,13 @@ def test_hotspots_cluster(db, seeded):
 
 
 def test_area_order():
-    ras = GeoRaster(np.zeros((1, 10, 10)), np.ones((10, 10), bool), Affine(1.0, 0, 500000, 0, -1.0, 9000000),
-                    "EPSG:32749")
+    ras = GeoRaster(
+        np.zeros((1, 10, 10)), np.ones((10, 10), bool), Affine(1.0, 0, 500000, 0, -1.0, 9000000), "EPSG:32749"
+    )
     profile = SimpleNamespace(sensor_width_mm=6.17, focal_length_mm=3.61)
-    image = SimpleNamespace(gps_point=object(), width_px=4000, altitude_rel_m=100, gimbal_pitch_deg=-90,
-                            focal_length_mm=3.61)
+    image = SimpleNamespace(
+        gps_point=object(), width_px=4000, altitude_rel_m=100, gimbal_pitch_deg=-90, focal_length_mm=3.61
+    )
     field = SimpleNamespace(boundary=object(), area_ha_polygon=3.0)
     manual = SimpleNamespace(area_source="manual", total_area_ha=5)
     plain = SimpleNamespace(area_source=None, total_area_ha=None)

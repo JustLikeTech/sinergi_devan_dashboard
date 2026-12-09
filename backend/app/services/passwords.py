@@ -6,8 +6,7 @@ from pathlib import Path
 
 # Compiled list of well-known weak passwords (English and Indonesian), not exhaustive.
 COMMON = frozenset(
-    (Path(__file__).resolve().parent.parent / "data" / "common_passwords.txt")
-    .read_text(encoding="utf-8").split()
+    (Path(__file__).resolve().parent.parent / "data" / "common_passwords.txt").read_text(encoding="utf-8").split()
 )
 
 

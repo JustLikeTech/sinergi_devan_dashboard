@@ -72,6 +72,7 @@ def _html(file: str, root: Path = WEB_ROOT) -> FileResponse:
 def _public(file: str):
     def endpoint():
         return _html(file)
+
     return endpoint
 
 
@@ -80,6 +81,7 @@ def _protected(path: str, file: str):
         if get_optional_user(request, db) is None:
             return RedirectResponse("/auth/login?next=" + quote(path, safe=""), status_code=303)
         return _html(file, APP_ROOT)
+
     return endpoint
 
 
@@ -89,6 +91,7 @@ def _protected_dynamic(file: str):
             query = "?" + request.url.query if request.url.query else ""
             return RedirectResponse("/auth/login?next=" + quote(request.url.path + query, safe=""), status_code=303)
         return _html(file, APP_ROOT)
+
     return endpoint
 
 
@@ -99,16 +102,20 @@ def _admin_only(file: str):
             query = "?" + request.url.query if request.url.query else ""
             return RedirectResponse("/auth/login?next=" + quote(request.url.path + query, safe=""), status_code=303)
         if user.role != "admin":
-            return FileResponse(WEB_ROOT / "403.html", status_code=403, media_type="text/html",
-                                headers={"Cache-Control": "no-store"})
+            return FileResponse(
+                WEB_ROOT / "403.html", status_code=403, media_type="text/html", headers={"Cache-Control": "no-store"}
+            )
         return _html(file, APP_ROOT)
+
     return endpoint
 
 
 def _post_back(path: str):
     """Native form POST (JS not loaded yet): body is never read or logged; send the browser back to the page."""
+
     def endpoint():
         return RedirectResponse(path, status_code=303)
+
     return endpoint
 
 
@@ -117,12 +124,14 @@ def _protected_post(path: str):
         if get_optional_user(request, db) is None:
             return RedirectResponse("/auth/login?next=" + quote(path, safe=""), status_code=303)
         return RedirectResponse(path, status_code=303)
+
     return endpoint
 
 
 def _redirect(target: str):
     def endpoint():
         return RedirectResponse(target, status_code=303)
+
     return endpoint
 
 

@@ -59,26 +59,26 @@ class _UNetGenerator(nn.Module):
     def __init__(self, in_nc: int = 3, out_nc: int = 1, ngf: int = 64):
         super().__init__()
         # Encoder (no act/BN on first layer)
-        self.e1  = nn.Conv2d(in_nc, ngf, 4, 2, 1, bias=False)
-        self.e2  = self._enc(ngf,     ngf * 2)
-        self.e3  = self._enc(ngf * 2, ngf * 4)
-        self.e4  = self._enc(ngf * 4, ngf * 8)
-        self.e5  = self._enc(ngf * 8, ngf * 8)
-        self.e6  = self._enc(ngf * 8, ngf * 8)
-        self.e7  = self._enc(ngf * 8, ngf * 8)
+        self.e1 = nn.Conv2d(in_nc, ngf, 4, 2, 1, bias=False)
+        self.e2 = self._enc(ngf, ngf * 2)
+        self.e3 = self._enc(ngf * 2, ngf * 4)
+        self.e4 = self._enc(ngf * 4, ngf * 8)
+        self.e5 = self._enc(ngf * 8, ngf * 8)
+        self.e6 = self._enc(ngf * 8, ngf * 8)
+        self.e7 = self._enc(ngf * 8, ngf * 8)
         # Bottleneck (no BN)
         self.bot = nn.Sequential(
             nn.LeakyReLU(0.2, True),
             nn.Conv2d(ngf * 8, ngf * 8, 4, 2, 1, bias=False),
         )
         # Decoder (skip-cat before each block)
-        self.d7  = self._dec(ngf * 8,  ngf * 8, dropout=True)
-        self.d6  = self._dec(ngf * 16, ngf * 8, dropout=True)
-        self.d5  = self._dec(ngf * 16, ngf * 8, dropout=True)
-        self.d4  = self._dec(ngf * 16, ngf * 8)
-        self.d3  = self._dec(ngf * 16, ngf * 4)
-        self.d2  = self._dec(ngf * 8,  ngf * 2)
-        self.d1  = self._dec(ngf * 4,  ngf)
+        self.d7 = self._dec(ngf * 8, ngf * 8, dropout=True)
+        self.d6 = self._dec(ngf * 16, ngf * 8, dropout=True)
+        self.d5 = self._dec(ngf * 16, ngf * 8, dropout=True)
+        self.d4 = self._dec(ngf * 16, ngf * 8)
+        self.d3 = self._dec(ngf * 16, ngf * 4)
+        self.d2 = self._dec(ngf * 8, ngf * 2)
+        self.d1 = self._dec(ngf * 4, ngf)
         self.out = nn.Sequential(
             nn.ReLU(True),
             nn.ConvTranspose2d(ngf * 2, out_nc, 4, 2, 1),
@@ -93,14 +93,14 @@ class _UNetGenerator(nn.Module):
         e5 = self.e5(e4)
         e6 = self.e6(e5)
         e7 = self.e7(e6)
-        b  = self.bot(e7)
-        d  = self.d7(b)
-        d  = self.d6(torch.cat([d, e7], 1))
-        d  = self.d5(torch.cat([d, e6], 1))
-        d  = self.d4(torch.cat([d, e5], 1))
-        d  = self.d3(torch.cat([d, e4], 1))
-        d  = self.d2(torch.cat([d, e3], 1))
-        d  = self.d1(torch.cat([d, e2], 1))
+        b = self.bot(e7)
+        d = self.d7(b)
+        d = self.d6(torch.cat([d, e7], 1))
+        d = self.d5(torch.cat([d, e6], 1))
+        d = self.d4(torch.cat([d, e5], 1))
+        d = self.d3(torch.cat([d, e4], 1))
+        d = self.d2(torch.cat([d, e3], 1))
+        d = self.d1(torch.cat([d, e2], 1))
         return self.out(torch.cat([d, e1], 1))
 
 
@@ -139,21 +139,21 @@ class _UNetGeneratorInstanceNorm(nn.Module):
 
     def __init__(self, in_nc: int = 3, out_nc: int = 1, ngf: int = 64):
         super().__init__()
-        self.d1 = self._down(in_nc,    ngf,     norm=False)
-        self.d2 = self._down(ngf,      ngf * 2)
-        self.d3 = self._down(ngf * 2,  ngf * 4)
-        self.d4 = self._down(ngf * 4,  ngf * 8)
-        self.d5 = self._down(ngf * 8,  ngf * 8)
-        self.d6 = self._down(ngf * 8,  ngf * 8)
-        self.d7 = self._down(ngf * 8,  ngf * 8)
-        self.d8 = self._down(ngf * 8,  ngf * 8, norm=False)
-        self.u1 = self._up(ngf * 8,  ngf * 8)
+        self.d1 = self._down(in_nc, ngf, norm=False)
+        self.d2 = self._down(ngf, ngf * 2)
+        self.d3 = self._down(ngf * 2, ngf * 4)
+        self.d4 = self._down(ngf * 4, ngf * 8)
+        self.d5 = self._down(ngf * 8, ngf * 8)
+        self.d6 = self._down(ngf * 8, ngf * 8)
+        self.d7 = self._down(ngf * 8, ngf * 8)
+        self.d8 = self._down(ngf * 8, ngf * 8, norm=False)
+        self.u1 = self._up(ngf * 8, ngf * 8)
         self.u2 = self._up(ngf * 16, ngf * 8)
         self.u3 = self._up(ngf * 16, ngf * 8)
         self.u4 = self._up(ngf * 16, ngf * 8)
         self.u5 = self._up(ngf * 16, ngf * 4)
-        self.u6 = self._up(ngf * 8,  ngf * 2)
-        self.u7 = self._up(ngf * 4,  ngf)
+        self.u6 = self._up(ngf * 8, ngf * 2)
+        self.u7 = self._up(ngf * 4, ngf)
         self.final = nn.Sequential(
             nn.ConvTranspose2d(ngf * 2, out_nc, 4, 2, 1),
             nn.Tanh(),
@@ -223,21 +223,21 @@ class _ResnetGenerator(nn.Module):
             nn.ReLU(True),
         ]
         for i in range(n_downsampling):
-            mult = 2 ** i
+            mult = 2**i
             layers += [
-                nn.Conv2d(ngf * mult, ngf * mult * 2, kernel_size=3,
-                          stride=2, padding=1, bias=use_bias),
+                nn.Conv2d(ngf * mult, ngf * mult * 2, kernel_size=3, stride=2, padding=1, bias=use_bias),
                 nn.InstanceNorm2d(ngf * mult * 2, affine=False, track_running_stats=False),
                 nn.ReLU(True),
             ]
-        mult = 2 ** n_downsampling
+        mult = 2**n_downsampling
         for _ in range(n_blocks):
             layers.append(_ResnetBlock(ngf * mult, use_bias=use_bias))
         for i in range(n_downsampling):
             mult = 2 ** (n_downsampling - i)
             layers += [
-                nn.ConvTranspose2d(ngf * mult, ngf * mult // 2, kernel_size=3,
-                                   stride=2, padding=1, output_padding=1, bias=use_bias),
+                nn.ConvTranspose2d(
+                    ngf * mult, ngf * mult // 2, kernel_size=3, stride=2, padding=1, output_padding=1, bias=use_bias
+                ),
                 nn.InstanceNorm2d(ngf * mult // 2, affine=False, track_running_stats=False),
                 nn.ReLU(True),
             ]
@@ -279,7 +279,7 @@ def _load_pix2pix(path: Path) -> _TorchGenerator:
 def _load_cyclegan(path: Path) -> _TorchGenerator:
     state = torch.load(path, map_location="cpu", weights_only=False)
     if any(k.startswith("module.") for k in state):  # DataParallel prefix
-        state = {k[len("module."):]: v for k, v in state.items()}
+        state = {k[len("module.") :]: v for k, v in state.items()}
     net = _ResnetGenerator(input_nc=3, output_nc=1, ngf=64, n_blocks=9)
     net.load_state_dict(state)
     return _TorchGenerator(net, 1.5)
@@ -332,12 +332,17 @@ def _ramp(tile: int, overlap: int, at_start: bool, at_end: bool) -> np.ndarray:
         if not at_start:
             w[:overlap] = up
         if not at_end:
-            w[tile - overlap:] = np.minimum(w[tile - overlap:], up[::-1])
+            w[tile - overlap :] = np.minimum(w[tile - overlap :], up[::-1])
     return w
 
 
-def predict_tiled(rgb: np.ndarray, gen: NdviGenerator, tile: int = 256, overlap: int = 32,
-                  on_progress: Callable[[float], None] | None = None) -> np.ndarray:
+def predict_tiled(
+    rgb: np.ndarray,
+    gen: NdviGenerator,
+    tile: int = 256,
+    overlap: int = 32,
+    on_progress: Callable[[float], None] | None = None,
+) -> np.ndarray:
     """rgb (H,W,3) uint8 -> (H,W) float32 NDVI in [-1,1]. Never resizes."""
     h, w = rgb.shape[:2]
     ph, pw = max(h, tile) - h, max(w, tile) - w
@@ -352,15 +357,14 @@ def predict_tiled(rgb: np.ndarray, gen: NdviGenerator, tile: int = 256, overlap:
     acc = np.zeros((H, W), np.float32)
     wsum = np.zeros((H, W), np.float32)
     for i in range(0, len(coords), BATCH_SIZE):
-        chunk = coords[i:i + BATCH_SIZE]
-        batch = np.stack([rgb[y:y + tile, x:x + tile] for y, x in chunk])
+        chunk = coords[i : i + BATCH_SIZE]
+        batch = np.stack([rgb[y : y + tile, x : x + tile] for y, x in chunk])
         batch = np.ascontiguousarray(batch.transpose(0, 3, 1, 2), dtype=np.float32) / 127.5 - 1.0
         pred = gen.predict_tile(batch)
         for (y, x), p in zip(chunk, pred):
-            wt = np.outer(_ramp(tile, overlap, y == 0, y + tile == H),
-                          _ramp(tile, overlap, x == 0, x + tile == W))
-            acc[y:y + tile, x:x + tile] += wt * p
-            wsum[y:y + tile, x:x + tile] += wt
+            wt = np.outer(_ramp(tile, overlap, y == 0, y + tile == H), _ramp(tile, overlap, x == 0, x + tile == W))
+            acc[y : y + tile, x : x + tile] += wt * p
+            wsum[y : y + tile, x : x + tile] += wt
         if on_progress:
             on_progress(min(i + len(chunk), len(coords)) / len(coords))
     return np.clip(acc / wsum, -1.0, 1.0)[:h, :w].astype(np.float32)

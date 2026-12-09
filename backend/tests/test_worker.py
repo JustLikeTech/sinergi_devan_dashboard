@@ -22,8 +22,9 @@ def test_stale_running_jobs_marked_failed(db, user, env):
     old = make_analysis(db, user, env, status="running")
     fresh = make_analysis(db, user, env, status="running")
     for a, mins in ((old, 16), (fresh, 5)):
-        db.execute(update(NdviAnalysis).where(NdviAnalysis.id == a.id)
-                   .values(updated_at=func.now() - timedelta(minutes=mins)))
+        db.execute(
+            update(NdviAnalysis).where(NdviAnalysis.id == a.id).values(updated_at=func.now() - timedelta(minutes=mins))
+        )
     assert worker.recover_stale(db) == 1
     db.expire_all()
     assert db.get(NdviAnalysis, old.id).status == "failed"
@@ -45,17 +46,32 @@ def test_claim_skips_locked_rows(app_engine):
     setup = Session(app_engine)
     ids = {}
     try:
-        u = User(username="claimtest", full_name="Claim", password_hash="x", user_type="petani",
-                 status="active", age_confirmed_at=datetime.now(UTC))
+        u = User(
+            username="claimtest",
+            full_name="Claim",
+            password_hash="x",
+            user_type="petani",
+            status="active",
+            age_confirmed_at=datetime.now(UTC),
+        )
         s = HealthClassScheme(code="claimtest", name="Claim test")
         setup.add_all([u, s])
         setup.flush()
-        img = Image(uploader_id=u.id, storage_path="images/x.jpg", original_filename="x.jpg",
-                    mime_type="image/jpeg", size_bytes=1, sha256="0" * 64, metadata_status="stripped")
+        img = Image(
+            uploader_id=u.id,
+            storage_path="images/x.jpg",
+            original_filename="x.jpg",
+            mime_type="image/jpeg",
+            size_bytes=1,
+            sha256="0" * 64,
+            metadata_status="stripped",
+        )
         setup.add(img)
         setup.flush()
-        rows = [NdviAnalysis(requested_by=u.id, image_id=img.id, ndvi_source="real_multispectral",
-                             scheme_id=s.id) for _ in range(2)]
+        rows = [
+            NdviAnalysis(requested_by=u.id, image_id=img.id, ndvi_source="real_multispectral", scheme_id=s.id)
+            for _ in range(2)
+        ]
         setup.add_all(rows)
         setup.commit()
         ids = {"user": u.id, "scheme": s.id, "image": img.id, "rows": [r.id for r in rows]}
@@ -93,11 +109,14 @@ def test_claim_starts_batch(db, user, env):
     assert batch.status == "processing" and batch.started_at is not None
 
 
-@pytest.mark.parametrize("statuses, expected", [
-    (["completed", "completed_pct_only", "failed"], "partly_failed"),
-    (["failed", "failed"], "failed"),
-    (["completed", "completed_pct_only"], "completed"),
-])
+@pytest.mark.parametrize(
+    "statuses, expected",
+    [
+        (["completed", "completed_pct_only", "failed"], "partly_failed"),
+        (["failed", "failed"], "failed"),
+        (["completed", "completed_pct_only"], "completed"),
+    ],
+)
 def test_batch_rollup(db, user, env, statuses, expected):
     batch = UploadBatch(owner_id=user.id, code="Batch #2026-12-08-02", status="processing")
     db.add(batch)
@@ -144,8 +163,7 @@ def test_worker_survives_unexpected_job_error(db, user, env, fake_generator, mon
 
 def test_health_reports_worker(client, db):
     assert client.get("/api/health").json()["worker"] == "none"
-    db.merge(AppSetting(key="worker_heartbeat",
-                        value={"worker_id": "h:1", "at": datetime.now(UTC).isoformat()}))
+    db.merge(AppSetting(key="worker_heartbeat", value={"worker_id": "h:1", "at": datetime.now(UTC).isoformat()}))
     db.flush()
     body = client.get("/api/health").json()
     assert body["worker"] == "ok" and body["db"] == "ok" and body["status"] == "ok"

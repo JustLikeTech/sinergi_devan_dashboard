@@ -11,8 +11,17 @@ PW = "Rahasia#123"
 
 
 def _user(db, **kw):
-    u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PW),
-                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(UTC), **kw})
+    u = User(
+        **{
+            "username": "budi",
+            "full_name": "Budi",
+            "password_hash": hash_password(PW),
+            "user_type": "petani",
+            "status": "active",
+            "age_confirmed_at": datetime.now(UTC),
+            **kw,
+        }
+    )
     db.add(u)
     db.flush()
     return u
@@ -42,7 +51,9 @@ def test_admin_list_users_no_hashes(client, db, admin, farmer):
     body = r.json()
     assert r.status_code == 200 and body["total"] == 3 and (body["page"], body["limit"]) == (1, 20)
     assert "password_hash" not in r.text and "hash" not in " ".join(body["items"][0])
-    assert [u["username"] for u in client.get("/api/admin/users?status=suspended", headers=_h(admin)).json()["items"]] == ["siti"]
+    assert [
+        u["username"] for u in client.get("/api/admin/users?status=suspended", headers=_h(admin)).json()["items"]
+    ] == ["siti"]
     assert client.get("/api/admin/users?q=BUD", headers=_h(admin)).json()["total"] == 1
     assert client.get("/api/admin/users?limit=2&page=2", headers=_h(admin)).json()["items"].__len__() == 1
     assert client.get("/api/admin/users?limit=101", headers=_h(admin)).status_code == 422
@@ -74,8 +85,12 @@ def test_admin_cannot_change_self(client, admin):
 
 
 def test_admin_view_fields_audited(client, db, admin, farmer):
-    db.add_all([Field(owner_id=farmer.id, name="Sawah A"),
-                Field(owner_id=farmer.id, name="Lama", deleted_at=datetime.now(UTC))])
+    db.add_all(
+        [
+            Field(owner_id=farmer.id, name="Sawah A"),
+            Field(owner_id=farmer.id, name="Lama", deleted_at=datetime.now(UTC)),
+        ]
+    )
     db.flush()
     r = client.get(f"/api/admin/users/{farmer.id}/fields", headers=_h(admin))
     assert r.status_code == 200 and [f["name"] for f in r.json()["items"]] == ["Sawah A"]
@@ -91,40 +106,50 @@ def test_audit_log_list(client, db, admin, farmer):
     assert client.get("/api/admin/audit-logs?action=nope", headers=_h(admin)).json()["total"] == 0
 
 
-@pytest.mark.parametrize("key,value,ok", [
-    ("dashboard_alert_rules", {"damaged_pct_above": 20}, False),
-    ("dashboard_alert_rules", {"damaged_pct_above": 101}, False),
-    ("dashboard_alert_rules", {"damaged_pct_above": "x"}, False),
-    ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2}, True),
-    ("lockout", {"max_failures": 0, "window_minutes": 10, "lock_minutes": 2}, False),
-    ("lockout", {"max_failures": 10**30, "window_minutes": 10, "lock_minutes": 2}, False),
-    ("lockout", {"max_failures": 3, "window_minutes": 10}, False),
-    ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2, "typo_key": 1}, False),
-    ("otp", {"ttl_seconds": 300, "resend_seconds": 60, "max_sends_per_hour": 5}, True),
-    ("otp", {"ttl_seconds": 1.5, "resend_seconds": 60, "max_sends_per_hour": 5}, False),
-    ("otp", {"ttl_seconds": 30, "resend_seconds": 60, "max_sends_per_hour": 5}, False),
-    ("trusted_device_days", 90, True), ("trusted_device_days", 91, False),
-    ("dashboard_alert_rules", {"damaged_pct_above": 20, "damaged_pct_increase": 10}, True),
-    ("dashboard_alert_rules", {"damaged_pct_above": 20, "x": 1}, False),
-    ("max_upload_mb", 30, True), ("max_upload_mb", 31, False), ("max_upload_mb", 0, False),
-    ("max_upload_mb", True, False),
-    ("max_batch_files", 50, True), ("max_batch_files", 51, False),
-    ("max_avatar_mb", 2, True), ("max_avatar_mb", 3, False),
-    ("default_tile_overlap_px", 0, True), ("default_tile_overlap_px", 129, False),
-    ("maintenance_message", None, True), ("maintenance_message", "Sedang perawatan", True),
-    ("maintenance_message", 5, False),
-    ("map_tile_url", {"url": "https://x.id/{z}/{x}/{y}.png"}, True),
-    ("map_tile_url", {"a": {"url": "https://x.id/{z}/{x}/{y}.png"}}, True),
-    ("map_tile_url", {"url": "http://x.id/t"}, False),
-    ("map_tile_url", {"a": {"name": "x"}}, False),
-    ("legal_versions", {"privacy_notice": "2027-01-01", "terms_of_use": "a", "cookie_policy": "b"}, True),
-    ("legal_versions", {"privacy_notice": "2027-01-01"}, False),
-    ("legal_versions", {"privacy_notice": 1, "terms_of_use": "a", "cookie_policy": "b"}, False),
-    ("legal_versions", {"privacy_notice": "x" * 33, "terms_of_use": "a", "cookie_policy": "b"}, False),
-    ("legal_versions", {"privacy_notice": "", "terms_of_use": "a", "cookie_policy": "b"}, False),
-    ("map_tile_url", {"url": "javascript:alert(1)"}, False),
-    ("map_tile_url", {"url": "ftp://x.id/t"}, False),
-])
+@pytest.mark.parametrize(
+    "key,value,ok",
+    [
+        ("dashboard_alert_rules", {"damaged_pct_above": 20}, False),
+        ("dashboard_alert_rules", {"damaged_pct_above": 101}, False),
+        ("dashboard_alert_rules", {"damaged_pct_above": "x"}, False),
+        ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2}, True),
+        ("lockout", {"max_failures": 0, "window_minutes": 10, "lock_minutes": 2}, False),
+        ("lockout", {"max_failures": 10**30, "window_minutes": 10, "lock_minutes": 2}, False),
+        ("lockout", {"max_failures": 3, "window_minutes": 10}, False),
+        ("lockout", {"max_failures": 3, "window_minutes": 10, "lock_minutes": 2, "typo_key": 1}, False),
+        ("otp", {"ttl_seconds": 300, "resend_seconds": 60, "max_sends_per_hour": 5}, True),
+        ("otp", {"ttl_seconds": 1.5, "resend_seconds": 60, "max_sends_per_hour": 5}, False),
+        ("otp", {"ttl_seconds": 30, "resend_seconds": 60, "max_sends_per_hour": 5}, False),
+        ("trusted_device_days", 90, True),
+        ("trusted_device_days", 91, False),
+        ("dashboard_alert_rules", {"damaged_pct_above": 20, "damaged_pct_increase": 10}, True),
+        ("dashboard_alert_rules", {"damaged_pct_above": 20, "x": 1}, False),
+        ("max_upload_mb", 30, True),
+        ("max_upload_mb", 31, False),
+        ("max_upload_mb", 0, False),
+        ("max_upload_mb", True, False),
+        ("max_batch_files", 50, True),
+        ("max_batch_files", 51, False),
+        ("max_avatar_mb", 2, True),
+        ("max_avatar_mb", 3, False),
+        ("default_tile_overlap_px", 0, True),
+        ("default_tile_overlap_px", 129, False),
+        ("maintenance_message", None, True),
+        ("maintenance_message", "Sedang perawatan", True),
+        ("maintenance_message", 5, False),
+        ("map_tile_url", {"url": "https://x.id/{z}/{x}/{y}.png"}, True),
+        ("map_tile_url", {"a": {"url": "https://x.id/{z}/{x}/{y}.png"}}, True),
+        ("map_tile_url", {"url": "http://x.id/t"}, False),
+        ("map_tile_url", {"a": {"name": "x"}}, False),
+        ("legal_versions", {"privacy_notice": "2027-01-01", "terms_of_use": "a", "cookie_policy": "b"}, True),
+        ("legal_versions", {"privacy_notice": "2027-01-01"}, False),
+        ("legal_versions", {"privacy_notice": 1, "terms_of_use": "a", "cookie_policy": "b"}, False),
+        ("legal_versions", {"privacy_notice": "x" * 33, "terms_of_use": "a", "cookie_policy": "b"}, False),
+        ("legal_versions", {"privacy_notice": "", "terms_of_use": "a", "cookie_policy": "b"}, False),
+        ("map_tile_url", {"url": "javascript:alert(1)"}, False),
+        ("map_tile_url", {"url": "ftp://x.id/t"}, False),
+    ],
+)
 def test_setting_validation(client, db, admin, key, value, ok):
     r = client.put(f"/api/admin/settings/{key}", json={"value": value}, headers=_h(admin))
     if ok:
@@ -136,11 +161,19 @@ def test_setting_validation(client, db, admin, key, value, ok):
         assert not _actions(db, "setting_change")
 
 
-@pytest.mark.parametrize("raw", ['{"damaged_pct_above": NaN, "damaged_pct_increase": 1}',
-                                 '{"damaged_pct_above": Infinity, "damaged_pct_increase": 1}'])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"damaged_pct_above": NaN, "damaged_pct_increase": 1}',
+        '{"damaged_pct_above": Infinity, "damaged_pct_increase": 1}',
+    ],
+)
 def test_setting_rejects_nan_infinity(client, admin, raw):
-    r = client.put("/api/admin/settings/dashboard_alert_rules", content='{"value": ' + raw + "}",
-                   headers={**_h(admin), "Content-Type": "application/json"})
+    r = client.put(
+        "/api/admin/settings/dashboard_alert_rules",
+        content='{"value": ' + raw + "}",
+        headers={**_h(admin), "Content-Type": "application/json"},
+    )
     assert r.status_code == 422 and r.json()["code"] == "setting_invalid"
 
 
@@ -181,40 +214,79 @@ def test_activate_scheme_single_active(client, db, admin):
     assert client.put("/api/admin/health-class-schemes/999999/activate", headers=_h(admin)).status_code == 404
 
 
-ROUTES = [("get", "/api/admin/users"), ("get", "/api/admin/users/1"), ("get", "/api/admin/users/1/analyses"),
-          ("get", "/api/admin/health-class-schemes"), ("get", "/api/admin/reports/summary"), ("patch", "/api/admin/users/1"), ("get", "/api/admin/users/1/fields"),
-          ("post", "/api/admin/users/1/password-reset"), ("get", "/api/admin/audit-logs"),
-          ("get", "/api/admin/settings/max_upload_mb"), ("put", "/api/admin/settings/max_upload_mb"),
-          ("put", "/api/admin/health-class-schemes/1/activate")]
+ROUTES = [
+    ("get", "/api/admin/users"),
+    ("get", "/api/admin/users/1"),
+    ("get", "/api/admin/users/1/analyses"),
+    ("get", "/api/admin/health-class-schemes"),
+    ("get", "/api/admin/reports/summary"),
+    ("patch", "/api/admin/users/1"),
+    ("get", "/api/admin/users/1/fields"),
+    ("post", "/api/admin/users/1/password-reset"),
+    ("get", "/api/admin/audit-logs"),
+    ("get", "/api/admin/settings/max_upload_mb"),
+    ("put", "/api/admin/settings/max_upload_mb"),
+    ("put", "/api/admin/health-class-schemes/1/activate"),
+]
 
 
 @pytest.mark.parametrize("method,path", ROUTES)
 def test_non_admin_forbidden(client, farmer, method, path):
-    r = getattr(client, method)(path, headers=_h(farmer), **({"json": {"value": 1}} if method in ("put", "patch") else {}))
+    r = getattr(client, method)(
+        path, headers=_h(farmer), **({"json": {"value": 1}} if method in ("put", "patch") else {})
+    )
     assert r.status_code == 403 and r.json()["code"] == "forbidden"
     assert getattr(client, method)(path).status_code == 401
 
 
 def test_restore_suspended_unverified_mitra_goes_pending(client, db, admin):
-    m = _user(db, username="mitra1", user_type="mitra_industri", status="suspended", company_name="PT A",
-              email="a@pt.id", phone="+6281111111111")
+    m = _user(
+        db,
+        username="mitra1",
+        user_type="mitra_industri",
+        status="suspended",
+        company_name="PT A",
+        email="a@pt.id",
+        phone="+6281111111111",
+    )
     r = client.patch(f"/api/admin/users/{m.id}", json={"status": "active"}, headers=_h(admin))
     assert r.status_code == 200 and db.get(User, m.id).status == "pending"
-    v = _user(db, username="mitra2", user_type="mitra_industri", status="suspended", company_name="PT B",
-              email="b@pt.id", phone="+6282222222222", phone_verified_at=datetime.now(UTC))
+    v = _user(
+        db,
+        username="mitra2",
+        user_type="mitra_industri",
+        status="suspended",
+        company_name="PT B",
+        email="b@pt.id",
+        phone="+6282222222222",
+        phone_verified_at=datetime.now(UTC),
+    )
     client.patch(f"/api/admin/users/{v.id}", json={"status": "active"}, headers=_h(admin))
     assert db.get(User, v.id).status == "active"
 
 
 def _analysis(db, user, queued_at, status="completed", n=[0]):  # noqa: B006 - deliberate call counter shared across calls
     n[0] += 1
-    img = Image(uploader_id=user.id, storage_path=f"u/{n[0]}.jpg", original_filename=f"{n[0]}.jpg",
-                mime_type="image/jpeg", size_bytes=10, sha256=f"{n[0]:064x}", metadata_status="complete")
+    img = Image(
+        uploader_id=user.id,
+        storage_path=f"u/{n[0]}.jpg",
+        original_filename=f"{n[0]}.jpg",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256=f"{n[0]:064x}",
+        metadata_status="complete",
+    )
     db.add(img)
     db.flush()
     scheme = db.scalar(select(HealthClassScheme).where(HealthClassScheme.is_active))
-    a = NdviAnalysis(requested_by=user.id, image_id=img.id, ndvi_source="real_multispectral",
-                     scheme_id=scheme.id, status=status, queued_at=queued_at)
+    a = NdviAnalysis(
+        requested_by=user.id,
+        image_id=img.id,
+        ndvi_source="real_multispectral",
+        scheme_id=scheme.id,
+        status=status,
+        queued_at=queued_at,
+    )
     db.add(a)
     db.flush()
     return a
@@ -250,11 +322,14 @@ def test_admin_user_analyses_audited(client, db, admin, farmer):
     body = r.json()
     assert r.status_code == 200 and body["total"] == 3 and [i["id"] for i in body["items"]] == [a2.id, a1.id]
     assert set(body["items"][0]) == set(_list_item(a2))
-    assert [i["id"] for i in client.get(f"/api/admin/users/{farmer.id}/analyses?limit=2&page=2",
-                                        headers=h).json()["items"]] == [a0.id]
+    assert [
+        i["id"] for i in client.get(f"/api/admin/users/{farmer.id}/analyses?limit=2&page=2", headers=h).json()["items"]
+    ] == [a0.id]
     rows = [a for a in _actions(db, "admin_view") if a.entity == "user"]
     assert [(a.entity_id, a.details) for a in sorted(rows, key=lambda a: a.id)] == [
-        (farmer.id, {"view": "analyses", "page": 1}), (farmer.id, {"view": "analyses", "page": 2})]
+        (farmer.id, {"view": "analyses", "page": 1}),
+        (farmer.id, {"view": "analyses", "page": 2}),
+    ]
     assert client.get(f"/api/admin/users/{farmer.id}/analyses?limit=101", headers=h).status_code == 422
     assert client.get("/api/admin/users/999999/analyses", headers=h).status_code == 404
 
@@ -272,25 +347,39 @@ def test_admin_health_class_schemes(client, admin):
 def test_reports_summary_aggregates_only(client, db, admin, farmer):
     now = datetime.now(UTC)
     s = _user(db, username="siti", status="suspended")
-    _user(db, username="mitra1", user_type="mitra_industri", status="pending", company_name="PT A",
-          email="a@pt.id", phone="+6281111111111")
+    _user(
+        db,
+        username="mitra1",
+        user_type="mitra_industri",
+        status="pending",
+        company_name="PT A",
+        email="a@pt.id",
+        phone="+6281111111111",
+    )
     _user(db, username="gone", deleted_at=now)
     db.add_all([Field(owner_id=farmer.id, name="A"), Field(owner_id=farmer.id, name="B", deleted_at=now)])
     _analysis(db, farmer, now)
     _analysis(db, farmer, now - timedelta(days=8))
     _analysis(db, s, now, status="failed")
-    db.add_all([AuditLog(actor_id=farmer.id, action="delete_request", entity="user", entity_id=farmer.id)
-                for _ in range(2)])
+    db.add_all(
+        [AuditLog(actor_id=farmer.id, action="delete_request", entity="user", entity_id=farmer.id) for _ in range(2)]
+    )
     db.flush()
     before = db.scalar(select(func.count()).select_from(AuditLog))
     r = client.get("/api/admin/reports/summary", headers=_h(admin))
     assert r.status_code == 200
     b = r.json()
-    assert b["users"] == {"total": 4, "admins": 1, "by_status": {"pending": 1, "active": 2, "suspended": 1},
-                          "by_type": {"petani": 3, "kelompok_tani": 0, "mitra_industri": 1}}
+    assert b["users"] == {
+        "total": 4,
+        "admins": 1,
+        "by_status": {"pending": 1, "active": 2, "suspended": 1},
+        "by_type": {"petani": 3, "kelompok_tani": 0, "mitra_industri": 1},
+    }
     assert b["fields"] == 1 and b["delete_requests"] == 1
-    assert b["analyses"] == {"by_status": {"queued": 0, "running": 0, "completed": 2, "completed_pct_only": 0,
-                                           "failed": 1}, "last_7_days": 2}
+    assert b["analyses"] == {
+        "by_status": {"queued": 0, "running": 0, "completed": 2, "completed_pct_only": 0, "failed": 1},
+        "last_7_days": 2,
+    }
     assert db.scalar(select(func.count()).select_from(AuditLog)) == before
     assert "budi" not in r.text and "siti" not in r.text
 

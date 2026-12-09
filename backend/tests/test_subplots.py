@@ -59,6 +59,7 @@ def test_placed_ndvi_ortho_and_plain(client, auth, db, tmp_path, fake_generator)
     plain = queue_analysis(db, _owner(db), image=img)
     db.commit()
     from app.processing.pipeline import run_analysis
+
     run_analysis(db, plain.id, heartbeat=lambda: None)
     db.expire_all()
     plain = db.get(NdviAnalysis, plain.id)
@@ -130,8 +131,10 @@ def test_zone_stats_refresh_on_new_latest(client, auth, admin, db, tmp_path):
 def test_create_petak_from_zone(client, auth, db, tmp_path):
     f, mid = _ndvi_field(client, db, auth, tmp_path)
     _clip(client, db, auth, mid, f)
-    counts = lambda: (db.scalar(select(func.count()).select_from(OrthoMosaic)),  # noqa: E731
-                      db.scalar(select(func.count()).select_from(NdviAnalysis)))
+    counts = lambda: (
+        db.scalar(select(func.count()).select_from(OrthoMosaic)),  # noqa: E731
+        db.scalar(select(func.count()).select_from(NdviAnalysis)),
+    )
     before = counts()
     z = post(client, auth, f, _west_half(f), create_petak=True, plot_id="Barat").json()
     child = db.get(Field, z["derived_field_id"])
@@ -142,6 +145,7 @@ def test_create_petak_from_zone(client, auth, db, tmp_path):
 
 def to_wkt(g):
     from geoalchemy2.shape import to_shape
+
     return to_shape(g).wkt
 
 
@@ -162,6 +166,7 @@ def test_no_legacy_crop_code():
 
 def test_zone_rejects_bad_points(client, auth):
     from tests.test_fields import _mk
+
     f = _mk(client, auth, "A")["id"]
     r = client.post(f"/api/fields/{f}/subplots", headers=auth, json={"coords": [[1], [2], [3]]})
     assert r.status_code == 422

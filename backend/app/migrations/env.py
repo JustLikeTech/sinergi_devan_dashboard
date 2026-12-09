@@ -22,11 +22,14 @@ settings = get_settings()
 use_test_db = context.get_x_argument(as_dictionary=True).get("db") == "test"
 url = settings.owner_test_database_url if use_test_db else settings.owner_database_url
 if not url:
-    raise RuntimeError("OWNER_TEST_DATABASE_URL is not set" if use_test_db
-                       else "OWNER_DATABASE_URL is not set")
+    raise RuntimeError("OWNER_TEST_DATABASE_URL is not set" if use_test_db else "OWNER_DATABASE_URL is not set")
 
-options = dict(target_metadata=Base.metadata, include_object=include_object,
-               process_revision_directives=writer, render_item=render_item)
+options = dict(
+    target_metadata=Base.metadata,
+    include_object=include_object,
+    process_revision_directives=writer,
+    render_item=render_item,
+)
 
 if context.is_offline_mode():
     context.configure(url=url, literal_binds=True, **options)

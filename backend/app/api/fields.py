@@ -39,21 +39,27 @@ from app.services.sessions import get_current_user
 router = APIRouter(prefix="/api/fields", tags=["Fields"])
 
 # Responses keep the old class keys; analyses store class_breakdown by scheme class code.
-OLD_CLASS_KEYS = {"non_veg": "rusak", "sparse": "kurang_sehat", "moderate": "sehat",
-                  "dense": "sangat_sehat"}
+OLD_CLASS_KEYS = {"non_veg": "rusak", "sparse": "kurang_sehat", "moderate": "sehat", "dense": "sangat_sehat"}
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 WIB = timezone(timedelta(hours=7))
 CROP_RE = r"^(rice|edamame)$"
 PHASE_RE = r"^(vegetative|generative|ripening|other)$"
 
 # Old JSON key -> fields column, where the name changed.
-RENAMED = {"farmer": "farmer_name", "location": "location_label", "provinsi": "province",
-           "kabupaten": "regency", "kecamatan": "district", "yield_per_ha": "yield_t_per_ha"}
+RENAMED = {
+    "farmer": "farmer_name",
+    "location": "location_label",
+    "provinsi": "province",
+    "kabupaten": "regency",
+    "kecamatan": "district",
+    "yield_per_ha": "yield_t_per_ha",
+}
 
 
 # ============================================================
 # Helper functions
 # ============================================================
+
 
 def coords_to_geom(coords: list[list[float]]):
     """[[lat, lng], ...] (frontend order) -> PostGIS POLYGON SRID 4326."""
@@ -129,15 +135,22 @@ def _latest_out(row: RowMapping) -> LatestOut | None:
         return None
     dom = dominant_class(row["class_breakdown"])
     return LatestOut(
-        analysis_id=row["analysis_id"], ndvi_source=row["ndvi_source"], ndvi_mean=_num(row["ndvi_mean"]),
-        ndvi_std=_num(row["ndvi_std"]), pct_sehat=pct_sehat(row["class_breakdown"]),
-        dominant_class=dom and dom["class"], dominant_label=dom and dom.get("label"),
-        dominant_color=dom and dom.get("color"), damaged_pct=_num(row["damaged_pct"]),
-        damaged_ha=_num(row["damaged_ha"]), area_source=row["area_source"], photo_date=row["photo_date"])
+        analysis_id=row["analysis_id"],
+        ndvi_source=row["ndvi_source"],
+        ndvi_mean=_num(row["ndvi_mean"]),
+        ndvi_std=_num(row["ndvi_std"]),
+        pct_sehat=pct_sehat(row["class_breakdown"]),
+        dominant_class=dom and dom["class"],
+        dominant_label=dom and dom.get("label"),
+        dominant_color=dom and dom.get("color"),
+        damaged_pct=_num(row["damaged_pct"]),
+        damaged_ha=_num(row["damaged_ha"]),
+        area_source=row["area_source"],
+        photo_date=row["photo_date"],
+    )
 
 
-def field_to_out(f: Field, db: Session, latest: RowMapping | None = None,
-                 summary: dict | None = None) -> FieldOut:
+def field_to_out(f: Field, db: Session, latest: RowMapping | None = None, summary: dict | None = None) -> FieldOut:
     """Field row + its latest analysis (v_field_latest row) -> FieldOut. Without `latest` the row
     is read here, and the hotspots too; the list passes rows and skips the hotspots."""
     hotspots = None
@@ -204,8 +217,9 @@ def field_to_out(f: Field, db: Session, latest: RowMapping | None = None,
     )
 
 
-def get_owned_field(db: Session, field_id: int, user: User, write: bool = False,
-                    request: Request | None = None) -> Field:
+def get_owned_field(
+    db: Session, field_id: int, user: User, write: bool = False, request: Request | None = None
+) -> Field:
     """Live field the user may see (admin: read-only on other people's fields, each read audited)."""
     f = db.get(Field, field_id)
     if not f or f.deleted_at is not None:
@@ -229,8 +243,7 @@ def _check_links(db: Session, user: User, data: dict, field: Field | None = None
         seen = set()
         while field is not None and node is not None and node.id not in seen:
             if node.id == field.id:
-                raise ApiError(422, "Induk lahan tidak boleh petak itu sendiri atau turunannya.",
-                               "parent_cycle")
+                raise ApiError(422, "Induk lahan tidak boleh petak itu sendiri atau turunannya.", "parent_cycle")
             seen.add(node.id)
             node = db.get(Field, node.parent_field_id) if node.parent_field_id else None
     group_id = data.get("farmer_group_id")
@@ -242,8 +255,10 @@ def _check_links(db: Session, user: User, data: dict, field: Field | None = None
 # Endpoints
 # ============================================================
 
-def filtered_fields(db: Session, user: User, crop_type=None, growth_phase=None, parent_field_id=None,
-                    q=None, health_class=None) -> tuple[list[Field], dict]:
+
+def filtered_fields(
+    db: Session, user: User, crop_type=None, growth_phase=None, parent_field_id=None, q=None, health_class=None
+) -> tuple[list[Field], dict]:
     """The user's own live fields after the list filters, plus their v_field_latest rows by field id.
     Shared by the list and the export."""
     stmt = select(Field).where(Field.owner_id == user.id, Field.deleted_at.is_(None)).order_by(Field.id)
@@ -256,13 +271,18 @@ def filtered_fields(db: Session, user: User, crop_type=None, growth_phase=None, 
     elif parent_field_id:
         stmt = stmt.where(Field.parent_field_id == parent_field_id)
     if q:
-        stmt = stmt.where(Field.name.icontains(q, autoescape=True) | Field.variety.icontains(q, autoescape=True)
-                          | Field.location_label.icontains(q, autoescape=True))
+        stmt = stmt.where(
+            Field.name.icontains(q, autoescape=True)
+            | Field.variety.icontains(q, autoescape=True)
+            | Field.location_label.icontains(q, autoescape=True)
+        )
     latest = {r["field_id"]: r for r in latest_rows(db, owner_id=user.id)}
     # shortcut: filters health_class and pages in Python; fine below ~1000 fields per user, move dominant class into SQL when larger
     fields = db.scalars(stmt).all()
     if health_class:
-        fields = [f for f in fields if (d := dominant_class(latest[f.id]["class_breakdown"])) and d["class"] == health_class]
+        fields = [
+            f for f in fields if (d := dominant_class(latest[f.id]["class_breakdown"])) and d["class"] == health_class
+        ]
     return fields, latest
 
 
@@ -282,7 +302,7 @@ def list_fields(
     """Daftar petak milik user yang login (admin juga hanya miliknya; milik petani lewat /api/admin)."""
     fields, latest = filtered_fields(db, current_user, crop_type, growth_phase, parent_field_id, q, health_class)
     response.headers["X-Total-Count"] = str(len(fields))
-    return [field_to_out(f, db, latest[f.id]) for f in fields[(page - 1) * limit:page * limit]]
+    return [field_to_out(f, db, latest[f.id]) for f in fields[(page - 1) * limit : page * limit]]
 
 
 @router.get("/{field_id}", response_model=FieldOut)
@@ -365,9 +385,21 @@ def update_field(
     # Apply remaining simple fields (NDVI keys and special_note have no column and are ignored)
     for key, value in update_data.items():
         column = RENAMED.get(key, key)
-        if column in ("name", "color", "crop_type", "variety", "status", "damage_causes",
-                      "weather", "parent_field_id", "farmer_group_id", "growth_phase", "village",
-                      "manual_area_ha", *RENAMED.values()):
+        if column in (
+            "name",
+            "color",
+            "crop_type",
+            "variety",
+            "status",
+            "damage_causes",
+            "weather",
+            "parent_field_id",
+            "farmer_group_id",
+            "growth_phase",
+            "village",
+            "manual_area_ha",
+            *RENAMED.values(),
+        ):
             setattr(f, column, value)
 
     db.commit()
@@ -382,13 +414,11 @@ def cascade_delete_field(field: Field, db: Session) -> None:
     now = datetime.now(UTC)
     field.deleted_at = now
     for model in (Image, OrthoMosaic):
-        for row in db.scalars(select(model).where(model.field_id == field.id,
-                                                  model.deleted_at.is_(None))):
+        for row in db.scalars(select(model).where(model.field_id == field.id, model.deleted_at.is_(None))):
             row.deleted_at = now
     for sp in list(field.subplots):
         db.delete(sp)
-    for child in db.scalars(select(Field).where(Field.parent_field_id == field.id,
-                                                Field.deleted_at.is_(None))).all():
+    for child in db.scalars(select(Field).where(Field.parent_field_id == field.id, Field.deleted_at.is_(None))).all():
         cascade_delete_field(child, db)
 
 
@@ -403,8 +433,15 @@ def delete_field(
     f = get_owned_field(db, field_id, current_user, write=True)
     children = len(descendant_ids(db, f.id))
     cascade_delete_field(f, db)
-    audit(db, "field_delete", actor_id=current_user.id, entity="field", entity_id=f.id,
-          details={"children": children}, request=request)
+    audit(
+        db,
+        "field_delete",
+        actor_id=current_user.id,
+        entity="field",
+        entity_id=f.id,
+        details={"children": children},
+        request=request,
+    )
     db.commit()
     return None
 
@@ -432,17 +469,38 @@ def split_field(
     kids = []
     for suffix, part in zip("AB", parts):
         kid = Field(
-            owner_id=f.owner_id, parent_field_id=f.id, farmer_group_id=f.farmer_group_id,
-            name=f"{f.name[:98]} {suffix}", color=f.color, farmer_name=f.farmer_name, crop_type=f.crop_type,
-            variety=f.variety, status=f.status, growth_phase=f.growth_phase, village=f.village,
-            location_label=f.location_label, province=f.province, regency=f.regency, district=f.district,
-            planting_date=f.planting_date, expected_harvest_date=f.expected_harvest_date,
-            yield_t_per_ha=f.yield_t_per_ha, boundary=from_shape(part, srid=4326), import_source="manual",
+            owner_id=f.owner_id,
+            parent_field_id=f.id,
+            farmer_group_id=f.farmer_group_id,
+            name=f"{f.name[:98]} {suffix}",
+            color=f.color,
+            farmer_name=f.farmer_name,
+            crop_type=f.crop_type,
+            variety=f.variety,
+            status=f.status,
+            growth_phase=f.growth_phase,
+            village=f.village,
+            location_label=f.location_label,
+            province=f.province,
+            regency=f.regency,
+            district=f.district,
+            planting_date=f.planting_date,
+            expected_harvest_date=f.expected_harvest_date,
+            yield_t_per_ha=f.yield_t_per_ha,
+            boundary=from_shape(part, srid=4326),
+            import_source="manual",
         )
         db.add(kid)
         kids.append(kid)
     db.flush()
-    audit(db, "field_split", actor_id=current_user.id, entity="field", entity_id=f.id,
-          details={"children": [k.id for k in kids]}, request=request)
+    audit(
+        db,
+        "field_split",
+        actor_id=current_user.id,
+        entity="field",
+        entity_id=f.id,
+        details={"children": [k.id for k in kids]},
+        request=request,
+    )
     db.commit()
     return [field_to_out(k, db) for k in kids]

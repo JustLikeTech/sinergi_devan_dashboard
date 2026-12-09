@@ -148,8 +148,11 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     profile = None
     scale = 1.0
     if image is not None:
-        profile = (db.get(CameraProfile, image.camera_profile_id) if image.camera_profile_id
-                   else camera_profile_for(db, image.camera_model))
+        profile = (
+            db.get(CameraProfile, image.camera_profile_id)
+            if image.camera_profile_id
+            else camera_profile_for(db, image.camera_model)
+        )
         if image.width_px and image.height_px:  # band rasters are smaller than the JPEG the GSD refers to
             scale = image.width_px * image.height_px / ndvi.size
     total, area_source = choose_area(a, image, geo, field, profile, round(n_valid * scale))
@@ -167,12 +170,25 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     heartbeat()
 
     batch = db.get(UploadBatch, a.batch_id) if a.batch_id else None
-    placed = (_georeferenced_ndvi(ndvi_out, geo, image)
-              if batch is not None and (batch.settings or {}).get("save_geotiff") else None)
+    placed = (
+        _georeferenced_ndvi(ndvi_out, geo, image)
+        if batch is not None and (batch.settings or {}).get("save_geotiff")
+        else None
+    )
     if placed is not None:
         arr, tif_transform, tif_crs = placed
-        with rasterio.open(out_dir / "ndvi.tif", "w", driver="GTiff", height=arr.shape[0], width=arr.shape[1],
-                           count=1, dtype="float32", crs=tif_crs, transform=tif_transform, nodata=np.nan) as ds:
+        with rasterio.open(
+            out_dir / "ndvi.tif",
+            "w",
+            driver="GTiff",
+            height=arr.shape[0],
+            width=arr.shape[1],
+            count=1,
+            dtype="float32",
+            crs=tif_crs,
+            transform=tif_transform,
+            nodata=np.nan,
+        ) as ds:
             ds.write(arr, 1)
         heartbeat()
     a.ndvi_geotiff_path = f"{rel}/ndvi.tif" if placed is not None else None
@@ -191,8 +207,9 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     a.error_message = None
     a.finished_at = datetime.now(UTC)
     if field is not None and a.ndvi_source != "synthetic_cyclegan":  # R18: comparison only
-        field = db.execute(select(Field).where(Field.id == field.id).with_for_update()
-                           .execution_options(populate_existing=True)).scalar_one()
+        field = db.execute(
+            select(Field).where(Field.id == field.id).with_for_update().execution_options(populate_existing=True)
+        ).scalar_one()
         latest = db.get(NdviAnalysis, field.latest_analysis_id) if field.latest_analysis_id else None
         if latest is None or recency(db, a) >= recency(db, latest):
             field.latest_analysis_id = a.id
@@ -201,8 +218,9 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
 
 def recency(db: Session, a: NdviAnalysis) -> datetime:
     """Which analysis describes the field's newest state: the photo's capture time, else queued_at."""
-    source = (db.get(Image, a.image_id) if a.image_id else
-              db.get(OrthoMosaic, a.orthomosaic_id) if a.orthomosaic_id else None)
+    source = (
+        db.get(Image, a.image_id) if a.image_id else db.get(OrthoMosaic, a.orthomosaic_id) if a.orthomosaic_id else None
+    )
     return (source.captured_at if source is not None else None) or a.queued_at
 
 
@@ -237,7 +255,9 @@ def run_analysis(db: Session, analysis_id: int, *, heartbeat: Callable[[], None]
 def _snapshot(db: Session, a: NdviAnalysis):
     """-> (ndvi, geo, image) from the analysis's ndvi.npy and, for an orthomosaic, its transform/CRS.
     ApiError 409 raster_missing when the snapshot or the orthomosaic file is gone."""
-    missing = ApiError(409, "Data NDVI untuk analisis ini tidak tersedia lagi. Jalankan analisis ulang.", "raster_missing")
+    missing = ApiError(
+        409, "Data NDVI untuk analisis ini tidak tersedia lagi. Jalankan analisis ulang.", "raster_missing"
+    )
     image = db.get(Image, a.image_id) if a.image_id else None
     geo = None
     try:  # load everything first: a missing file must leave no partial write
@@ -245,7 +265,14 @@ def _snapshot(db: Session, a: NdviAnalysis):
         if ndvi is not None and a.orthomosaic_id:
             with rasterio.open(resolve(db.get(OrthoMosaic, a.orthomosaic_id).storage_path)) as ds:
                 geo = SimpleNamespace(transform=ds.transform, crs=ds.crs)
-    except (ApiError, AttributeError, OSError, ValueError, EOFError, rasterio.errors.RasterioIOError):  # incl. a corrupt .npy
+    except (
+        ApiError,
+        AttributeError,
+        OSError,
+        ValueError,
+        EOFError,
+        rasterio.errors.RasterioIOError,
+    ):  # incl. a corrupt .npy
         ndvi = None
     if ndvi is None:
         raise missing

@@ -31,10 +31,11 @@ def choose_area(analysis, image, ortho_raster, field, profile, valid_pixels: int
         return valid_pixels * pixel_area_m2(ortho_raster.transform, ortho_raster.crs, w, h) / 10000, "geotiff_crs"
     if image is not None and image.gps_point is not None:
         num = lambda v: None if v is None else float(v)  # noqa: E731  Decimal columns
-        gsd = gsd_from_numbers(profile, image.width_px, num(image.altitude_rel_m),
-                               num(image.gimbal_pitch_deg), num(image.focal_length_mm))
+        gsd = gsd_from_numbers(
+            profile, image.width_px, num(image.altitude_rel_m), num(image.gimbal_pitch_deg), num(image.focal_length_mm)
+        )
         if gsd:
-            return valid_pixels * gsd ** 2 / 10000, "exif_estimated"
+            return valid_pixels * gsd**2 / 10000, "exif_estimated"
     if field is not None and field.boundary is not None and field.area_ha_polygon is not None:
         return float(field.area_ha_polygon), "field_polygon"
     return None, "none"

@@ -1,4 +1,5 @@
 """M4.2: Lahan/Petak CRUD, hierarchy, filters and plot-table columns."""
+
 from datetime import UTC, datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -18,13 +19,32 @@ def _mk(client, h, name, lat=-8.3, **kw):
 def _analyse(db, field_id, rows, std=0.1):
     f = db.get(Field, field_id)
     scheme = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
-    img = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
-                mime_type="image/jpeg", size_bytes=10, sha256=f"{f.id:064x}", metadata_status="complete")
+    img = Image(
+        uploader_id=f.owner_id,
+        field_id=f.id,
+        storage_path="u/1.jpg",
+        original_filename="1.jpg",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256=f"{f.id:064x}",
+        metadata_status="complete",
+    )
     db.add(img)
     db.flush()
-    a = NdviAnalysis(requested_by=f.owner_id, field_id=f.id, image_id=img.id, ndvi_source="real_multispectral",
-                     scheme_id=scheme.id, status="completed", finished_at=datetime.now(UTC),
-                     ndvi_mean=0.5, ndvi_std=std, class_breakdown=rows, damaged_pct=30, damaged_ha=0.1)
+    a = NdviAnalysis(
+        requested_by=f.owner_id,
+        field_id=f.id,
+        image_id=img.id,
+        ndvi_source="real_multispectral",
+        scheme_id=scheme.id,
+        status="completed",
+        finished_at=datetime.now(UTC),
+        ndvi_mean=0.5,
+        ndvi_std=std,
+        class_breakdown=rows,
+        damaged_pct=30,
+        damaged_ha=0.1,
+    )
     db.add(a)
     db.flush()
     f.latest_analysis_id = a.id
@@ -32,8 +52,10 @@ def _analyse(db, field_id, rows, std=0.1):
 
 
 def _rows(sehat, rusak):
-    return [{"class": "sehat", "label": "Sehat", "color": "#0a0", "pct": sehat, "ha": 1.0},
-            {"class": "rusak", "label": "Rusak", "color": "#c00", "pct": rusak, "ha": 0.5}]
+    return [
+        {"class": "sehat", "label": "Sehat", "color": "#0a0", "pct": sehat, "ha": 1.0},
+        {"class": "rusak", "label": "Rusak", "color": "#c00", "pct": rusak, "ha": 0.5},
+    ]
 
 
 def _ids(r):
@@ -52,8 +74,16 @@ def test_list_paginated_with_total_header(client, auth):
 
 def test_list_filters(client, auth, db):
     lahan = _mk(client, auth, "Lahan Utara", crop_type="rice")
-    petak = _mk(client, auth, "Petak 1", -8.31, parent_field_id=lahan["id"], crop_type="edamame",
-                growth_phase="ripening", variety="Sabrang")
+    petak = _mk(
+        client,
+        auth,
+        "Petak 1",
+        -8.31,
+        parent_field_id=lahan["id"],
+        crop_type="edamame",
+        growth_phase="ripening",
+        variety="Sabrang",
+    )
     solo = _mk(client, auth, "Solo", -8.32, location="Desa X")
     _analyse(db, petak["id"], _rows(30, 70))
     _analyse(db, solo["id"], _rows(70, 30))
@@ -94,13 +124,15 @@ def test_lahan_summary_from_petak(client, auth, db):
 
 def test_parent_must_be_own_live_field(client, auth, other):
     theirs = _mk(client, other, "Milik B")
-    r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6),
-                                         "parent_field_id": theirs["id"]}, headers=auth)
+    r = client.post(
+        "/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "parent_field_id": theirs["id"]}, headers=auth
+    )
     assert r.status_code == 404 and r.json()["code"] == "not_found"
     gone = _mk(client, auth, "Gone", -8.6)
     client.delete(f"/api/fields/{gone['id']}", headers=auth)
-    r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6),
-                                         "parent_field_id": gone["id"]}, headers=auth)
+    r = client.post(
+        "/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "parent_field_id": gone["id"]}, headers=auth
+    )
     assert r.status_code == 404
     a = _mk(client, auth, "A", -8.7)
     b = _mk(client, auth, "B", -8.8, parent_field_id=a["id"])
@@ -115,13 +147,15 @@ def test_group_requires_membership(client, auth, db):
     g = FarmerGroup(name="Poktan", created_by=u.id)
     db.add(g)
     db.flush()
-    r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6),
-                                         "farmer_group_id": g.id}, headers=auth)
+    r = client.post(
+        "/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "farmer_group_id": g.id}, headers=auth
+    )
     assert r.status_code == 403 and r.json()["code"] == "not_group_member"
     db.add(FarmerGroupMember(group_id=g.id, user_id=u.id))
     db.flush()
-    r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6),
-                                         "farmer_group_id": g.id}, headers=auth)
+    r = client.post(
+        "/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "farmer_group_id": g.id}, headers=auth
+    )
     assert r.status_code == 201 and r.json()["farmer_group_id"] == g.id
 
 
@@ -148,8 +182,9 @@ def test_delete_audited_and_cascades(client, auth, db):
 def test_errors_are_api_errors(client, auth):
     r = client.get("/api/fields/999999", headers=auth)
     assert r.status_code == 404 and r.json()["code"] == "not_found"
-    r = client.post("/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "planted": "kemarin"},
-                    headers=auth)
+    r = client.post(
+        "/api/fields", json={"name": "X", "coords": _square(-8.5, 113.6), "planted": "kemarin"}, headers=auth
+    )
     assert r.status_code == 422 and r.json()["code"] == "invalid_date"
 
 
@@ -178,8 +213,9 @@ VLINE = [[113.6, -8.302], [113.6, -8.298]]
 
 
 def _split(client, h, fid, line=VLINE):
-    return client.post(f"/api/fields/{fid}/split", json={"line": {"type": "LineString", "coordinates": line}},
-                       headers=h)
+    return client.post(
+        f"/api/fields/{fid}/split", json={"line": {"type": "LineString", "coordinates": line}}, headers=h
+    )
 
 
 def _count(db):
@@ -201,8 +237,12 @@ def test_split_two_children(client, auth, db):
     assert a["parent_field_id"] == b["parent_field_id"] == f["id"]
     for c in (a, b):
         assert abs(c["area_ha"] - f["area_ha"] / 2) <= f["area_ha"] * 0.01
-        assert (c["crop_type"], c["variety"], c["planted"], c["import_source"]) == \
-            ("edamame", "Sabrang", f["planted"], "manual")
+        assert (c["crop_type"], c["variety"], c["planted"], c["import_source"]) == (
+            "edamame",
+            "Sabrang",
+            f["planted"],
+            "manual",
+        )
     assert abs(a["area_ha"] + b["area_ha"] - f["area_ha"]) < 0.0001
     assert min(p[1] for p in a["coords"]) < min(p[1] for p in b["coords"])  # A is west
     assert client.get(f"/api/fields/{f['id']}", headers=auth).status_code == 200
@@ -219,8 +259,14 @@ def test_split_line_not_crossing(client, auth, db):
 def test_split_three_parts_rejected(client, auth, db):
     f = _mk(client, auth, "X")
     n = _count(db)
-    zig = [[113.5995, -8.302], [113.5995, -8.298], [113.6, -8.298], [113.6, -8.302],
-           [113.6005, -8.302], [113.6005, -8.298]]
+    zig = [
+        [113.5995, -8.302],
+        [113.5995, -8.298],
+        [113.6, -8.298],
+        [113.6, -8.302],
+        [113.6005, -8.302],
+        [113.6005, -8.298],
+    ]
     r = _split(client, auth, f["id"], zig)
     assert r.status_code == 422 and r.json()["code"] == "split_invalid"
     assert _count(db) == n
@@ -236,9 +282,11 @@ def test_foreign_field_looks_missing(client, auth, other, admin):
     f = _mk(client, auth, "Petani")["id"]
     missing = client.get("/api/fields/999999", headers=other)
     assert missing.status_code == 404
-    for call in (lambda: client.get(f"/api/fields/{f}", headers=other),
-                 lambda: client.put(f"/api/fields/{f}", json={"name": "Z"}, headers=other),
-                 lambda: client.delete(f"/api/fields/{f}", headers=other)):
+    for call in (
+        lambda: client.get(f"/api/fields/{f}", headers=other),
+        lambda: client.put(f"/api/fields/{f}", json={"name": "Z"}, headers=other),
+        lambda: client.delete(f"/api/fields/{f}", headers=other),
+    ):
         r = call()
         assert (r.status_code, r.json()) == (404, missing.json())
     assert client.put(f"/api/fields/{f}", json={"name": "Z"}, headers=admin).status_code == 403
@@ -246,8 +294,13 @@ def test_foreign_field_looks_missing(client, auth, other, admin):
 
 def test_update_rejects_null_and_bad_points(client, auth):
     f = _mk(client, auth, "Petani")["id"]
-    for body in ({"name": None}, {"crop_type": None}, {"coords": None}, {"coords": [[1], [2], [3]]},
-                 {"coords": [[1, 2, 3], [2, 3, 4], [3, 4, 5]]}):
+    for body in (
+        {"name": None},
+        {"crop_type": None},
+        {"coords": None},
+        {"coords": [[1], [2], [3]]},
+        {"coords": [[1, 2, 3], [2, 3, 4], [3, 4, 5]]},
+    ):
         assert client.put(f"/api/fields/{f}", json=body, headers=auth).status_code == 422, body
     assert client.put(f"/api/fields/{f}", json={"color": "#fff"}, headers=auth).status_code == 200
 

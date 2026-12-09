@@ -109,8 +109,7 @@ def _register_errors(body: RegisterIn) -> tuple[list[dict], str | None, str | No
         if not (body.company_name or "").strip():
             bad("company_name", "company_name_required", "Nama perusahaan wajib diisi")
     elif not USERNAME_RE.match((body.username or "").lower()):
-        bad("username", "username_invalid",
-            "Nama pengguna 3-20 karakter: huruf kecil, angka, titik, atau garis bawah")
+        bad("username", "username_invalid", "Nama pengguna 3-20 karakter: huruf kecil, angka, titik, atau garis bawah")
     return errs, phone, email
 
 
@@ -123,26 +122,42 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
         raise ApiError(422, "Ada kolom yang perlu diperbaiki", "validation_error", errors=errs)
     mitra = body.user_type == "mitra_industri"
     username = _generate_username(db, email) if mitra else body.username.lower()
-    for column, value, code, msg in ((User.username, username, "username_taken", "Nama pengguna sudah dipakai"),
-                                     (User.email, email, "email_taken", "Email sudah terdaftar"),
-                                     (User.phone, phone, "phone_taken", "Nomor telepon sudah terdaftar")):
+    for column, value, code, msg in (
+        (User.username, username, "username_taken", "Nama pengguna sudah dipakai"),
+        (User.email, email, "email_taken", "Email sudah terdaftar"),
+        (User.phone, phone, "phone_taken", "Nomor telepon sudah terdaftar"),
+    ):
         if value and db.scalar(select(User.id).where(column == value)):
             raise ApiError(409, msg, code)
 
     now = datetime.now(UTC)
     ip = client_ip(request)
-    user = User(username=username, email=email, phone=phone, password_hash=hash_password(body.password),
-                full_name=body.full_name.strip(), user_type=body.user_type,
-                company_name=body.company_name.strip() if mitra else None,
-                status="pending" if mitra else "active", age_confirmed_at=now)
+    user = User(
+        username=username,
+        email=email,
+        phone=phone,
+        password_hash=hash_password(body.password),
+        full_name=body.full_name.strip(),
+        user_type=body.user_type,
+        company_name=body.company_name.strip() if mitra else None,
+        status="pending" if mitra else "active",
+        age_confirmed_at=now,
+    )
     try:
         db.add(user)
         db.flush()
         versions = db.scalar(select(AppSetting.value).where(AppSetting.key == "legal_versions"))
         for kind in ("terms_of_use", "privacy_notice"):
             db.add(Consent(user_id=user.id, kind=kind, document_version=versions[kind], accepted_at=now, ip=ip))
-        audit(db, "register", actor_id=user.id, entity="user", entity_id=user.id,
-              details={"user_type": user.user_type}, request=request)
+        audit(
+            db,
+            "register",
+            actor_id=user.id,
+            entity="user",
+            entity_id=user.id,
+            details={"user_type": user.user_type},
+            request=request,
+        )
         if mitra:
             issue_code(db, user, "verify_phone", "whatsapp", phone, ip=ip)
             issue_link_token(db, user, "verify_email", email, ip=ip)
@@ -150,9 +165,11 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
     except IntegrityError as e:  # a concurrent register won the unique index after our pre-check
         db.rollback()
         name = getattr(getattr(e.orig, "diag", None), "constraint_name", None) or ""
-        for key, code, msg in (("username", "username_taken", "Nama pengguna sudah dipakai"),
-                               ("email", "email_taken", "Email sudah terdaftar"),
-                               ("phone", "phone_taken", "Nomor telepon sudah terdaftar")):
+        for key, code, msg in (
+            ("username", "username_taken", "Nama pengguna sudah dipakai"),
+            ("email", "email_taken", "Email sudah terdaftar"),
+            ("phone", "phone_taken", "Nomor telepon sudah terdaftar"),
+        ):
             if key in name:
                 raise ApiError(409, msg, code) from None
         raise ApiError(409, "Data sudah terdaftar", "conflict") from None
@@ -160,8 +177,11 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
         db.rollback()
         raise
     if mitra:
-        return {"pre_auth_token": create_preauth_token(user, "verify_phone"),
-                "masked_phone": mask_phone(phone), "email": email}
+        return {
+            "pre_auth_token": create_preauth_token(user, "verify_phone"),
+            "masked_phone": mask_phone(phone),
+            "email": email,
+        }
     token = create_session_token(user)
     set_session_cookie(response, token)
     return TokenResponse(access_token=token, user=UserOut.model_validate(user))
@@ -172,8 +192,11 @@ def _now() -> datetime:
 
 
 def _lock_seconds_left(db: Session, user: User, cfg: dict) -> int:
-    last = db.scalar(select(func.max(AuditLog.created_at)).where(
-        AuditLog.action == "account_locked", AuditLog.entity == "user", AuditLog.entity_id == user.id))
+    last = db.scalar(
+        select(func.max(AuditLog.created_at)).where(
+            AuditLog.action == "account_locked", AuditLog.entity == "user", AuditLog.entity_id == user.id
+        )
+    )
     if last is None:
         return 0
     return max(math.ceil((last + timedelta(minutes=cfg["lock_minutes"]) - _now()).total_seconds()), 0)
@@ -189,11 +212,13 @@ def _record_failure(db: Session, user: User, cfg: dict, request: Request) -> Non
     since = _now() - timedelta(minutes=cfg["window_minutes"])
     if user.last_login_at and user.last_login_at > since:  # a successful login clears earlier failures
         since = user.last_login_at
-    failures = db.scalar(select(func.count()).where(
-        AuditLog.action == "login_failed", *mine, AuditLog.id > (last_lock or 0), AuditLog.created_at > since))
+    failures = db.scalar(
+        select(func.count()).where(
+            AuditLog.action == "login_failed", *mine, AuditLog.id > (last_lock or 0), AuditLog.created_at > since
+        )
+    )
     if failures >= cfg["max_failures"]:
-        audit(db, "account_locked", entity="user", entity_id=user.id,
-              details={"failures": failures}, request=request)
+        audit(db, "account_locked", entity="user", entity_id=user.id, details={"failures": failures}, request=request)
     db.commit()
 
 
@@ -225,8 +250,9 @@ def _preauth_user(preauth: tuple[User, str], *purposes: str) -> User:
 
 def _find_user(db: Session, identifier: str) -> User | None:
     ident = identifier.strip()
-    return db.scalar(select(User).where(or_(User.username == ident.lower(), User.email == ident),
-                                        User.deleted_at.is_(None)))
+    return db.scalar(
+        select(User).where(or_(User.username == ident.lower(), User.email == ident), User.deleted_at.is_(None))
+    )
 
 
 @router.post("/login")
@@ -237,8 +263,12 @@ def login(request: Request, body: UserLogin, response: Response, db: Session = D
     user = _find_user(db, body.identifier)
     cfg = db.scalar(select(AppSetting.value).where(AppSetting.key == "lockout"))
     if user is not None and (left := _lock_seconds_left(db, user, cfg)):
-        raise ApiError(423, "Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi nanti.",
-                       "account_locked", headers={"Retry-After": str(left)})
+        raise ApiError(
+            423,
+            "Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi nanti.",
+            "account_locked",
+            headers={"Retry-After": str(left)},
+        )
     if not verify_password(body.password, user.password_hash if user else DUMMY_HASH) or user is None:
         if user is not None:
             _record_failure(db, user, cfg, request)
@@ -246,23 +276,35 @@ def login(request: Request, body: UserLogin, response: Response, db: Session = D
     if user.status == "suspended":
         raise ApiError(403, "Akun Anda ditangguhkan", "account_suspended")
     if user.status != "active":
-        body_ = {"detail": "Nomor WhatsApp belum diverifikasi", "code": "account_pending",
-                 "pre_auth_token": create_preauth_token(user, "verify_phone")}
+        body_ = {
+            "detail": "Nomor WhatsApp belum diverifikasi",
+            "code": "account_pending",
+            "pre_auth_token": create_preauth_token(user, "verify_phone"),
+        }
         if user.phone:
             _send_login_code(db, user, "verify_phone", request)
             body_["masked_phone"] = mask_phone(user.phone)
         return JSONResponse(body_, status_code=403)
     if user.role != "admin" and user.user_type == "mitra_industri" and not has_trusted_device(db, user, request):
         _send_login_code(db, user, "login", request)
-        return {"pre_auth_token": create_preauth_token(user, "login"), "masked_phone": mask_phone(user.phone),
-                "full_name": user.full_name, "email": user.email}
+        return {
+            "pre_auth_token": create_preauth_token(user, "login"),
+            "masked_phone": mask_phone(user.phone),
+            "full_name": user.full_name,
+            "email": user.email,
+        }
     return _start_session(db, user, response)
 
 
 @router.post("/login/verify", response_model=TokenResponse)
 @limiter.limit("10/minute")
-def login_verify(request: Request, body: LoginVerifyIn, response: Response, db: Session = Depends(get_db),
-                 preauth: tuple[User, str] = Depends(get_preauth)):
+def login_verify(
+    request: Request,
+    body: LoginVerifyIn,
+    response: Response,
+    db: Session = Depends(get_db),
+    preauth: tuple[User, str] = Depends(get_preauth),
+):
     """Langkah 2 Mitra Industri: kode WhatsApp/email, opsional percayai perangkat ini 30 hari."""
     user = _preauth_user(preauth, "login")
     verify_code(db, user, "login", body.code)
@@ -273,8 +315,9 @@ def login_verify(request: Request, body: LoginVerifyIn, response: Response, db: 
 
 @router.post("/code/resend")
 @limiter.limit("10/minute")
-def resend_code(request: Request, body: ResendIn, db: Session = Depends(get_db),
-                preauth: tuple[User, str] = Depends(get_preauth)):
+def resend_code(
+    request: Request, body: ResendIn, db: Session = Depends(get_db), preauth: tuple[User, str] = Depends(get_preauth)
+):
     user, purpose = _preauth_user(preauth, "login", "verify_phone"), preauth[1]
     if body.channel == "email":
         # login codes only go to a verified email; while verifying the phone any email on file is fine
@@ -292,8 +335,13 @@ def resend_code(request: Request, body: ResendIn, db: Session = Depends(get_db),
 
 @router.post("/verify-phone", response_model=TokenResponse)
 @limiter.limit("10/minute")
-def verify_phone(request: Request, body: CodeIn, response: Response, db: Session = Depends(get_db),
-                 preauth: tuple[User, str] = Depends(get_preauth)):
+def verify_phone(
+    request: Request,
+    body: CodeIn,
+    response: Response,
+    db: Session = Depends(get_db),
+    preauth: tuple[User, str] = Depends(get_preauth),
+):
     """Kode verify_phone benar: nomor terverifikasi, akun Mitra Industri aktif, langsung masuk."""
     user = _preauth_user(preauth, "verify_phone")
     row = verify_code(db, user, "verify_phone", body.code)
@@ -343,8 +391,12 @@ def reset_password(request: Request, body: ResetIn, db: Session = Depends(get_db
     """Kata sandi baru dengan kode (WhatsApp atau admin) atau tautan email; tidak membuka sesi."""
     problems = password_problems(body.new_password)
     if problems:
-        raise ApiError(422, "Ada kolom yang perlu diperbaiki", "validation_error", errors=[
-            {"field": "new_password", "detail": PASSWORD_MESSAGES[c], "code": c} for c in problems])
+        raise ApiError(
+            422,
+            "Ada kolom yang perlu diperbaiki",
+            "validation_error",
+            errors=[{"field": "new_password", "detail": PASSWORD_MESSAGES[c], "code": c} for c in problems],
+        )
     user = _find_user(db, body.identifier)
     if body.token:
         row = consume_link_token(db, body.token, "password_reset")
@@ -357,8 +409,11 @@ def reset_password(request: Request, body: ResetIn, db: Session = Depends(get_db
     user.password_hash = hash_password(body.new_password)
     revoke_user_access(db, user)
     # no other open reset code or link (e.g. a 24 h admin code) may outlive this reset
-    db.execute(update(AuthCode).where(AuthCode.user_id == user.id, AuthCode.purpose == "password_reset",
-                                      AuthCode.consumed_at.is_(None)).values(consumed_at=_now()))
+    db.execute(
+        update(AuthCode)
+        .where(AuthCode.user_id == user.id, AuthCode.purpose == "password_reset", AuthCode.consumed_at.is_(None))
+        .values(consumed_at=_now())
+    )
     audit(db, "password_reset", actor_id=user.id, entity="user", entity_id=user.id, request=request)
     db.commit()
     return {"detail": "Kata sandi berhasil diubah. Silakan masuk."}

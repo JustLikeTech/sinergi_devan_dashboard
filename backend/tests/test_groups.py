@@ -1,4 +1,5 @@
 """M4.10: farmer groups and membership."""
+
 from datetime import UTC
 
 from sqlalchemy import select
@@ -47,8 +48,9 @@ def test_add_unknown_and_duplicate(client, auth, other):
 def test_member_can_leave_and_fields_unshared(client, auth, other, db):
     g = _mk(client, auth)
     _add(client, auth, g["id"], "petani2")
-    f = client.post("/api/fields", json={"name": "L", "coords": _square(-8.3, 113.6),
-                                         "farmer_group_id": g["id"]}, headers=other)
+    f = client.post(
+        "/api/fields", json={"name": "L", "coords": _square(-8.3, 113.6), "farmer_group_id": g["id"]}, headers=other
+    )
     assert f.status_code == 201, f.text
     uid = client.get("/api/me", headers=other).json()["id"]
     leader = client.get("/api/me", headers=auth).json()["id"]
@@ -71,6 +73,7 @@ def test_last_leader_cannot_leave(client, auth, other):
 
 def test_mine_hides_contacts(client, auth, other, db):
     from app.models import User
+
     g = _mk(client, auth)
     _add(client, auth, g["id"], "petani2")
     for u in db.scalars(select(User).where(User.username.in_(["petani1", "petani2"]))):
@@ -80,8 +83,7 @@ def test_mine_hides_contacts(client, auth, other, db):
     assert r.status_code == 200
     body = r.text
     assert "email" not in body and "phone" not in body and "@x.id" not in body and "avatar" not in body
-    assert set(r.json()[0]["members"][0]) == {"user_id", "username", "full_name", "nickname",
-                                              "group_role", "joined_at"}
+    assert set(r.json()[0]["members"][0]) == {"user_id", "username", "full_name", "nickname", "group_role", "joined_at"}
 
 
 def test_group_rate_limits(client, auth, rate_limit_on):
@@ -96,8 +98,13 @@ def test_membership_changes_audited(client, auth, other, db):
     _add(client, auth, g["id"], "petani2")
     uid = client.get("/api/me", headers=other).json()["id"]
     client.delete(f"/api/groups/{g['id']}/members/{uid}", headers=auth)
-    acts = list(db.scalars(select(AuditLog.action).where(AuditLog.entity == "farmer_group",
-                                                         AuditLog.entity_id == g["id"]).order_by(AuditLog.id)))
+    acts = list(
+        db.scalars(
+            select(AuditLog.action)
+            .where(AuditLog.entity == "farmer_group", AuditLog.entity_id == g["id"])
+            .order_by(AuditLog.id)
+        )
+    )
     assert acts == ["group_create", "group_member_add", "group_member_remove"]
 
 
@@ -105,12 +112,15 @@ def test_group_for_member_admin_audited(client, auth, other, admin, db):
     from app.api.groups import group_for_member
     from app.errors import ApiError
     from app.models import User
+
     g = _mk(client, auth)
     adm = db.scalar(select(User).where(User.username == "admin1"))
     pet2 = db.scalar(select(User).where(User.username == "petani2"))
     assert group_for_member(db, g["id"], adm, None).id == g["id"]
-    assert db.scalar(select(AuditLog).where(AuditLog.action == "admin_view",
-                                            AuditLog.entity == "farmer_group")) is not None
+    assert (
+        db.scalar(select(AuditLog).where(AuditLog.action == "admin_view", AuditLog.entity == "farmer_group"))
+        is not None
+    )
     for uid, _code in ((pet2, "not_group_member"),):
         try:
             group_for_member(db, g["id"], uid, None)
@@ -143,6 +153,7 @@ def test_group_for_member_non_member_is_404(client, auth, other, db):
     from app.api.groups import group_for_member
     from app.errors import ApiError
     from app.models import User
+
     g = _mk(client, auth)
     pet2 = db.scalar(select(User).where(User.username == "petani2"))
     errs = []
@@ -167,6 +178,7 @@ def test_deleted_leader_not_counted_and_blank_name(client, auth, other, db):
     from datetime import datetime
 
     from app.models import User
+
     g = _mk(client, auth)
     _add(client, auth, g["id"], "petani2", group_role="leader")
     db.scalar(select(User).where(User.username == "petani2")).deleted_at = datetime.now(UTC)

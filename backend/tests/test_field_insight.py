@@ -1,4 +1,5 @@
 """M4.7: per-field analyses list, timeseries and compare."""
+
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -11,16 +12,35 @@ from tests.test_images import _square, admin, auth, other  # noqa: F401
 def _an(db, field_id, day, source="synthetic_pix2pix", status="completed", scheme="thesis_4", rows=None):
     f = db.get(Field, field_id)
     s = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == scheme))
-    img = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
-                mime_type="image/jpeg", size_bytes=10, sha256=f"{f.id:032x}{day:032x}{source[:3]}".ljust(64, "0")[:64],
-                metadata_status="complete", captured_at=datetime(2026, 1, day, tzinfo=UTC))
+    img = Image(
+        uploader_id=f.owner_id,
+        field_id=f.id,
+        storage_path="u/1.jpg",
+        original_filename="1.jpg",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256=f"{f.id:032x}{day:032x}{source[:3]}".ljust(64, "0")[:64],
+        metadata_status="complete",
+        captured_at=datetime(2026, 1, day, tzinfo=UTC),
+    )
     db.add(img)
     db.flush()
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == source.removeprefix("synthetic_")))
-    a = NdviAnalysis(model_version_id=mv.id if mv else None, requested_by=f.owner_id, field_id=f.id, image_id=img.id, ndvi_source=source, scheme_id=s.id,
-                     status=status, queued_at=datetime(2026, 2, day, tzinfo=UTC),
-                     finished_at=datetime.now(UTC) if status == "completed" else None,
-                     ndvi_mean=0.5, damaged_pct=10, damaged_ha=0.1, class_breakdown=rows)
+    a = NdviAnalysis(
+        model_version_id=mv.id if mv else None,
+        requested_by=f.owner_id,
+        field_id=f.id,
+        image_id=img.id,
+        ndvi_source=source,
+        scheme_id=s.id,
+        status=status,
+        queued_at=datetime(2026, 2, day, tzinfo=UTC),
+        finished_at=datetime.now(UTC) if status == "completed" else None,
+        ndvi_mean=0.5,
+        damaged_pct=10,
+        damaged_ha=0.1,
+        class_breakdown=rows,
+    )
     db.add(a)
     db.flush()
     return a
@@ -48,7 +68,9 @@ def test_timeseries_ordered_and_tagged(client, auth, db):
 def test_compare_same_field_only(client, auth, db):
     f, g = _mk(client, auth, "A")["id"], _mk(client, auth, "B", -8.4)["id"]
     a, b, other_f, q = _an(db, f, 1), _an(db, f, 2), _an(db, g, 3), _an(db, f, 4, status="queued")
-    assert client.get(f"/api/fields/{f}/compare?a={a.id}&b={other_f.id}", headers=auth).json()["code"] == "not_same_field"
+    assert (
+        client.get(f"/api/fields/{f}/compare?a={a.id}&b={other_f.id}", headers=auth).json()["code"] == "not_same_field"
+    )
     assert client.get(f"/api/fields/{f}/compare?a={a.id}&b={other_f.id}", headers=auth).status_code == 422
     r = client.get(f"/api/fields/{f}/compare?a={a.id}&b={q.id}", headers=auth)
     assert (r.status_code, r.json()["code"]) == (409, "not_ready")
@@ -115,14 +137,24 @@ def test_compare_cyclegan_allowed(client, auth, db):
 
 # ---- M4.9 bulk re-analyse -------------------------------------------------------------------------------
 
+
 def _bulk(client, h, ids):
     return client.post("/api/fields/bulk/reanalyze", json={"field_ids": ids}, headers=h)
 
 
 def _ortho(db, f, kind="rgb", day=1):
     from app.models import OrthoMosaic
-    o = OrthoMosaic(owner_id=f.owner_id, field_id=f.id, kind=kind, storage_path="u/o.tif", original_filename="o.tif",
-                    size_bytes=10, sha256=f"{f.id:030x}{day:034x}", captured_at=datetime(2026, 1, day, tzinfo=UTC))
+
+    o = OrthoMosaic(
+        owner_id=f.owner_id,
+        field_id=f.id,
+        kind=kind,
+        storage_path="u/o.tif",
+        original_filename="o.tif",
+        size_bytes=10,
+        sha256=f"{f.id:030x}{day:034x}",
+        captured_at=datetime(2026, 1, day, tzinfo=UTC),
+    )
     db.add(o)
     db.flush()
     return o
@@ -139,7 +171,12 @@ def test_bulk_requeues_latest_source(client, auth, db):
     new = db.get(NdviAnalysis, r.json()["queued"][0]["analysis_id"])
     default = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix", ModelVersion.is_default))
     assert (new.status, new.image_id, new.ndvi_source, new.model_version_id, new.field_id) == (
-        "queued", old.image_id, "synthetic_pix2pix", default.id, f)
+        "queued",
+        old.image_id,
+        "synthetic_pix2pix",
+        default.id,
+        f,
+    )
 
 
 def test_bulk_falls_back_to_newest_source(client, auth, db):

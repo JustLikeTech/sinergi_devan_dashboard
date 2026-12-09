@@ -27,8 +27,19 @@ EMPTY_JSONB = text("'{}'::jsonb")
 
 class UploadBatch(IdPk, Base):
     __tablename__ = "upload_batches"
-    __table_args__ = (enum_check("upload_batches", "status", "uploading", "validating", "queued",
-                                 "processing", "completed", "partly_failed", "failed"),)
+    __table_args__ = (
+        enum_check(
+            "upload_batches",
+            "status",
+            "uploading",
+            "validating",
+            "queued",
+            "processing",
+            "completed",
+            "partly_failed",
+            "failed",
+        ),
+    )
 
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     field_id: Mapped[int | None] = mapped_column(ForeignKey("fields.id"), index=True)

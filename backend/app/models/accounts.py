@@ -21,8 +21,10 @@ class User(IdPk, Timestamps, Base):
         enum_check("users", "role", "user", "admin"),
         enum_check("users", "ui_mode", "amateur", "professional"),
         enum_check("users", "status", "pending", "active", "suspended"),
-        CheckConstraint("user_type <> 'mitra_industri' OR (company_name IS NOT NULL "
-                        "AND email IS NOT NULL AND phone IS NOT NULL)", name="users_mitra_contact"),
+        CheckConstraint(
+            "user_type <> 'mitra_industri' OR (company_name IS NOT NULL AND email IS NOT NULL AND phone IS NOT NULL)",
+            name="users_mitra_contact",
+        ),
     )
 
     username: Mapped[str] = mapped_column(unique=True)
@@ -83,8 +85,9 @@ class CookieConsent(IdPk, Base):
 class AuthCode(IdPk, Base):
     __tablename__ = "auth_codes"
     __table_args__ = (
-        enum_check("auth_codes", "purpose", "login", "verify_phone", "verify_email",
-                   "password_reset", "change_contact"),
+        enum_check(
+            "auth_codes", "purpose", "login", "verify_phone", "verify_email", "password_reset", "change_contact"
+        ),
         enum_check("auth_codes", "channel", "whatsapp", "email", "email_link", "admin"),
         Index("idx_auth_codes_user_recent", "user_id", text("created_at DESC")),
     )

@@ -42,9 +42,12 @@ def _cookie_consent(request: Request) -> dict | None:
         data = json.loads(raw)
     except (ValueError, RecursionError):  # deep nesting raises RecursionError
         return None
-    if (not isinstance(data, dict) or data.get("choice") not in CHOICES
-            or not all(type(data.get(f)) is bool for f in FLAGS)
-            or not all(isinstance(data.get(k), str) for k in ("version", "date"))):
+    if (
+        not isinstance(data, dict)
+        or data.get("choice") not in CHOICES
+        or not all(type(data.get(f)) is bool for f in FLAGS)
+        or not all(isinstance(data.get(k), str) for k in ("version", "date"))
+    ):
         return None
     return {k: data[k] for k in (*FLAGS, "choice", "version", "date")}
 
@@ -57,21 +60,34 @@ def _anon_id(request: Request) -> uuid.UUID | None:
 
 
 @router.get("/cookies")
-def get_cookie_consent(request: Request, user: User | None = Depends(get_optional_user),
-                       db: Session = Depends(get_db)):
+def get_cookie_consent(request: Request, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     if user is None:
         return _cookie_consent(request) or {"choice": None}
-    row = db.scalar(select(CookieConsent).where(CookieConsent.user_id == user.id)
-                    .order_by(CookieConsent.created_at.desc(), CookieConsent.id.desc()))
+    row = db.scalar(
+        select(CookieConsent)
+        .where(CookieConsent.user_id == user.id)
+        .order_by(CookieConsent.created_at.desc(), CookieConsent.id.desc())
+    )
     if row is None:
         return {"choice": None}
-    return {"functional": row.functional, "analytics": row.analytics, "marketing": row.marketing,
-            "choice": row.choice, "version": row.policy_version, "date": row.created_at.isoformat()}
+    return {
+        "functional": row.functional,
+        "analytics": row.analytics,
+        "marketing": row.marketing,
+        "choice": row.choice,
+        "version": row.policy_version,
+        "date": row.created_at.isoformat(),
+    }
 
 
 @router.put("/cookies")
-def put_cookie_consent(body: CookieConsentIn, request: Request, response: Response,
-                       user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+def put_cookie_consent(
+    body: CookieConsentIn,
+    request: Request,
+    response: Response,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
     flags = {f: getattr(body, f) if body.choice == "custom" else body.choice == "accept_all" for f in FLAGS}
     versions = db.scalar(select(AppSetting.value).where(AppSetting.key == "legal_versions"))
     version = versions.get("cookie_policy") if isinstance(versions, dict) else None
@@ -79,11 +95,25 @@ def put_cookie_consent(body: CookieConsentIn, request: Request, response: Respon
         raise ApiError(500, "Versi kebijakan cookie belum diatur", "server_error")
     anon_id = None if user else _anon_id(request)
     if user or anon_id:
-        db.add(CookieConsent(user_id=user.id if user else None, anon_id=anon_id, choice=body.choice,
-                             policy_version=version, ip=client_ip(request),
-                             user_agent=request.headers.get("user-agent"), **flags))
+        db.add(
+            CookieConsent(
+                user_id=user.id if user else None,
+                anon_id=anon_id,
+                choice=body.choice,
+                policy_version=version,
+                ip=client_ip(request),
+                user_agent=request.headers.get("user-agent"),
+                **flags,
+            )
+        )
         db.commit()
     result = {**flags, "choice": body.choice, "version": version, "date": datetime.now(UTC).isoformat()}
-    response.set_cookie(CONSENT_COOKIE, json.dumps(result, separators=(",", ":")), max_age=365 * 86400,
-                        samesite="lax", path="/", secure=get_settings().env == "prod")
+    response.set_cookie(
+        CONSENT_COOKIE,
+        json.dumps(result, separators=(",", ":")),
+        max_age=365 * 86400,
+        samesite="lax",
+        path="/",
+        secure=get_settings().env == "prod",
+    )
     return result

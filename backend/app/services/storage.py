@@ -26,8 +26,9 @@ class StoredFile(NamedTuple):
     size_bytes: int
 
 
-async def save_upload(file: UploadFile, sub: str, ext: str, max_bytes: int,
-                      kinds: set[Literal["jpeg", "tiff"]]) -> StoredFile:
+async def save_upload(
+    file: UploadFile, sub: str, ext: str, max_bytes: int, kinds: set[Literal["jpeg", "tiff"]]
+) -> StoredFile:
     magics = tuple(m for k in kinds for m in MAGIC[k])
     path = upload_dir(sub) / f"{uuid.uuid4().hex}{ext}"
     rel = f"{sub}/{path.name}"

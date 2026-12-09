@@ -15,9 +15,16 @@ PASSWORD = "Rahasia#123"
 
 @pytest.fixture
 def auth(client):
-    r = client.post("/api/auth/register", json={
-        "user_type": "petani", "username": "petani1", "password": PASSWORD,
-        "full_name": "Petani Satu", "age_confirmed": True})
+    r = client.post(
+        "/api/auth/register",
+        json={
+            "user_type": "petani",
+            "username": "petani1",
+            "password": PASSWORD,
+            "full_name": "Petani Satu",
+            "age_confirmed": True,
+        },
+    )
     assert r.status_code == 201, r.text
     r = client.post("/api/auth/login", json={"username": "petani1", "password": PASSWORD})
     assert r.status_code == 200, r.text
@@ -31,8 +38,7 @@ def _square(lat, lng, d=0.001):
 
 def _upload(client, auth, path=SAMPLE):
     with open(path, "rb") as f:
-        return client.post("/api/images/upload", headers=auth,
-                           files={"file": (path.name, f, "image/jpeg")})
+        return client.post("/api/images/upload", headers=auth, files={"file": (path.name, f, "image/jpeg")})
 
 
 def test_health(client):
@@ -59,13 +65,20 @@ def test_login_wrong_password(client, auth):
 
 
 def test_create_and_list_field(client, auth):
-    body = {"name": "Petak A", "farmer": "Budi", "status": "growing", "planted": "10 Jan 2026",
-            "coords": _square(-7.0, 110.0), "damage_causes": ["flood"], "special_note": "x"}
+    body = {
+        "name": "Petak A",
+        "farmer": "Budi",
+        "status": "growing",
+        "planted": "10 Jan 2026",
+        "coords": _square(-7.0, 110.0),
+        "damage_causes": ["flood"],
+        "special_note": "x",
+    }
     r = client.post("/api/fields", json=body, headers=auth)
     assert r.status_code == 201, r.text
     f = r.json()
     assert f["coords"] == body["coords"]
-    assert 4.5 < f["area_ha"] < 5.0          # ~222 m x 220 m, from PostGIS ST_Area
+    assert 4.5 < f["area_ha"] < 5.0  # ~222 m x 220 m, from PostGIS ST_Area
     assert f["planted"] == "10 Jan 2026" and f["damage_causes"] == ["flood"]
     assert f["avg_ndvi"] is None and f["health_category"] == "no_data"
 
@@ -80,11 +93,17 @@ def test_create_and_list_field(client, auth):
 
 
 def test_field_owner_only(client, auth, db):
-    f = client.post("/api/fields", json={"name": "Petak A", "coords": _square(-7.0, 110.0)},
-                    headers=auth).json()
-    client.post("/api/auth/register", json={"user_type": "petani", "username": "petani2",
-                                            "password": PASSWORD, "full_name": "Petani Dua",
-                                            "age_confirmed": True})
+    f = client.post("/api/fields", json={"name": "Petak A", "coords": _square(-7.0, 110.0)}, headers=auth).json()
+    client.post(
+        "/api/auth/register",
+        json={
+            "user_type": "petani",
+            "username": "petani2",
+            "password": PASSWORD,
+            "full_name": "Petani Dua",
+            "age_confirmed": True,
+        },
+    )
     tok = client.post("/api/auth/login", json={"username": "petani2", "password": PASSWORD}).json()
     client.cookies.clear()
     other = {"Authorization": "Bearer " + tok["access_token"]}
@@ -93,6 +112,7 @@ def test_field_owner_only(client, auth, db):
 
 
 # ---- Fix round 1: file endpoints and admin writes ----
+
 
 def test_legacy_file_routes_removed(client, auth, db, tmp_path):
     name = "0123456789abcdef0123456789abcdef.jpg"  # pre-M3 rows keep bare filenames at the upload root
@@ -104,7 +124,15 @@ def test_legacy_file_routes_removed(client, auth, db, tmp_path):
     from app.models import Image, User
 
     uid = db.scalar(select(User.id).where(User.username == "petani1"))
-    img = Image(uploader_id=uid, original_filename="a.jpg", storage_path=name, mime_type="image/jpeg", sha256="0" * 64, size_bytes=3, metadata_status="stripped")
+    img = Image(
+        uploader_id=uid,
+        original_filename="a.jpg",
+        storage_path=name,
+        mime_type="image/jpeg",
+        sha256="0" * 64,
+        size_bytes=3,
+        metadata_status="stripped",
+    )
     db.add(img)
     db.commit()
     assert image_to_out(img, db).image_url == f"/api/images/{img.id}/file"
@@ -118,8 +146,14 @@ def admin(db):
     from app.models import User
     from app.services.sessions import create_session_token
 
-    u = User(username="admin1", full_name="Admin", password_hash="x", role="admin",
-             status="active", age_confirmed_at=datetime.now(UTC))
+    u = User(
+        username="admin1",
+        full_name="Admin",
+        password_hash="x",
+        role="admin",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(u)
     db.flush()
     return {"Authorization": "Bearer " + create_session_token(u)}
@@ -143,8 +177,10 @@ def _count(db):
 def test_admin_cannot_analyze_farmer_field(client, admin, farmer_photo, db, route):
     before = _count(db)
     latest = db.get(Field, farmer_photo["field_id"]).latest_analysis_id
-    for data in ({"image_id": farmer_photo["id"]},
-                 {"image_id": farmer_photo["id"], "field_id": farmer_photo["field_id"]}):
+    for data in (
+        {"image_id": farmer_photo["id"]},
+        {"image_id": farmer_photo["id"], "field_id": farmer_photo["field_id"]},
+    ):
         r = client.post(f"/api/{route}/analyze", headers=admin, data=data)
         assert r.status_code in (403, 404), r.text
     assert _count(db) == before
@@ -155,8 +191,9 @@ def _two_rasters(client, auth, photo, db, fake_generator):
     from app.processing.pipeline import run_analysis
 
     for _ in range(2):
-        r = client.post("/api/synthetic-ndvi/analyze", headers=auth, data={
-            "image_id": photo["id"], "field_id": photo["field_id"]})
+        r = client.post(
+            "/api/synthetic-ndvi/analyze", headers=auth, data={"image_id": photo["id"], "field_id": photo["field_id"]}
+        )
         assert r.status_code == 202, r.text
         run_analysis(db, r.json()["id"], heartbeat=lambda: None)
 

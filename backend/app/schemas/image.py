@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 class ImageOut(BaseModel):
     """Response setelah upload berhasil"""
+
     id: int
     user_id: int
     field_id: int | None
@@ -43,8 +44,8 @@ class ImageOut(BaseModel):
 
     # URL untuk akses gambar
     image_url: str
-    ndvi_image_url: str | None = None   # URL colormap NDVI (jika tersedia)
-    ndvi_classes: dict | None = None    # distribusi kelas NDVI dalam persen
+    ndvi_image_url: str | None = None  # URL colormap NDVI (jika tersedia)
+    ndvi_classes: dict | None = None  # distribusi kelas NDVI dalam persen
 
     created_at: datetime
 

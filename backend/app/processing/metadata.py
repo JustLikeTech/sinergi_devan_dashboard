@@ -21,10 +21,17 @@ log = logging.getLogger(__name__)
 WIB = timezone(timedelta(hours=7))
 CAMERA_ALIASES = {"FC300S": "DJI Phantom 3 Standard", "M3M": "DJI Mavic 3M RGB"}
 XMP_NUMBERS = {  # DJI XMP attribute -> key in PhotoMeta.xmp
-    "GimbalPitchDegree": "gimbal_pitch", "GimbalYawDegree": "gimbal_yaw", "GimbalRollDegree": "gimbal_roll",
-    "RelativeAltitude": "relative_altitude", "AbsoluteAltitude": "absolute_altitude",
-    "FlightYawDegree": "flight_yaw", "FlightPitchDegree": "flight_pitch", "FlightRollDegree": "flight_roll",
-    "CalibratedFocalLength": "calibrated_focal", "Latitude": "latitude", "Longitude": "longitude",
+    "GimbalPitchDegree": "gimbal_pitch",
+    "GimbalYawDegree": "gimbal_yaw",
+    "GimbalRollDegree": "gimbal_roll",
+    "RelativeAltitude": "relative_altitude",
+    "AbsoluteAltitude": "absolute_altitude",
+    "FlightYawDegree": "flight_yaw",
+    "FlightPitchDegree": "flight_pitch",
+    "FlightRollDegree": "flight_roll",
+    "CalibratedFocalLength": "calibrated_focal",
+    "Latitude": "latitude",
+    "Longitude": "longitude",
 }
 NADIR_TOLERANCE_DEG = 5
 
@@ -144,10 +151,17 @@ def read_photo_meta(path: Path) -> PhotoMeta:
     meta.gimbal_pitch_deg = meta.xmp.get("gimbal_pitch")
     meta.gimbal_yaw_deg = meta.xmp.get("gimbal_yaw")
     meta.gimbal_roll_deg = meta.xmp.get("gimbal_roll")
-    meta.exif = {k: v for k, v in {
-        "model": meta.camera_model, "make": _clean(tags.get("Make")), "date_time_original": date,
-        "offset_time_original": _clean(tags.get("OffsetTimeOriginal")), "focal_length_mm": meta.focal_length_mm,
-    }.items() if v is not None}
+    meta.exif = {
+        k: v
+        for k, v in {
+            "model": meta.camera_model,
+            "make": _clean(tags.get("Make")),
+            "date_time_original": date,
+            "offset_time_original": _clean(tags.get("OffsetTimeOriginal")),
+            "focal_length_mm": meta.focal_length_mm,
+        }.items()
+        if v is not None
+    }
     meta.metadata_status, meta.missing = _status(meta)
     return meta
 
@@ -163,11 +177,22 @@ def camera_profile_for(db: Session, camera_model: str | None) -> CameraProfile |
     return None
 
 
-def gsd_from_numbers(profile: CameraProfile | None, width_px: int | None, altitude_rel_m: float | None,
-                     gimbal_pitch_deg: float | None, focal_length_mm: float | None) -> float | None:
+def gsd_from_numbers(
+    profile: CameraProfile | None,
+    width_px: int | None,
+    altitude_rel_m: float | None,
+    gimbal_pitch_deg: float | None,
+    focal_length_mm: float | None,
+) -> float | None:
     """Ground sample distance in metres; only for near-nadir shots with every input known."""
-    if (profile is None or not width_px or not altitude_rel_m or altitude_rel_m <= 0
-            or gimbal_pitch_deg is None or abs(gimbal_pitch_deg + 90) > NADIR_TOLERANCE_DEG):
+    if (
+        profile is None
+        or not width_px
+        or not altitude_rel_m
+        or altitude_rel_m <= 0
+        or gimbal_pitch_deg is None
+        or abs(gimbal_pitch_deg + 90) > NADIR_TOLERANCE_DEG
+    ):
         return None
     focal = focal_length_mm or float(profile.focal_length_mm)
     return float(profile.sensor_width_mm) * altitude_rel_m / (focal * width_px)
@@ -179,17 +204,20 @@ def gsd_m(meta: PhotoMeta, profile: CameraProfile | None) -> float | None:
 
 def footprint_polygon(meta: PhotoMeta, profile: CameraProfile | None) -> Polygon | None:
     """Ground rectangle (EPSG:4326, lng/lat) of the frame, rotated by gimbal yaw (clockwise from north)."""
-    if (profile is None or meta.lat is None or meta.lng is None
-            or not meta.altitude_rel_m or meta.altitude_rel_m <= 0):
+    if profile is None or meta.lat is None or meta.lng is None or not meta.altitude_rel_m or meta.altitude_rel_m <= 0:
         return None
     focal = meta.focal_length_mm or float(profile.focal_length_mm)
     hw = float(profile.sensor_width_mm) / focal * meta.altitude_rel_m / 2
     hh = float(profile.sensor_height_mm) / focal * meta.altitude_rel_m / 2
     yaw = math.radians(meta.gimbal_yaw_deg or 0)
-    fwd = (hh * math.sin(yaw), hh * math.cos(yaw))   # east, north of the image's top direction
+    fwd = (hh * math.sin(yaw), hh * math.cos(yaw))  # east, north of the image's top direction
     rgt = (hw * math.cos(yaw), -hw * math.sin(yaw))
     m_lat = 111320.0
     m_lng = 111320.0 * math.cos(math.radians(meta.lat))
-    corners = [(-fwd[0] - rgt[0], -fwd[1] - rgt[1]), (-fwd[0] + rgt[0], -fwd[1] + rgt[1]),
-               (fwd[0] + rgt[0], fwd[1] + rgt[1]), (fwd[0] - rgt[0], fwd[1] - rgt[1])]
+    corners = [
+        (-fwd[0] - rgt[0], -fwd[1] - rgt[1]),
+        (-fwd[0] + rgt[0], -fwd[1] + rgt[1]),
+        (fwd[0] + rgt[0], fwd[1] + rgt[1]),
+        (fwd[0] - rgt[0], fwd[1] - rgt[1]),
+    ]
     return Polygon([(meta.lng + e / m_lng, meta.lat + n / m_lat) for e, n in corners])

@@ -23,8 +23,9 @@ UTM = Transformer.from_crs("EPSG:4326", "EPSG:32749", always_xy=True)
 WGS = Transformer.from_crs("EPSG:32749", "EPSG:4326", always_xy=True)
 
 
-def make_tif(tmp_path: Path, name="m.tif", *, kind="rgb", size=200, px=10.0, crs="EPSG:32749", nodata=None,
-             valid=None) -> bytes:
+def make_tif(
+    tmp_path: Path, name="m.tif", *, kind="rgb", size=200, px=10.0, crs="EPSG:32749", nodata=None, valid=None
+) -> bytes:
     """Synthetic GeoTIFF centred on LNG/LAT. `valid` = (r0, r1, c0, c1); outside it pixels are 0 (rgb) or NaN (ndvi)."""
     x, y = UTM.transform(LNG, LAT)
     h = size * px / 2
@@ -40,15 +41,20 @@ def make_tif(tmp_path: Path, name="m.tif", *, kind="rgb", size=200, px=10.0, crs
         data[:, mask] = 0 if kind == "rgb" else np.nan
     kw = {"crs": crs, "transform": from_origin(x - h, y + h, px, px)} if crs else {}
     path = tmp_path / name
-    with rasterio.open(path, "w", driver="GTiff", height=size, width=size, count=count, dtype=dtype,
-                       nodata=nodata, **kw) as ds:
+    with rasterio.open(
+        path, "w", driver="GTiff", height=size, width=size, count=count, dtype=dtype, nodata=nodata, **kw
+    ) as ds:
         ds.write(data)
     return path.read_bytes()
 
 
 def upload(client, headers, data: bytes, kind="rgb", name="m.tif", **form):
-    return client.post("/api/orthomosaic/upload", headers=headers, data={"kind": kind, **form},
-                       files={"file": (name, data, "image/tiff")})
+    return client.post(
+        "/api/orthomosaic/upload",
+        headers=headers,
+        data={"kind": kind, **form},
+        files={"file": (name, data, "image/tiff")},
+    )
 
 
 def run(db, analysis_id):
@@ -190,8 +196,14 @@ def test_preview_owner_only(client, auth, other, admin, db, tmp_path):
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
     assert client.get(url, headers=other).status_code == 403
     assert client.get(url, headers=admin).status_code == 200
-    assert db.scalar(select(func.count()).select_from(AuditLog).where(
-        AuditLog.action == "admin_view", AuditLog.entity == "orthomosaic", AuditLog.entity_id == m["id"])) == 1
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "admin_view", AuditLog.entity == "orthomosaic", AuditLog.entity_id == m["id"])
+        )
+        == 1
+    )
 
 
 def test_preview_404_without_path_or_file(client, auth, db, tmp_path):
@@ -205,6 +217,7 @@ def test_preview_404_without_path_or_file(client, auth, db, tmp_path):
     row.preview_path = stored
     db.commit()
     from app.services import storage
+
     storage.resolve(stored).unlink()
     assert client.get(url, headers=auth).status_code == 404
 
@@ -226,8 +239,14 @@ def test_file_ownership_admin_audit_and_delete(client, auth, other, admin, db, t
     assert r.status_code == 200 and r.content == data
     assert client.get(url, headers=other).status_code == 403
     assert client.get(url, headers=admin).status_code == 200
-    assert db.scalar(select(func.count()).select_from(AuditLog).where(
-        AuditLog.action == "admin_view", AuditLog.entity == "orthomosaic", AuditLog.entity_id == m["id"])) == 1
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "admin_view", AuditLog.entity == "orthomosaic", AuditLog.entity_id == m["id"])
+        )
+        == 1
+    )
     assert client.delete(f"/api/orthomosaic/{m['id']}", headers=admin).status_code == 403
     assert client.delete(f"/api/orthomosaic/{m['id']}", headers=other).status_code == 403
     assert client.delete(f"/api/orthomosaic/{m['id']}", headers=auth).status_code == 204
@@ -258,11 +277,20 @@ def test_ortho_upload_shares_the_hourly_limit(client, auth, rate_limit_on, tmp_p
 def test_upload_plot_queues_instead_of_computing(client, auth, db, tmp_path, monkeypatch):
     from app.api import orthomosaic
 
-    monkeypatch.setattr(orthomosaic, "reverse_geocode", lambda lat, lng: {
-        "location": "Desa X", "provinsi": "Jawa Tengah", "kabupaten": "Semarang", "kecamatan": "Y"})
-    r = client.post("/api/orthomosaic/upload-plot", headers=auth, data={"name": "Petak A", "farmer": "Pak Tani"},
-                    files={"rgb_file": ("rgb.tif", make_tif(tmp_path), "image/tiff"),
-                           "ndvi_file": ("ndvi.tif", make_tif(tmp_path, kind="ndvi", name="n.tif"), "image/tiff")})
+    monkeypatch.setattr(
+        orthomosaic,
+        "reverse_geocode",
+        lambda lat, lng: {"location": "Desa X", "provinsi": "Jawa Tengah", "kabupaten": "Semarang", "kecamatan": "Y"},
+    )
+    r = client.post(
+        "/api/orthomosaic/upload-plot",
+        headers=auth,
+        data={"name": "Petak A", "farmer": "Pak Tani"},
+        files={
+            "rgb_file": ("rgb.tif", make_tif(tmp_path), "image/tiff"),
+            "ndvi_file": ("ndvi.tif", make_tif(tmp_path, kind="ndvi", name="n.tif"), "image/tiff"),
+        },
+    )
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["name"] == "Petak A" and len(body["coords"]) == 4 and body["location"] == "Desa X"
@@ -279,15 +307,24 @@ def test_upload_plot_rgb_only_and_failure_cleanup(client, auth, db, tmp_path, mo
     from app.api import orthomosaic
 
     monkeypatch.setattr(orthomosaic, "reverse_geocode", lambda lat, lng: {})
-    r = client.post("/api/orthomosaic/upload-plot", headers=auth, data={"name": "Petak B"},
-                    files={"rgb_file": ("rgb.tif", make_tif(tmp_path), "image/tiff")})
+    r = client.post(
+        "/api/orthomosaic/upload-plot",
+        headers=auth,
+        data={"name": "Petak B"},
+        files={"rgb_file": ("rgb.tif", make_tif(tmp_path), "image/tiff")},
+    )
     assert r.status_code == 201 and r.json()["analysis_id"] is None
     assert db.scalar(select(func.count()).select_from(NdviAnalysis)) == 0
     before = len(list((tmp_path / "ortho").glob("*")))
-    r = client.post("/api/orthomosaic/upload-plot", headers=auth, data={"name": "Petak C"},
-                    files={"rgb_file": ("rgb.tif", make_tif(tmp_path, name="b.tif", size=100), "image/tiff"),
-                           "ndvi_file": ("n.tif", make_tif(tmp_path, kind="ndvi", crs=None, name="c.tif"),
-                                         "image/tiff")})
+    r = client.post(
+        "/api/orthomosaic/upload-plot",
+        headers=auth,
+        data={"name": "Petak C"},
+        files={
+            "rgb_file": ("rgb.tif", make_tif(tmp_path, name="b.tif", size=100), "image/tiff"),
+            "ndvi_file": ("n.tif", make_tif(tmp_path, kind="ndvi", crs=None, name="c.tif"), "image/tiff"),
+        },
+    )
     assert r.status_code == 422 and r.json()["code"] == "no_crs"
     assert len(list((tmp_path / "ortho").glob("*"))) == before  # the stored RGB of the failed call is gone
     assert db.scalar(select(func.count()).select_from(Field).where(Field.name == "Petak C")) == 0
@@ -382,6 +419,7 @@ def test_raster_and_geocode_work_runs_in_threadpool(client, auth, tmp_path, monk
             except RuntimeError:  # no running loop here: a worker thread
                 on_loop[name] = False
             return fn(*args)
+
         return wrapped
 
     monkeypatch.setattr(orthomosaic, "_describe", probe("describe", orthomosaic._describe))

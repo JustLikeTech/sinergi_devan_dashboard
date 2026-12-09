@@ -79,8 +79,14 @@ def db(app_engine):
 def user(db):
     from app.models import User
 
-    u = User(username="budi", full_name="Budi", password_hash="x", user_type="petani",
-             status="active", age_confirmed_at=datetime.now(UTC))
+    u = User(
+        username="budi",
+        full_name="Budi",
+        password_hash="x",
+        user_type="petani",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(u)
     db.flush()
     return u

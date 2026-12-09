@@ -4,8 +4,15 @@ from app.logmask import TokenMaskFilter
 
 
 def _record(path):
-    return logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d',
-                             ("127.0.0.1:1234", "GET", path, "1.1", 303), None)
+    return logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        "",
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("127.0.0.1:1234", "GET", path, "1.1", 303),
+        None,
+    )
 
 
 def test_token_masked_in_access_record():

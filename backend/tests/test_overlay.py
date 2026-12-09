@@ -8,8 +8,10 @@ from app.processing.raster import find_band_files, ndvi_from_bands
 def test_overlay_long_side_capped(tmp_path):
     from app.processing.overlay import write_overlay
 
-    cls = [ClassDef("sangat_sehat", "Sangat Sehat", "#1a9850", 0.6, 1.0, False, 1),
-           ClassDef("sehat", "Sehat", "#91cf60", 0.4, 0.6, False, 2)]
+    cls = [
+        ClassDef("sangat_sehat", "Sangat Sehat", "#1a9850", 0.6, 1.0, False, 1),
+        ClassDef("sehat", "Sehat", "#91cf60", 0.4, 0.6, False, 2),
+    ]
     idx = np.ones((3000, 5000), np.int8)
     idx[:10] = -1
     out = tmp_path / "o.png"

@@ -24,16 +24,25 @@ ADMIN_CODE_TTL = timedelta(hours=24)
 
 
 @router.post("/users/{user_id}/password-reset")
-def admin_password_reset(user_id: int, request: Request, db: Session = Depends(get_db),
-                         admin: User = Depends(require_admin)):
+def admin_password_reset(
+    user_id: int, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
     """Kode atur ulang 6 digit berlaku 24 jam; ditampilkan sekali di sini, admin menyampaikannya sendiri."""
     target = db.get(User, user_id)
     if target is None or target.deleted_at is not None:
         raise ApiError(404, "Pengguna tidak ditemukan", "not_found")
     if target.role == "admin":
         raise ApiError(403, "Kata sandi admin tidak dapat diatur ulang lewat sini", "forbidden")
-    code, row = issue_code_row(db, target, "password_reset", "admin", None, ip=client_ip(request),
-                           created_by=admin.id, ttl_seconds=int(ADMIN_CODE_TTL.total_seconds()))
+    code, row = issue_code_row(
+        db,
+        target,
+        "password_reset",
+        "admin",
+        None,
+        ip=client_ip(request),
+        created_by=admin.id,
+        ttl_seconds=int(ADMIN_CODE_TTL.total_seconds()),
+    )
     audit(db, "admin_password_reset", actor_id=admin.id, entity="user", entity_id=target.id, request=request)
     db.commit()
     return {"code": code, "expires_at": row.expires_at}
@@ -46,16 +55,31 @@ def _page(db: Session, stmt, page: int, limit: int, row) -> dict:
 
 
 def _user_row(u: User) -> dict:
-    return {"id": u.id, "username": u.username, "full_name": u.full_name, "email": u.email, "phone": u.phone,
-            "user_type": u.user_type, "role": u.role, "status": u.status, "created_at": u.created_at,
-            "last_login_at": u.last_login_at}
+    return {
+        "id": u.id,
+        "username": u.username,
+        "full_name": u.full_name,
+        "email": u.email,
+        "phone": u.phone,
+        "user_type": u.user_type,
+        "role": u.role,
+        "status": u.status,
+        "created_at": u.created_at,
+        "last_login_at": u.last_login_at,
+    }
 
 
 @router.get("/users")
-def list_users(status: str | None = None, user_type: str | None = None, q: str | None = None,
-               role: Literal["user", "admin"] | None = None,
-               page: int = Query(1, ge=1, le=10000), limit: int = Query(20, ge=1, le=100),
-               db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+def list_users(
+    status: str | None = None,
+    user_type: str | None = None,
+    q: str | None = None,
+    role: Literal["user", "admin"] | None = None,
+    page: int = Query(1, ge=1, le=10000),
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
     stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.id)
     if status:
         stmt = stmt.where(User.status == status)
@@ -82,8 +106,9 @@ def _target(db: Session, user_id: int) -> User:
 
 
 @router.patch("/users/{user_id}")
-def update_user(user_id: int, body: UserPatch, request: Request, db: Session = Depends(get_db),
-                admin: User = Depends(require_admin)):
+def update_user(
+    user_id: int, body: UserPatch, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
     if user_id == admin.id:
         raise ApiError(400, "Anda tidak dapat mengubah akun sendiri", "self_change")
     target = _target(db, user_id)
@@ -94,12 +119,23 @@ def update_user(user_id: int, body: UserPatch, request: Request, db: Session = D
             continue
         if field == "status" and not (new == "suspended" or old == "suspended"):
             raise ApiError(400, "Status pengguna ini tidak dapat diubah ke aktif", "status_invalid")
-        if field == "status" and new == "active" and target.user_type == "mitra_industri" \
-                and target.phone_verified_at is None:
+        if (
+            field == "status"
+            and new == "active"
+            and target.user_type == "mitra_industri"
+            and target.phone_verified_at is None
+        ):
             new = "pending"  # never verified the phone: back to the verification step, not active
         setattr(target, field, new)
-        audit(db, action, actor_id=admin.id, entity="user", entity_id=target.id,
-              details={"from": old, "to": new}, request=request)
+        audit(
+            db,
+            action,
+            actor_id=admin.id,
+            entity="user",
+            entity_id=target.id,
+            details={"from": old, "to": new},
+            request=request,
+        )
         if field == "role":
             revoke_user_access(db, target)  # a demoted admin must lose admin powers at once
     db.commit()
@@ -112,26 +148,50 @@ def get_user(user_id: int, db: Session = Depends(get_db), admin: User = Depends(
 
 
 @router.get("/users/{user_id}/analyses")
-def user_analyses(user_id: int, request: Request, page: int = Query(1, ge=1, le=10000),
-                  limit: int = Query(10, ge=1, le=100), db: Session = Depends(get_db),
-                  admin: User = Depends(require_admin)):
+def user_analyses(
+    user_id: int,
+    request: Request,
+    page: int = Query(1, ge=1, le=10000),
+    limit: int = Query(10, ge=1, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
     """Baca saja; setiap halaman dicatat sebagai admin_view."""
     target = _target(db, user_id)
-    stmt = select(NdviAnalysis).where(NdviAnalysis.requested_by == target.id).order_by(
-        NdviAnalysis.queued_at.desc(), NdviAnalysis.id.desc())
+    stmt = (
+        select(NdviAnalysis)
+        .where(NdviAnalysis.requested_by == target.id)
+        .order_by(NdviAnalysis.queued_at.desc(), NdviAnalysis.id.desc())
+    )
     out = _page(db, stmt, page, limit, _list_item)
-    audit(db, "admin_view", actor_id=admin.id, entity="user", entity_id=target.id,
-          details={"view": "analyses", "page": page}, request=request)
+    audit(
+        db,
+        "admin_view",
+        actor_id=admin.id,
+        entity="user",
+        entity_id=target.id,
+        details={"view": "analyses", "page": page},
+        request=request,
+    )
     db.commit()
     return out
 
 
 @router.get("/health-class-schemes")
 def list_schemes(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
-    rows = db.scalars(select(HealthClassScheme).options(selectinload(HealthClassScheme.classes))
-                      .order_by(HealthClassScheme.id)).all()
-    return [{"id": s.id, "code": s.code, "name": s.name, "is_active": s.is_active,
-             "classes": [class_row(c) for c in sorted(s.classes, key=lambda c: c.sort_order)]} for s in rows]
+    rows = db.scalars(
+        select(HealthClassScheme).options(selectinload(HealthClassScheme.classes)).order_by(HealthClassScheme.id)
+    ).all()
+    return [
+        {
+            "id": s.id,
+            "code": s.code,
+            "name": s.name,
+            "is_active": s.is_active,
+            "classes": [class_row(c) for c in sorted(s.classes, key=lambda c: c.sort_order)],
+        }
+        for s in rows
+    ]
 
 
 def _counts(db: Session, col, keys, *where) -> dict:
@@ -146,49 +206,89 @@ def reports_summary(db: Session = Depends(get_db), admin: User = Depends(require
     live = User.deleted_at.is_(None)
     week = datetime.now(UTC) - timedelta(days=7)
     return {
-        "users": {"total": db.scalar(select(func.count()).select_from(User).where(live)),
-                  "admins": db.scalar(select(func.count()).select_from(User).where(live, User.role == "admin")),
-                  "by_status": _counts(db, User.status, ("pending", "active", "suspended"), live),
-                  "by_type": _counts(db, User.user_type, ("petani", "kelompok_tani", "mitra_industri"), live)},
+        "users": {
+            "total": db.scalar(select(func.count()).select_from(User).where(live)),
+            "admins": db.scalar(select(func.count()).select_from(User).where(live, User.role == "admin")),
+            "by_status": _counts(db, User.status, ("pending", "active", "suspended"), live),
+            "by_type": _counts(db, User.user_type, ("petani", "kelompok_tani", "mitra_industri"), live),
+        },
         "fields": db.scalar(select(func.count()).select_from(Field).where(Field.deleted_at.is_(None))),
-        "analyses": {"by_status": _counts(db, NdviAnalysis.status, (
-            "queued", "running", "completed", "completed_pct_only", "failed")),
-                     "last_7_days": db.scalar(select(func.count()).select_from(NdviAnalysis)
-                                              .where(NdviAnalysis.queued_at >= week))},
+        "analyses": {
+            "by_status": _counts(
+                db, NdviAnalysis.status, ("queued", "running", "completed", "completed_pct_only", "failed")
+            ),
+            "last_7_days": db.scalar(
+                select(func.count()).select_from(NdviAnalysis).where(NdviAnalysis.queued_at >= week)
+            ),
+        },
         "delete_requests": db.scalar(
-            select(func.count(func.distinct(AuditLog.entity_id))).join(User, User.id == AuditLog.entity_id)
-            .where(AuditLog.action == "delete_request", live)),
+            select(func.count(func.distinct(AuditLog.entity_id)))
+            .join(User, User.id == AuditLog.entity_id)
+            .where(AuditLog.action == "delete_request", live)
+        ),
     }
 
 
 @router.get("/users/{user_id}/fields")
-def user_fields(user_id: int, request: Request, db: Session = Depends(get_db),
-                admin: User = Depends(require_admin)):
+def user_fields(user_id: int, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """Baca saja, tanpa geometri; setiap tampilan dicatat."""
     target = _target(db, user_id)
-    rows = db.scalars(select(Field).where(Field.owner_id == target.id, Field.deleted_at.is_(None))
-                      .order_by(Field.id)).all()
+    rows = db.scalars(
+        select(Field).where(Field.owner_id == target.id, Field.deleted_at.is_(None)).order_by(Field.id)
+    ).all()
     audit(db, "admin_view", actor_id=admin.id, entity="user", entity_id=target.id, request=request)
     db.commit()
-    return {"items": [{"id": f.id, "name": f.name, "crop_type": f.crop_type, "growth_phase": f.growth_phase,
-                       "village": f.village, "district": f.district, "regency": f.regency,
-                       "province": f.province, "area_ha": f.area_ha_polygon or f.manual_area_ha,
-                       "created_at": f.created_at} for f in rows]}
+    return {
+        "items": [
+            {
+                "id": f.id,
+                "name": f.name,
+                "crop_type": f.crop_type,
+                "growth_phase": f.growth_phase,
+                "village": f.village,
+                "district": f.district,
+                "regency": f.regency,
+                "province": f.province,
+                "area_ha": f.area_ha_polygon or f.manual_area_ha,
+                "created_at": f.created_at,
+            }
+            for f in rows
+        ]
+    }
 
 
 @router.get("/audit-logs")
-def audit_logs(action: str | None = None, actor_id: int | None = None, page: int = Query(1, ge=1, le=10000),
-               limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db),
-               admin: User = Depends(require_admin)):
+def audit_logs(
+    action: str | None = None,
+    actor_id: int | None = None,
+    page: int = Query(1, ge=1, le=10000),
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
     stmt = select(AuditLog).order_by(AuditLog.id.desc())
     if action:
         stmt = stmt.where(AuditLog.action == action)
     if actor_id is not None:
         stmt = stmt.where(AuditLog.actor_id == actor_id)
-    out = _page(db, stmt, page, limit, lambda a: {
-        "id": a.id, "actor_id": a.actor_id, "actor_username": None, "action": a.action, "entity": a.entity,
-        "entity_id": a.entity_id, "details": a.details, "ip": a.ip, "request_id": a.request_id,
-        "created_at": a.created_at})
+    out = _page(
+        db,
+        stmt,
+        page,
+        limit,
+        lambda a: {
+            "id": a.id,
+            "actor_id": a.actor_id,
+            "actor_username": None,
+            "action": a.action,
+            "entity": a.entity,
+            "entity_id": a.entity_id,
+            "details": a.details,
+            "ip": a.ip,
+            "request_id": a.request_id,
+            "created_at": a.created_at,
+        },
+    )
     ids = {i["actor_id"] for i in out["items"] if i["actor_id"] is not None}
     names = dict(db.execute(select(User.id, User.username).where(User.id.in_(ids))).all()) if ids else {}
     for i in out["items"]:
@@ -203,23 +303,27 @@ def _is_int(v: Any, lo: int = 1, hi: int | None = None) -> bool:
 def _tile_layers_ok(v: Any) -> bool:
     # a single layer {"url": ...} or named layers {"osm": {"url": ...}} as seeded
     layers = [v] if isinstance(v, dict) and "url" in v else (list(v.values()) if isinstance(v, dict) else [])
-    return bool(layers) and all(isinstance(x, dict) and isinstance(x.get("url"), str)
-                                and x["url"].startswith("https://") for x in layers)
+    return bool(layers) and all(
+        isinstance(x, dict) and isinstance(x.get("url"), str) and x["url"].startswith("https://") for x in layers
+    )
 
 
 def _bounded(spec: dict[str, tuple[int, int]]):
     """Exactly these keys, each an int within its (lo, hi)."""
-    return lambda v: isinstance(v, dict) and set(v) == set(spec) and all(
-        _is_int(v[k], lo, hi) for k, (lo, hi) in spec.items())
+    return lambda v: (
+        isinstance(v, dict) and set(v) == set(spec) and all(_is_int(v[k], lo, hi) for k, (lo, hi) in spec.items())
+    )
 
 
 LEGAL_KEYS = {"privacy_notice", "terms_of_use", "cookie_policy"}
 
 
 SETTING_RULES = {
-    "dashboard_alert_rules": lambda v: isinstance(v, dict) and set(v) == {
-        "damaged_pct_above", "damaged_pct_increase"} and all(
-        type(x) in (int, float) and 0 <= x <= 100 for x in v.values()),  # NaN/inf fail the range test
+    "dashboard_alert_rules": lambda v: (
+        isinstance(v, dict)
+        and set(v) == {"damaged_pct_above", "damaged_pct_increase"}
+        and all(type(x) in (int, float) and 0 <= x <= 100 for x in v.values())
+    ),  # NaN/inf fail the range test
     "lockout": _bounded({"max_failures": (1, 20), "window_minutes": (1, 1440), "lock_minutes": (1, 1440)}),
     "otp": _bounded({"ttl_seconds": (60, 900), "resend_seconds": (30, 600), "max_sends_per_hour": (1, 20)}),
     "trusted_device_days": lambda v: _is_int(v, 1, 90),
@@ -229,8 +333,11 @@ SETTING_RULES = {
     "default_tile_overlap_px": lambda v: _is_int(v, 0, 128),
     "maintenance_message": lambda v: v is None or isinstance(v, str),
     "map_tile_url": _tile_layers_ok,
-    "legal_versions": lambda v: isinstance(v, dict) and set(v) == LEGAL_KEYS and all(
-        isinstance(x, str) and 0 < len(x) <= 32 for x in v.values()),
+    "legal_versions": lambda v: (
+        isinstance(v, dict)
+        and set(v) == LEGAL_KEYS
+        and all(isinstance(x, str) and 0 < len(x) <= 32 for x in v.values())
+    ),
 }
 
 
@@ -252,13 +359,21 @@ class SettingIn(BaseModel):
 
 
 @router.put("/settings/{key}")
-def put_setting(key: str, body: SettingIn, request: Request, db: Session = Depends(get_db),
-                admin: User = Depends(require_admin)):
+def put_setting(
+    key: str, body: SettingIn, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
     row = _setting(db, key)
     rule = SETTING_RULES.get(key)
     if rule is None or not rule(body.value):
         raise ApiError(422, "Nilai pengaturan tidak valid", "setting_invalid")
-    audit(db, "setting_change", actor_id=admin.id, entity="app_setting", details={"key": key, "from": row.value, "to": body.value}, request=request)
+    audit(
+        db,
+        "setting_change",
+        actor_id=admin.id,
+        entity="app_setting",
+        details={"key": key, "from": row.value, "to": body.value},
+        request=request,
+    )
     row.value = body.value
     row.updated_by = admin.id
     db.commit()
@@ -266,15 +381,15 @@ def put_setting(key: str, body: SettingIn, request: Request, db: Session = Depen
 
 
 @router.put("/health-class-schemes/{scheme_id}/activate")
-def activate_scheme(scheme_id: int, request: Request, db: Session = Depends(get_db),
-                    admin: User = Depends(require_admin)):
+def activate_scheme(
+    scheme_id: int, request: Request, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
     scheme = db.get(HealthClassScheme, scheme_id)
     if scheme is None:
         raise ApiError(404, "Skema tidak ditemukan", "not_found")
     # partial unique index allows one active row: deactivate first, then activate
     db.execute(update(HealthClassScheme).where(HealthClassScheme.is_active).values(is_active=False))
     scheme.is_active = True
-    audit(db, "scheme_change", actor_id=admin.id, entity="health_class_scheme", entity_id=scheme.id,
-          request=request)
+    audit(db, "scheme_change", actor_id=admin.id, entity="health_class_scheme", entity_id=scheme.id, request=request)
     db.commit()
     return {"id": scheme.id, "code": scheme.code, "is_active": True}

@@ -17,14 +17,27 @@ def sender(monkeypatch):
 
 
 def farmer(**kw):
-    return {"user_type": "petani", "username": "Budi_01", "password": PASSWORD,
-            "full_name": "Budi", "age_confirmed": True, **kw}
+    return {
+        "user_type": "petani",
+        "username": "Budi_01",
+        "password": PASSWORD,
+        "full_name": "Budi",
+        "age_confirmed": True,
+        **kw,
+    }
 
 
 def mitra(**kw):
-    return {"user_type": "mitra_industri", "email": "PT.Maju@contoh.id", "phone": "0812-3456-7890",
-            "company_name": "PT Maju", "password": PASSWORD, "full_name": "Sari",
-            "age_confirmed": True, **kw}
+    return {
+        "user_type": "mitra_industri",
+        "email": "PT.Maju@contoh.id",
+        "phone": "0812-3456-7890",
+        "company_name": "PT Maju",
+        "password": PASSWORD,
+        "full_name": "Sari",
+        "age_confirmed": True,
+        **kw,
+    }
 
 
 def _codes(r):
@@ -41,8 +54,7 @@ def test_register_farmer_active_with_session(client, db):
     u = db.scalar(select(User).where(User.username == "budi_01"))
     assert u.status == "active" and u.user_type == "petani" and u.age_confirmed_at
     rows = db.scalars(select(Consent).where(Consent.user_id == u.id)).all()
-    assert {c.kind: c.document_version for c in rows} == {
-        "terms_of_use": "2026-12-07", "privacy_notice": "2026-12-07"}
+    assert {c.kind: c.document_version for c in rows} == {"terms_of_use": "2026-12-07", "privacy_notice": "2026-12-07"}
     assert db.scalar(select(AuditLog).where(AuditLog.action == "register", AuditLog.actor_id == u.id))
 
 
@@ -72,12 +84,15 @@ def test_register_mitra_pending_sends_code(client, db, sender):
     assert "Kode Sawahku" in sent["+6281234567890"]
     assert "http://localhost:8000/api/auth/verify-email?token=" in sent["PT.Maju@contoh.id"]
     assert {c.purpose for c in db.scalars(select(AuthCode).where(AuthCode.user_id == u.id))} == {
-        "verify_phone", "verify_email"}
+        "verify_phone",
+        "verify_email",
+    }
     assert db.scalar(select(Consent).where(Consent.user_id == u.id, Consent.kind == "terms_of_use"))
 
 
-@pytest.mark.parametrize("drop,code", [("email", "email_invalid"), ("phone", "phone_invalid"),
-                                       ("company_name", "company_name_required")])
+@pytest.mark.parametrize(
+    "drop,code", [("email", "email_invalid"), ("phone", "phone_invalid"), ("company_name", "company_name_required")]
+)
 def test_register_mitra_requires_company_email_phone(client, sender, drop, code):
     body = mitra()
     del body[drop]
@@ -118,8 +133,9 @@ def test_register_weak_password(client):
     r = client.post("/api/auth/register", json=farmer(password="abc"))
     assert r.status_code == 422 and r.json()["code"] == "validation_error"
     errs = [e for e in r.json()["errors"] if e["field"] == "password"]
-    assert {"password_too_short", "password_no_upper", "password_no_digit",
-            "password_no_symbol"} <= {e["code"] for e in errs}
+    assert {"password_too_short", "password_no_upper", "password_no_digit", "password_no_symbol"} <= {
+        e["code"] for e in errs
+    }
     assert all(e["detail"] for e in errs)
 
 
@@ -138,8 +154,9 @@ def test_register_duplicate_race_409(client, db, monkeypatch):
     assert client.post("/api/auth/register", json=farmer()).status_code == 201
     real = db.scalar
     # pre-check misses, as when a concurrent request commits between check and insert
-    monkeypatch.setattr(db, "scalar", lambda stmt, *a, **k: None if str(stmt).startswith("SELECT users.id")
-                        else real(stmt, *a, **k))
+    monkeypatch.setattr(
+        db, "scalar", lambda stmt, *a, **k: None if str(stmt).startswith("SELECT users.id") else real(stmt, *a, **k)
+    )
     r = client.post("/api/auth/register", json=farmer(full_name="Lain"))
     assert r.status_code == 409 and r.json()["code"] == "username_taken"
 
@@ -168,8 +185,15 @@ def test_register_non_sender_error_is_not_503(client, db, monkeypatch):
 
 
 def test_register_73_byte_password_422(client):
-    r = client.post("/api/auth/register", json={
-        "user_type": "petani", "username": "budi", "full_name": "Budi", "age_confirmed": True,
-        "password": "Aa1!" + "a" * 69})
+    r = client.post(
+        "/api/auth/register",
+        json={
+            "user_type": "petani",
+            "username": "budi",
+            "full_name": "Budi",
+            "age_confirmed": True,
+            "password": "Aa1!" + "a" * 69,
+        },
+    )
     assert r.status_code == 422
     assert "password_too_long" in [e["code"] for e in r.json()["errors"]]

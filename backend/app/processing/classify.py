@@ -37,8 +37,9 @@ class Breakdown:
 
 
 def scheme_classes(db: Session, scheme_id: int, lower_bounds: dict[str, float] | None = None) -> list[ClassDef]:
-    rows = db.scalars(select(HealthClass).where(HealthClass.scheme_id == scheme_id)
-                      .order_by(HealthClass.sort_order)).all()
+    rows = db.scalars(
+        select(HealthClass).where(HealthClass.scheme_id == scheme_id).order_by(HealthClass.sort_order)
+    ).all()
     out: list[ClassDef] = []
     for i, r in enumerate(rows):
         lo = -1.0 if i == len(rows) - 1 else float((lower_bounds or {}).get(r.code, r.ndvi_min))
@@ -58,16 +59,19 @@ def validate_lower_bounds(classes: list[ClassDef], lower_bounds: dict[str, float
             bad(f"Kelas '{code}' tidak dikenal.")
         if code == classes[-1].code:  # scheme_classes pins the lowest class at -1
             bad(f"Batas bawah kelas '{code}' selalu -1 dan tidak dapat diubah.")
-        if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
-                or not -1 <= value <= 1):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not -1 <= value <= 1
+        ):
             bad(f"Batas kelas '{code}' harus berada di antara -1 dan 1.")
     los = [float(lower_bounds.get(c.code, c.lo)) for c in classes]
     if any(a <= b for a, b in zip(los, los[1:])):
         bad("Batas bawah kelas harus menurun dari kelas tertinggi ke terendah.")
 
 
-def breakdown(ndvi: np.ndarray, valid: np.ndarray, classes: list[ClassDef],
-              total_area_ha: float | None) -> Breakdown:
+def breakdown(ndvi: np.ndarray, valid: np.ndarray, classes: list[ClassDef], total_area_ha: float | None) -> Breakdown:
     valid = valid & np.isfinite(ndvi)
     n_valid = int(valid.sum())
     if n_valid == 0:
@@ -80,10 +84,17 @@ def breakdown(ndvi: np.ndarray, valid: np.ndarray, classes: list[ClassDef],
         idx[hit] = i
         todo &= ~hit
     counts = [int((idx == i).sum()) for i in range(len(classes))]
-    rows = [{"class": c.code, "label": c.label, "color": c.color, "pixels": n,
-             "pct": round(n / n_valid * 100, 2),
-             "ha": None if total_area_ha is None else round(n / n_valid * total_area_ha, 4)}
-            for c, n in zip(classes, counts)]
+    rows = [
+        {
+            "class": c.code,
+            "label": c.label,
+            "color": c.color,
+            "pixels": n,
+            "pct": round(n / n_valid * 100, 2),
+            "ha": None if total_area_ha is None else round(n / n_valid * total_area_ha, 4),
+        }
+        for c, n in zip(classes, counts)
+    ]
     damaged = sum(n for c, n in zip(classes, counts) if c.is_damaged)
     vegetated = n_valid - sum(n for c, n in zip(classes, counts) if c.code == NON_VEG)
     vals = ndvi[valid]
@@ -91,6 +102,13 @@ def breakdown(ndvi: np.ndarray, valid: np.ndarray, classes: list[ClassDef],
         rows=rows,
         damaged_pct=round(damaged / vegetated * 100, 2) if vegetated else 0.0,
         damaged_ha=None if total_area_ha is None else round(damaged / n_valid * total_area_ha, 4),
-        stats={"mean": float(vals.mean()), "min": float(vals.min()), "max": float(vals.max()),
-               "std": float(vals.std())},
-        valid_pixels=n_valid, nodata_pixels=int(ndvi.size - n_valid), class_index=idx)
+        stats={
+            "mean": float(vals.mean()),
+            "min": float(vals.min()),
+            "max": float(vals.max()),
+            "std": float(vals.std()),
+        },
+        valid_pixels=n_valid,
+        nodata_pixels=int(ndvi.size - n_valid),
+        class_index=idx,
+    )

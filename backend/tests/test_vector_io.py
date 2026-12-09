@@ -1,4 +1,5 @@
 """M4.4: GeoJSON / KML / zipped SHP parsing (inputs built in memory)."""
+
 import io
 import json
 import struct
@@ -14,8 +15,10 @@ SQ = [(113.6, -8.3), (113.601, -8.3), (113.601, -8.301), (113.6, -8.301), (113.6
 
 
 def _gj(*geoms, names=None, **extra):
-    feats = [{"type": "Feature", "properties": {"name": names[i]} if names else {}, "geometry": g}
-             for i, g in enumerate(geoms)]
+    feats = [
+        {"type": "Feature", "properties": {"name": names[i]} if names else {}, "geometry": g}
+        for i, g in enumerate(geoms)
+    ]
     return json.dumps({"type": "FeatureCollection", "features": feats, **extra}).encode()
 
 
@@ -51,8 +54,16 @@ def test_import_rejects_out_of_range():
 
 
 def test_invalid_ring_repaired_or_rejected():
-    spike = [(113.6, -8.3), (113.601, -8.3), (113.601, -8.301), (113.6, -8.301), (113.6, -8.3),
-             (113.6, -8.3), (113.6, -8.2995), (113.6, -8.3)]
+    spike = [
+        (113.6, -8.3),
+        (113.601, -8.3),
+        (113.601, -8.301),
+        (113.6, -8.301),
+        (113.6, -8.3),
+        (113.6, -8.3),
+        (113.6, -8.2995),
+        (113.6, -8.3),
+    ]
     bow = [(113.6, -8.3), (113.601, -8.301), (113.601, -8.3), (113.6, -8.301), (113.6, -8.3)]
     a, b = parse_features("a.geojson", _gj(_poly(spike), _poly(bow)))[1]
     assert a.error_code is None and a.geom.geom_type == "Polygon" and a.geom.is_valid
@@ -103,7 +114,7 @@ def test_kml_multigeometry_multipart():
     assert parse_features("a.kml", kml.encode())[1][0].error_code == "multipart"
 
 
-@pytest.mark.parametrize("head", ['<!DOCTYPE kml [<!ENTITY x "y">]>', '<!doctype kml>'])
+@pytest.mark.parametrize("head", ['<!DOCTYPE kml [<!ENTITY x "y">]>', "<!doctype kml>"])
 def test_kml_doctype_rejected(head):
     with pytest.raises(ApiError) as e:
         parse_features("a.kml", (head + KML).encode())
@@ -157,8 +168,9 @@ def _cw(ring):  # clockwise in x/y
 
 def test_shp_polygon_with_hole():
     outer = _cw([(113.6, -8.3), (113.601, -8.3), (113.601, -8.301), (113.6, -8.301), (113.6, -8.3)])
-    hole = _cw([(113.6002, -8.3002), (113.6004, -8.3002), (113.6004, -8.3004), (113.6002, -8.3004),
-                (113.6002, -8.3002)])[::-1]
+    hole = _cw(
+        [(113.6002, -8.3002), (113.6004, -8.3002), (113.6004, -8.3004), (113.6002, -8.3004), (113.6002, -8.3002)]
+    )[::-1]
     src, feats = parse_features("a.zip", _shp_zip([[outer, hole]], names=["Sawah A"]))
     f = _only(feats)
     assert src == "shp" and f.name == "Sawah A" and len(f.geom.interiors) == 1
@@ -172,6 +184,7 @@ def test_shp_two_shells_multipart():
 
 def test_shp_utm_reprojected():
     from pyproj import CRS
+
     t = Transformer.from_crs(4326, 32749, always_xy=True)
     utm = _cw([t.transform(x, y) for x, y in SQ])
     wkt = CRS.from_epsg(32749).to_wkt()
@@ -214,13 +227,16 @@ def _zip(members):
     return buf.getvalue()
 
 
-@pytest.mark.parametrize("name,data", [
-    ("a.zip", _zip({"readme.txt": b"hi"})),
-    ("a.zip", _zip({"a.shp": b"x", "b.shp": b"y"})),
-    ("a.zip", b"not a zip"),
-    ("a.kmz", b"PK"),
-    ("a.txt", b"{}"),
-])
+@pytest.mark.parametrize(
+    "name,data",
+    [
+        ("a.zip", _zip({"readme.txt": b"hi"})),
+        ("a.zip", _zip({"a.shp": b"x", "b.shp": b"y"})),
+        ("a.zip", b"not a zip"),
+        ("a.kmz", b"PK"),
+        ("a.txt", b"{}"),
+    ],
+)
 def test_import_invalid_files(name, data):
     with pytest.raises(ApiError) as e:
         parse_features(name, data)
@@ -236,6 +252,7 @@ def test_import_zip_too_big_uncompressed():
 
 def test_zip_lying_header_capped_while_reading(monkeypatch):
     import app.processing.vector_io as v
+
     monkeypatch.setattr(v, "MAX_UNZIPPED", 1000)
     data = _zip({"a.shp": bytes(5000)})
     # forge declared sizes to 10 bytes (central directory and local header)
@@ -276,6 +293,7 @@ def test_nul_stripped_from_names():
 
 def test_finish_failure_is_per_feature(monkeypatch):
     import app.processing.vector_io as v
+
     real = v.make_valid
     calls = []
 
@@ -284,6 +302,7 @@ def test_finish_failure_is_per_feature(monkeypatch):
         if len(calls) == 1:
             raise RuntimeError("x")
         return real(g)
+
     monkeypatch.setattr(v, "make_valid", boom)
     a, b = parse_features("a.zip", _shp_zip([[_cw(SQ)], [_cw([(x + 0.01, y) for x, y in SQ])]]))[1]
     assert a.error_code == "invalid_geometry" and b.error_code is None

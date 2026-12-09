@@ -17,9 +17,16 @@ PASSWORD = "Rahasia#123"
 
 
 def _login(client, username):
-    r = client.post("/api/auth/register", json={
-        "user_type": "petani", "username": username, "password": PASSWORD,
-        "full_name": username, "age_confirmed": True})
+    r = client.post(
+        "/api/auth/register",
+        json={
+            "user_type": "petani",
+            "username": username,
+            "password": PASSWORD,
+            "full_name": username,
+            "age_confirmed": True,
+        },
+    )
     assert r.status_code == 201, r.text
     r = client.post("/api/auth/login", json={"username": username, "password": PASSWORD})
     client.cookies.clear()
@@ -40,8 +47,14 @@ def other(client):
 def admin(db):
     from app.services.sessions import create_session_token
 
-    u = User(username="admin1", full_name="Admin", password_hash="x", role="admin", status="active",
-             age_confirmed_at=datetime.now(UTC))
+    u = User(
+        username="admin1",
+        full_name="Admin",
+        password_hash="x",
+        role="admin",
+        status="active",
+        age_confirmed_at=datetime.now(UTC),
+    )
     db.add(u)
     db.flush()
     return {"Authorization": "Bearer " + create_session_token(u)}
@@ -54,8 +67,7 @@ def _jpeg(color=(10, 120, 30), size=(8, 8)) -> bytes:
 
 
 def _post(client, headers, data: bytes, name="foto.jpg", **form):
-    return client.post("/api/images/upload", headers=headers, data=form,
-                       files={"file": (name, data, "image/jpeg")})
+    return client.post("/api/images/upload", headers=headers, data=form, files={"file": (name, data, "image/jpeg")})
 
 
 def _sample_gps():
@@ -158,9 +170,14 @@ def test_image_file_owner_only(client, auth, other, admin, db):
     assert client.get(url, headers=auth).status_code == 200
     r = client.get(url, headers=admin)
     assert r.status_code == 200
-    assert db.scalar(select(func.count()).select_from(AuditLog)
-                     .where(AuditLog.action == "admin_view", AuditLog.entity == "image",
-                            AuditLog.entity_id == img["id"])) == 1
+    assert (
+        db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.action == "admin_view", AuditLog.entity == "image", AuditLog.entity_id == img["id"])
+        )
+        == 1
+    )
     assert client.patch(f"/api/images/{img['id']}", json={"field_id": None}, headers=admin).status_code == 403
     assert client.get("/api/images/999999/file", headers=auth).status_code == 404
 

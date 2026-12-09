@@ -36,18 +36,26 @@ def group_for_member(db: Session, group_id: int, user: User, request: Request | 
 
 
 def _member_out(m: FarmerGroupMember, u: User) -> MemberOut:
-    return MemberOut(user_id=u.id, username=u.username, full_name=u.full_name, nickname=u.nickname,
-                     group_role=m.group_role, joined_at=m.joined_at)
+    return MemberOut(
+        user_id=u.id,
+        username=u.username,
+        full_name=u.full_name,
+        nickname=u.nickname,
+        group_role=m.group_role,
+        joined_at=m.joined_at,
+    )
 
 
 @router.get("/mine", response_model=list[MyGroupOut])
 def my_groups(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     mine = select(FarmerGroupMember.group_id).where(FarmerGroupMember.user_id == current_user.id)
     groups = db.scalars(select(FarmerGroup).where(FarmerGroup.id.in_(mine)).order_by(FarmerGroup.id)).all()
-    rows = db.execute(select(FarmerGroupMember, User).join(User, User.id == FarmerGroupMember.user_id)
-                      .where(FarmerGroupMember.group_id.in_([g.id for g in groups]),
-                             User.deleted_at.is_(None))
-                      .order_by(FarmerGroupMember.joined_at, User.id)).all()
+    rows = db.execute(
+        select(FarmerGroupMember, User)
+        .join(User, User.id == FarmerGroupMember.user_id)
+        .where(FarmerGroupMember.group_id.in_([g.id for g in groups]), User.deleted_at.is_(None))
+        .order_by(FarmerGroupMember.joined_at, User.id)
+    ).all()
     by_group: dict[int, list[MemberOut]] = {}
     for m, u in rows:
         by_group.setdefault(m.group_id, []).append(_member_out(m, u))
@@ -55,15 +63,21 @@ def my_groups(current_user: User = Depends(get_current_user), db: Session = Depe
     for g in groups:
         members = by_group.get(g.id, [])
         role = next(x.group_role for x in members if x.user_id == current_user.id)
-        out.append(MyGroupOut(id=g.id, name=g.name, regency=g.regency, village=g.village,
-                              my_role=role, members=members))
+        out.append(
+            MyGroupOut(id=g.id, name=g.name, regency=g.regency, village=g.village, my_role=role, members=members)
+        )
     return out
 
 
 @router.post("", response_model=GroupOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit("10/hour", key_func=user_key)
-def create_group(request: Request, response: Response, body: GroupCreate,
-                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_group(
+    request: Request,
+    response: Response,
+    body: GroupCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     g = FarmerGroup(name=body.name, regency=body.regency, village=body.village, created_by=current_user.id)
     db.add(g)
     db.flush()
@@ -86,8 +100,14 @@ def _require_leader(db: Session, group_id: int, user: User, *, refresh: bool = F
 
 @router.post("/{group_id}/members", response_model=MemberOut, status_code=status.HTTP_201_CREATED)
 @limiter.limit("30/hour", key_func=user_key)
-def add_member(request: Request, response: Response, group_id: int, body: MemberAdd,
-               current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def add_member(
+    request: Request,
+    response: Response,
+    group_id: int,
+    body: MemberAdd,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     _require_leader(db, group_id, current_user)
     target = db.scalar(select(User).where(User.username == body.username, User.deleted_at.is_(None)))
     if target is None:
@@ -97,16 +117,28 @@ def add_member(request: Request, response: Response, group_id: int, body: Member
     m = FarmerGroupMember(group_id=group_id, user_id=target.id, group_role=body.group_role)
     db.add(m)
     db.flush()
-    audit(db, "group_member_add", actor_id=current_user.id, entity="farmer_group", entity_id=group_id,
-          details={"user_id": target.id, "group_role": body.group_role}, request=request)
+    audit(
+        db,
+        "group_member_add",
+        actor_id=current_user.id,
+        entity="farmer_group",
+        entity_id=group_id,
+        details={"user_id": target.id, "group_role": body.group_role},
+        request=request,
+    )
     db.commit()
     db.refresh(m)
     return _member_out(m, target)
 
 
 @router.delete("/{group_id}/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_member(request: Request, group_id: int, user_id: int,
-                  current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def remove_member(
+    request: Request,
+    group_id: int,
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     if user_id == current_user.id:
         if db.get(FarmerGroupMember, (group_id, user_id)) is None:
             raise _not_found()
@@ -120,15 +152,29 @@ def remove_member(request: Request, group_id: int, user_id: int,
         raise ApiError(404, "Anggota tidak ditemukan", "not_found")
     db.refresh(m)
     if m.group_role == "leader":
-        leaders = db.scalars(select(FarmerGroupMember.user_id).join(User, User.id == FarmerGroupMember.user_id)
-                             .where(FarmerGroupMember.group_id == group_id,
-                                    FarmerGroupMember.group_role == "leader", User.deleted_at.is_(None))).all()
+        leaders = db.scalars(
+            select(FarmerGroupMember.user_id)
+            .join(User, User.id == FarmerGroupMember.user_id)
+            .where(
+                FarmerGroupMember.group_id == group_id,
+                FarmerGroupMember.group_role == "leader",
+                User.deleted_at.is_(None),
+            )
+        ).all()
         if len(leaders) <= 1:
             raise ApiError(409, "Kelompok harus memiliki minimal satu ketua.", "last_leader")
-    db.execute(update(Field).where(Field.owner_id == user_id, Field.farmer_group_id == group_id)
-               .values(farmer_group_id=None))
+    db.execute(
+        update(Field).where(Field.owner_id == user_id, Field.farmer_group_id == group_id).values(farmer_group_id=None)
+    )
     db.delete(m)
-    audit(db, "group_member_remove", actor_id=current_user.id, entity="farmer_group", entity_id=group_id,
-          details={"user_id": user_id}, request=request)
+    audit(
+        db,
+        "group_member_remove",
+        actor_id=current_user.id,
+        entity="farmer_group",
+        entity_id=group_id,
+        details={"user_id": user_id},
+        request=request,
+    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

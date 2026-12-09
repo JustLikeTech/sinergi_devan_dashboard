@@ -1,4 +1,5 @@
 """M4.8: drift per field on aligned rasters."""
+
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -33,8 +34,17 @@ def _photos(client, db, user, me, tmp_path, field, days):
 
 
 def _geo_tif(path, lng, lat, n=200, px=0.0001):
-    with rasterio.open(path, "w", driver="GTiff", height=n, width=n, count=1, dtype="float32", crs="EPSG:4326",
-                       transform=from_origin(lng, lat, px, px)) as ds:
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=n,
+        width=n,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(lng, lat, px, px),
+    ) as ds:
         ds.write(np.tile(np.linspace(0.9, -0.9, n, dtype=np.float32), (n, 1)), 1)
 
 
@@ -53,8 +63,15 @@ def _orthos(client, db, user, me, tmp_path, field, patch=False, lng1=110.4, wgs=
                 arr = ds.read(1)
                 arr[20:30, 20:30] = -0.8
                 ds.write(arr, 1)
-        o = OrthoMosaic(owner_id=user.id, kind="ndvi_real", storage_path=f"o{i}.tif", original_filename="n.tif",
-                        size_bytes=1, sha256=str(i) * 64, captured_at=T0 + timedelta(days=i))
+        o = OrthoMosaic(
+            owner_id=user.id,
+            kind="ndvi_real",
+            storage_path=f"o{i}.tif",
+            original_filename="n.tif",
+            size_bytes=1,
+            sha256=str(i) * 64,
+            captured_at=T0 + timedelta(days=i),
+        )
         db.add(o)
         db.flush()
         a = queue_analysis(db, user, ortho=o, ndvi_source="real_multispectral", field_id=field.id)
@@ -168,7 +185,10 @@ def test_drift_defaults_two_newest(client, db, user, me, tmp_path, fake_generato
     assert r.json()["detail"] == "Butuh minimal dua analisis selesai untuk lahan ini."
     a, b = _photos(client, db, user, me, tmp_path, f, [1, 9])  # capture order, not creation order
     j = _drift(client, me, f.id).json()
-    assert (j["from_analysis_id"], j["to_analysis_id"]) == (only[0], b) and a not in (j["from_analysis_id"], j["to_analysis_id"])
+    assert (j["from_analysis_id"], j["to_analysis_id"]) == (only[0], b) and a not in (
+        j["from_analysis_id"],
+        j["to_analysis_id"],
+    )
 
 
 def test_drift_admin_audited(client, db, user, me, admin, tmp_path, fake_generator):  # noqa: F811
@@ -180,8 +200,8 @@ def test_drift_admin_audited(client, db, user, me, admin, tmp_path, fake_generat
 
 def test_drift_no_existence_oracle(client, db, user, me, tmp_path, fake_generator):
     f, g = _field(db, user), _field(db, user)
-    a, = _photos(client, db, user, me, tmp_path, f, [0])
-    c, = _photos(client, db, user, me, tmp_path, g, [1])
+    (a,) = _photos(client, db, user, me, tmp_path, f, [0])
+    (c,) = _photos(client, db, user, me, tmp_path, g, [1])
     assert _drift(client, me, f.id, a, c).json()["code"] == "not_same_field"
     assert _drift(client, me, f.id, a, 999999).json()["code"] == "not_found"
 

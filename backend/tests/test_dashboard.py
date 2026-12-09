@@ -1,4 +1,5 @@
 """M4.11: dashboard overview, map, alerts and group summary."""
+
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -11,25 +12,45 @@ SEHAT, RUSAK = "#91cf60", "#d73027"
 
 
 def _rows(sehat, rusak, ha):
-    return [{"class": "sehat", "label": "Sehat", "color": SEHAT, "pct": sehat, "ha": round(ha * sehat / 100, 4)},
-            {"class": "rusak", "label": "Rusak", "color": RUSAK, "pct": rusak, "ha": round(ha * rusak / 100, 4)}]
+    return [
+        {"class": "sehat", "label": "Sehat", "color": SEHAT, "pct": sehat, "ha": round(ha * sehat / 100, 4)},
+        {"class": "rusak", "label": "Rusak", "color": RUSAK, "pct": rusak, "ha": round(ha * rusak / 100, 4)},
+    ]
 
 
 def _an(db, field_id, day, damaged, rows=None, source="synthetic_pix2pix", latest=True, overlay=False):
     f = db.get(Field, field_id)
     s = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
-    img = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
-                mime_type="image/jpeg", size_bytes=10, sha256=f"{f.id:032x}{day:032x}{source[:3]}".ljust(64, "0")[:64],
-                metadata_status="complete", captured_at=datetime(2026, 1, day, tzinfo=UTC))
+    img = Image(
+        uploader_id=f.owner_id,
+        field_id=f.id,
+        storage_path="u/1.jpg",
+        original_filename="1.jpg",
+        mime_type="image/jpeg",
+        size_bytes=10,
+        sha256=f"{f.id:032x}{day:032x}{source[:3]}".ljust(64, "0")[:64],
+        metadata_status="complete",
+        captured_at=datetime(2026, 1, day, tzinfo=UTC),
+    )
     db.add(img)
     db.flush()
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == source.removeprefix("synthetic_")))
-    a = NdviAnalysis(model_version_id=mv.id if source.startswith("synth") else None, requested_by=f.owner_id,
-                     field_id=f.id, image_id=img.id, ndvi_source=source, scheme_id=s.id, status="completed",
-                     queued_at=datetime(2026, 2, day, tzinfo=UTC), finished_at=datetime.now(UTC),
-                     ndvi_mean=0.5, damaged_pct=damaged, damaged_ha=0.1,
-                     class_breakdown=rows or _rows(100 - damaged, damaged, 1.0),
-                     overlay_png_path=f"analyses/{day}/overlay-v1.png" if overlay else None)
+    a = NdviAnalysis(
+        model_version_id=mv.id if source.startswith("synth") else None,
+        requested_by=f.owner_id,
+        field_id=f.id,
+        image_id=img.id,
+        ndvi_source=source,
+        scheme_id=s.id,
+        status="completed",
+        queued_at=datetime(2026, 2, day, tzinfo=UTC),
+        finished_at=datetime.now(UTC),
+        ndvi_mean=0.5,
+        damaged_pct=damaged,
+        damaged_ha=0.1,
+        class_breakdown=rows or _rows(100 - damaged, damaged, 1.0),
+        overlay_png_path=f"analyses/{day}/overlay-v1.png" if overlay else None,
+    )
     db.add(a)
     db.flush()
     if latest and source != "synthetic_cyclegan":
@@ -62,7 +83,8 @@ def test_alert_rules(client, auth, db):
     items = client.get("/api/dashboard/alerts", headers=auth).json()["items"]
     assert [(i["kind"], i["field_id"], i["message"]) for i in items] == [
         ("damaged_high", b, "Rusak 30,0% dari luas tanam: periksa petak Petak B"),
-        ("damaged_increase", c, "Rusak naik lebih dari 10% sejak foto terakhir: periksa petak Petak C")]
+        ("damaged_increase", c, "Rusak naik lebih dari 10% sejak foto terakhir: periksa petak Petak C"),
+    ]
     assert items[0]["link"] == {"field_id": b, "analysis_id": items[0]["analysis_id"]}
     db.get(AppSetting, "dashboard_alert_rules").value = {"damaged_pct_above": 40, "damaged_pct_increase": 50}
     db.flush()
@@ -123,6 +145,7 @@ def test_group_summary_members_only(client, auth, other, admin, db):
     n = db.scalar(select(AuditLog).where(AuditLog.action == "admin_view", AuditLog.entity == "farmer_group"))
     assert n is not None
     from tests.test_images import _login
+
     stranger = _login(client, "petani3")
     r = client.get(f"/api/dashboard/group/{g}", headers=stranger)
     assert r.status_code == 404 and r.json()["code"] == "not_found"
@@ -133,15 +156,34 @@ def _undated(db, field_id, sha, queued_day, finished, damaged, image=None):
     f = db.get(Field, field_id)
     s = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
     if image is None:
-        image = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
-                      mime_type="image/jpeg", size_bytes=10, sha256=sha.ljust(64, "0"), metadata_status="complete")
+        image = Image(
+            uploader_id=f.owner_id,
+            field_id=f.id,
+            storage_path="u/1.jpg",
+            original_filename="1.jpg",
+            mime_type="image/jpeg",
+            size_bytes=10,
+            sha256=sha.ljust(64, "0"),
+            metadata_status="complete",
+        )
         db.add(image)
         db.flush()
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix"))
-    a = NdviAnalysis(model_version_id=mv.id, requested_by=f.owner_id, field_id=f.id, image_id=image.id,
-                     ndvi_source="synthetic_pix2pix", scheme_id=s.id, status="completed", ndvi_mean=0.5,
-                     queued_at=datetime(2026, 2, queued_day, tzinfo=UTC), finished_at=finished,
-                     damaged_pct=damaged, damaged_ha=0.1, class_breakdown=_rows(100 - damaged, damaged, 1.0))
+    a = NdviAnalysis(
+        model_version_id=mv.id,
+        requested_by=f.owner_id,
+        field_id=f.id,
+        image_id=image.id,
+        ndvi_source="synthetic_pix2pix",
+        scheme_id=s.id,
+        status="completed",
+        ndvi_mean=0.5,
+        queued_at=datetime(2026, 2, queued_day, tzinfo=UTC),
+        finished_at=finished,
+        damaged_pct=damaged,
+        damaged_ha=0.1,
+        class_breakdown=_rows(100 - damaged, damaged, 1.0),
+    )
     db.add(a)
     db.flush()
     return a
