@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.models import AuditLog, Field, HealthClassScheme, User
+from app.models import AuditLog, Field, HealthClassScheme, Image, NdviAnalysis, User
 from app.security import hash_password
 from app.services.sessions import create_session_token
 
@@ -181,7 +181,8 @@ def test_activate_scheme_single_active(client, db, admin):
     assert client.put("/api/admin/health-class-schemes/999999/activate", headers=_h(admin)).status_code == 404
 
 
-ROUTES = [("get", "/api/admin/users"), ("patch", "/api/admin/users/1"), ("get", "/api/admin/users/1/fields"),
+ROUTES = [("get", "/api/admin/users"), ("get", "/api/admin/users/1"), ("get", "/api/admin/users/1/analyses"),
+          ("get", "/api/admin/health-class-schemes"), ("get", "/api/admin/reports/summary"), ("patch", "/api/admin/users/1"), ("get", "/api/admin/users/1/fields"),
           ("post", "/api/admin/users/1/password-reset"), ("get", "/api/admin/audit-logs"),
           ("get", "/api/admin/settings/max_upload_mb"), ("put", "/api/admin/settings/max_upload_mb"),
           ("put", "/api/admin/health-class-schemes/1/activate")]
@@ -203,3 +204,101 @@ def test_restore_suspended_unverified_mitra_goes_pending(client, db, admin):
               email="b@pt.id", phone="+6282222222222", phone_verified_at=datetime.now(timezone.utc))
     client.patch(f"/api/admin/users/{v.id}", json={"status": "active"}, headers=_h(admin))
     assert db.get(User, v.id).status == "active"
+
+
+def _analysis(db, user, queued_at, status="completed", n=[0]):
+    n[0] += 1
+    img = Image(uploader_id=user.id, storage_path=f"u/{n[0]}.jpg", original_filename=f"{n[0]}.jpg",
+                mime_type="image/jpeg", size_bytes=10, sha256=f"{n[0]:064x}", metadata_status="complete")
+    db.add(img)
+    db.flush()
+    scheme = db.scalar(select(HealthClassScheme).where(HealthClassScheme.is_active))
+    a = NdviAnalysis(requested_by=user.id, image_id=img.id, ndvi_source="real_multispectral",
+                     scheme_id=scheme.id, status=status, queued_at=queued_at)
+    db.add(a)
+    db.flush()
+    return a
+
+
+def test_list_users_role_filter(client, db, admin, farmer):
+    h = _h(admin)
+    items = client.get("/api/admin/users?role=admin", headers=h).json()["items"]
+    assert items and all(u["role"] == "admin" for u in items) and "admin1" in [u["username"] for u in items]
+    assert all(u["role"] != "admin" for u in client.get("/api/admin/users?role=user", headers=h).json()["items"])
+    assert client.get("/api/admin/users?role=boss", headers=h).status_code == 422
+
+
+def test_admin_user_detail_not_audited(client, db, admin, farmer):
+    before = len(_actions(db, "admin_view"))
+    r = client.get(f"/api/admin/users/{farmer.id}", headers=_h(admin))
+    assert r.status_code == 200 and "password_hash" not in r.text
+    assert set(r.json()) == set(client.get("/api/admin/users", headers=_h(admin)).json()["items"][0])
+    assert len(_actions(db, "admin_view")) == before
+    r = client.get("/api/admin/users/999999", headers=_h(admin))
+    assert (r.status_code, r.json()["code"]) == (404, "not_found")
+
+
+def test_admin_user_analyses_audited(client, db, admin, farmer):
+    from app.api.analyses import _list_item
+
+    other = _user(db, username="siti")
+    t0 = datetime.now(timezone.utc) - timedelta(days=1)
+    a0, a1, a2 = (_analysis(db, farmer, t0 + timedelta(hours=i)) for i in range(3))
+    _analysis(db, other, t0)
+    h = _h(admin)
+    r = client.get(f"/api/admin/users/{farmer.id}/analyses?limit=2", headers=h)
+    body = r.json()
+    assert r.status_code == 200 and body["total"] == 3 and [i["id"] for i in body["items"]] == [a2.id, a1.id]
+    assert set(body["items"][0]) == set(_list_item(a2))
+    assert [i["id"] for i in client.get(f"/api/admin/users/{farmer.id}/analyses?limit=2&page=2",
+                                        headers=h).json()["items"]] == [a0.id]
+    rows = [a for a in _actions(db, "admin_view") if a.entity == "user"]
+    assert [(a.entity_id, a.details) for a in sorted(rows, key=lambda a: a.id)] == [
+        (farmer.id, {"view": "analyses", "page": 1}), (farmer.id, {"view": "analyses", "page": 2})]
+    assert client.get(f"/api/admin/users/{farmer.id}/analyses?limit=101", headers=h).status_code == 422
+    assert client.get("/api/admin/users/999999/analyses", headers=h).status_code == 404
+
+
+def test_admin_health_class_schemes(client, admin):
+    r = client.get("/api/admin/health-class-schemes", headers=_h(admin))
+    by = {s["code"]: s for s in r.json()}
+    assert r.status_code == 200 and len(by) == 2
+    v45, th = by["model_v4_5"], by["thesis_4"]
+    assert v45["is_active"] is True and len(v45["classes"]) == 5 and not th["is_active"] and len(th["classes"]) == 4
+    assert [c["sort_order"] for c in v45["classes"]] == sorted(c["sort_order"] for c in v45["classes"])
+    assert v45["classes"][0] == client.get("/api/health-classes").json()["classes"][0]
+
+
+def test_reports_summary_aggregates_only(client, db, admin, farmer):
+    now = datetime.now(timezone.utc)
+    s = _user(db, username="siti", status="suspended")
+    _user(db, username="mitra1", user_type="mitra_industri", status="pending", company_name="PT A",
+          email="a@pt.id", phone="+6281111111111")
+    _user(db, username="gone", deleted_at=now)
+    db.add_all([Field(owner_id=farmer.id, name="A"), Field(owner_id=farmer.id, name="B", deleted_at=now)])
+    _analysis(db, farmer, now)
+    _analysis(db, farmer, now - timedelta(days=8))
+    _analysis(db, s, now, status="failed")
+    db.add_all([AuditLog(actor_id=farmer.id, action="delete_request", entity="user", entity_id=farmer.id)
+                for _ in range(2)])
+    db.flush()
+    before = db.scalar(select(func.count()).select_from(AuditLog))
+    r = client.get("/api/admin/reports/summary", headers=_h(admin))
+    assert r.status_code == 200
+    b = r.json()
+    assert b["users"] == {"total": 4, "admins": 1, "by_status": {"pending": 1, "active": 2, "suspended": 1},
+                          "by_type": {"petani": 3, "kelompok_tani": 0, "mitra_industri": 1}}
+    assert b["fields"] == 1 and b["delete_requests"] == 1
+    assert b["analyses"] == {"by_status": {"queued": 0, "running": 0, "completed": 2, "completed_pct_only": 0,
+                                           "failed": 1}, "last_7_days": 2}
+    assert db.scalar(select(func.count()).select_from(AuditLog)) == before
+    assert "budi" not in r.text and "siti" not in r.text
+
+
+def test_audit_log_actor_username(client, db, admin, farmer):
+    client.patch(f"/api/admin/users/{farmer.id}", json={"status": "suspended"}, headers=_h(admin))
+    db.add(AuditLog(actor_id=None, action="login_failed"))
+    db.flush()
+    items = client.get("/api/admin/audit-logs?limit=100", headers=_h(admin)).json()["items"]
+    assert next(i for i in items if i["action"] == "status_change")["actor_username"] == "admin1"
+    assert next(i for i in items if i["action"] == "login_failed")["actor_username"] is None

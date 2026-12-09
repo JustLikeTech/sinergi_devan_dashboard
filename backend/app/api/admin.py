@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.errors import ApiError
-from app.models import AppSetting, AuditLog, AuthCode, Field, HealthClassScheme, User
+from app.api.analyses import _list_item
+from app.api.reference import class_row
+from app.models import AppSetting, AuditLog, AuthCode, Field, HealthClassScheme, NdviAnalysis, User
 from app.services.audit import audit, client_ip
 from app.services.codes import issue_code_row
 from app.services.sessions import require_admin, revoke_user_access
@@ -51,6 +53,7 @@ def _user_row(u: User) -> dict:
 
 @router.get("/users")
 def list_users(status: str | None = None, user_type: str | None = None, q: str | None = None,
+               role: Literal["user", "admin"] | None = None,
                page: int = Query(1, ge=1, le=10000), limit: int = Query(20, ge=1, le=100),
                db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     stmt = select(User).where(User.deleted_at.is_(None)).order_by(User.id)
@@ -58,6 +61,8 @@ def list_users(status: str | None = None, user_type: str | None = None, q: str |
         stmt = stmt.where(User.status == status)
     if user_type:
         stmt = stmt.where(User.user_type == user_type)
+    if role:
+        stmt = stmt.where(User.role == role)
     if q:
         like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         stmt = stmt.where(or_(*(c.ilike(like, escape="\\") for c in (User.username, User.full_name, User.email))))
@@ -101,6 +106,61 @@ def update_user(user_id: int, body: UserPatch, request: Request, db: Session = D
     return _user_row(target)
 
 
+@router.get("/users/{user_id}")
+def get_user(user_id: int, db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    return _user_row(_target(db, user_id))  # account row only, like the list: not audited
+
+
+@router.get("/users/{user_id}/analyses")
+def user_analyses(user_id: int, request: Request, page: int = Query(1, ge=1, le=10000),
+                  limit: int = Query(10, ge=1, le=100), db: Session = Depends(get_db),
+                  admin: User = Depends(require_admin)):
+    """Baca saja; setiap halaman dicatat sebagai admin_view."""
+    target = _target(db, user_id)
+    stmt = select(NdviAnalysis).where(NdviAnalysis.requested_by == target.id).order_by(
+        NdviAnalysis.queued_at.desc(), NdviAnalysis.id.desc())
+    out = _page(db, stmt, page, limit, _list_item)
+    audit(db, "admin_view", actor_id=admin.id, entity="user", entity_id=target.id,
+          details={"view": "analyses", "page": page}, request=request)
+    db.commit()
+    return out
+
+
+@router.get("/health-class-schemes")
+def list_schemes(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    rows = db.scalars(select(HealthClassScheme).options(selectinload(HealthClassScheme.classes))
+                      .order_by(HealthClassScheme.id)).all()
+    return [{"id": s.id, "code": s.code, "name": s.name, "is_active": s.is_active,
+             "classes": [class_row(c) for c in sorted(s.classes, key=lambda c: c.sort_order)]} for s in rows]
+
+
+def _counts(db: Session, col, keys, *where) -> dict:
+    out = dict.fromkeys(keys, 0)
+    out.update(dict(db.execute(select(col, func.count()).where(*where).group_by(col)).all()))
+    return out
+
+
+@router.get("/reports/summary")
+def reports_summary(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
+    """Hanya hitungan agregat; tidak ada data individu, jadi tidak dicatat."""
+    live = User.deleted_at.is_(None)
+    week = datetime.now(timezone.utc) - timedelta(days=7)
+    return {
+        "users": {"total": db.scalar(select(func.count()).select_from(User).where(live)),
+                  "admins": db.scalar(select(func.count()).select_from(User).where(live, User.role == "admin")),
+                  "by_status": _counts(db, User.status, ("pending", "active", "suspended"), live),
+                  "by_type": _counts(db, User.user_type, ("petani", "kelompok_tani", "mitra_industri"), live)},
+        "fields": db.scalar(select(func.count()).select_from(Field).where(Field.deleted_at.is_(None))),
+        "analyses": {"by_status": _counts(db, NdviAnalysis.status, (
+            "queued", "running", "completed", "completed_pct_only", "failed")),
+                     "last_7_days": db.scalar(select(func.count()).select_from(NdviAnalysis)
+                                              .where(NdviAnalysis.queued_at >= week))},
+        "delete_requests": db.scalar(
+            select(func.count(func.distinct(AuditLog.entity_id))).join(User, User.id == AuditLog.entity_id)
+            .where(AuditLog.action == "delete_request", live)),
+    }
+
+
 @router.get("/users/{user_id}/fields")
 def user_fields(user_id: int, request: Request, db: Session = Depends(get_db),
                 admin: User = Depends(require_admin)):
@@ -125,9 +185,15 @@ def audit_logs(action: str | None = None, actor_id: int | None = None, page: int
         stmt = stmt.where(AuditLog.action == action)
     if actor_id is not None:
         stmt = stmt.where(AuditLog.actor_id == actor_id)
-    return _page(db, stmt, page, limit, lambda a: {
-        "id": a.id, "actor_id": a.actor_id, "action": a.action, "entity": a.entity, "entity_id": a.entity_id,
-        "details": a.details, "ip": a.ip, "request_id": a.request_id, "created_at": a.created_at})
+    out = _page(db, stmt, page, limit, lambda a: {
+        "id": a.id, "actor_id": a.actor_id, "actor_username": None, "action": a.action, "entity": a.entity,
+        "entity_id": a.entity_id, "details": a.details, "ip": a.ip, "request_id": a.request_id,
+        "created_at": a.created_at})
+    ids = {i["actor_id"] for i in out["items"] if i["actor_id"] is not None}
+    names = dict(db.execute(select(User.id, User.username).where(User.id.in_(ids))).all()) if ids else {}
+    for i in out["items"]:
+        i["actor_username"] = names.get(i["actor_id"])
+    return out
 
 
 def _is_int(v: Any, lo: int = 1, hi: int | None = None) -> bool:
