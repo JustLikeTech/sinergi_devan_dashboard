@@ -14,7 +14,11 @@ PASSWORD = "Rahasia#123"
 NEW = "BaruSekali#456"
 PHONE = "+6281111111111"
 EMAIL = "Ops@Pabrik.id"
-NO_CONTACT = "Hubungi admin atau ketua kelompok tani untuk mengatur ulang kata sandi."
+FORGOT_DETAIL = (
+    "Bila akun ditemukan dan memiliki WhatsApp atau email yang sudah diverifikasi, kode atau tautan atur ulang sudah "
+    "dikirim. Akun tanpa WhatsApp atau email: hubungi admin atau ketua kelompok tani."
+)
+UNIFORM = {"sent": "maybe", "detail": FORGOT_DETAIL}
 
 
 @pytest.fixture
@@ -82,13 +86,24 @@ def test_forgot_password_same_answer_for_unknown_user(client, sender, farmer):
     a = _forgot(client, "budi")  # farmer without verified contact
     b = _forgot(client, "tidakada")
     assert a.status_code == b.status_code == 200
-    assert a.json() == b.json() == {"sent": None, "detail": NO_CONTACT}
+    assert a.json() == b.json() == UNIFORM
     assert sender.sent == []
+
+
+@pytest.mark.parametrize("ident", ["tidakada", "budi", "mitra@example.com", "ops", EMAIL])
+def test_forgot_same_answer_for_every_identifier(client, sender, farmer, mitra, ident):
+    r = _forgot(client, ident)
+    assert r.status_code == 200 and r.json() == UNIFORM
+
+
+def test_forgot_still_sends_to_verified_contact(client, sender, mitra):
+    _forgot(client, "ops")
+    assert _code(sender, PHONE)
 
 
 def test_reset_by_whatsapp_code(client, db, sender, mitra):
     r = _forgot(client, EMAIL)
-    assert r.status_code == 200 and r.json() == {"sent": "whatsapp", "masked": "0811 •••• 1111"}
+    assert r.status_code == 200 and r.json() == UNIFORM
     code = _code(sender, PHONE)
     assert _reset(client, EMAIL, code="000000" if code != "000000" else "111111").status_code == 400
     r = _reset(client, EMAIL, code=code)
@@ -106,7 +121,7 @@ def SESSION_NOT_SET(r):
 
 def test_reset_by_email_link(client, sender, mitra):
     r = _forgot(client, "ops", channel="email")
-    assert r.json() == {"sent": "email", "masked": "O•••@Pabrik.id"}
+    assert r.json() == UNIFORM
     text = sender.sent[-1][1]
     assert "/reset-password?token=" in text
     token = re.search(r"token=([\w-]+)", text).group(1)
@@ -228,4 +243,4 @@ def test_admin_code_for_other_user_rejected(client, db, farmer):
 def test_unverified_phone_gets_generic_answer(client, db, sender):
     _user(db, username="rina", phone=PHONE)
     r = _forgot(client, "rina")
-    assert r.json() == {"sent": None, "detail": NO_CONTACT} and sender.sent == []
+    assert r.json() == UNIFORM and sender.sent == []

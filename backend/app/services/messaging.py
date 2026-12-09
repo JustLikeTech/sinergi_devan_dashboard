@@ -44,8 +44,10 @@ class SmtpEmailSender:
         msg = EmailMessage()
         msg["From"], msg["To"], msg["Subject"] = s.smtp_from or s.smtp_user, destination, "Sawahku"
         msg.set_content(text)
-        with smtplib.SMTP(s.smtp_host, s.smtp_port or 25) as smtp:
-            if s.smtp_port == 587:
+        port = s.smtp_port or 25
+        client = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
+        with client(s.smtp_host, port) as smtp:
+            if port == 587:
                 smtp.starttls()
             if s.smtp_user:
                 smtp.login(s.smtp_user, s.smtp_password or "")

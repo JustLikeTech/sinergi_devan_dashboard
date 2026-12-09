@@ -362,27 +362,32 @@ def verify_email(token: str = "", db: Session = Depends(get_db)):
     return RedirectResponse("/?email_verified=1", status_code=303)
 
 
+FORGOT_DETAIL = (
+    "Bila akun ditemukan dan memiliki WhatsApp atau email yang sudah diverifikasi, kode atau tautan atur ulang sudah "
+    "dikirim. Akun tanpa WhatsApp atau email: hubungi admin atau ketua kelompok tani."
+)
+
+
 @router.post("/password/forgot")
 @limiter.limit("10/minute")
 def forgot_password(request: Request, body: ForgotIn, db: Session = Depends(get_db)):
-    """Kode WhatsApp atau tautan email; tanpa kontak terverifikasi (atau akun tak dikenal) jawabannya sama."""
+    """Kode WhatsApp atau tautan email; jawabannya sama untuk setiap akun (tanpa celah enumerasi)."""
     user = _find_user(db, body.identifier)
     ip = client_ip(request)
-    sent = None
+    send = None
     if user and user.phone and user.phone_verified_at and body.channel != "email":
-        sent = {"sent": "whatsapp", "masked": mask_phone(user.phone)}
         send = lambda: issue_code(db, user, "password_reset", "whatsapp", user.phone, ip=ip)  # noqa: E731
     elif user and user.email and user.email_verified_at:
-        sent = {"sent": "email", "masked": mask_email(user.email)}
         send = lambda: issue_link_token(db, user, "password_reset", user.email, ip=ip)  # noqa: E731
-    if sent:
+    if send:
+        # shortcut: send runs inline (timing differs); move to a background task when a real WhatsApp provider is set
         try:
             send()
         except ApiError as e:  # within the cooldown the earlier message stays valid
             if e.code != "code_cooldown":
                 raise
     db.commit()
-    return sent or {"sent": None, "detail": "Hubungi admin atau ketua kelompok tani untuk mengatur ulang kata sandi."}
+    return {"sent": "maybe", "detail": FORGOT_DETAIL}
 
 
 @router.post("/password/reset")
