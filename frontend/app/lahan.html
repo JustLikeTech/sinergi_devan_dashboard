@@ -27,9 +27,46 @@
 <div id="tools" class="dash-actions">
 <button type="button" class="btn" id="add-lahan">Tambah Lahan</button>
 <button type="button" class="btn sec only-pro" id="add-petak">+ Petak Baru</button>
+<span class="only-pro tool-group">
+<button type="button" class="btn sec" id="tool-draw">Gambar batas</button>
+<button type="button" class="btn sec" id="tool-edit">Ubah titik</button>
+<button type="button" class="btn sec" id="tool-split">Belah petak</button>
+<button type="button" class="btn sec" id="tool-measure">Ukur jarak</button>
+<button type="button" class="btn sec" id="tool-delete">Hapus</button>
+</span>
+</div>
+<div id="draw-bar" class="draw-bar" hidden>
+<p id="draw-hint" role="status"></p>
+<div id="draw-actions" class="row-actions"></div>
 </div>
 </div>
 <div id="panel">
+<section id="tambah" class="card add-panel" aria-label="Tambah Lahan" hidden>
+<h2>Tambah Lahan</h2>
+<ol class="steps"><li>Beri nama</li><li>Tentukan batas</li><li>Simpan</li></ol>
+<div id="tambah-alert" class="alert d" hidden></div>
+<div data-step="1">
+<div class="fld"><label class="f" for="add-name">Nama lahan</label><div class="inp"><input id="add-name" type="text" maxlength="100" autocomplete="off"></div></div>
+<div class="row-actions"><button type="button" class="btn" id="add-next">Lanjut</button><button type="button" class="btn sec" data-cancel-add>Batal</button></div>
+</div>
+<div data-step="2" hidden>
+<p class="help">Pilih cara menentukan batas lahan.</p>
+<div class="row-actions">
+<button type="button" class="btn sec" id="add-by-draw">Gambar di peta</button>
+<button type="button" class="btn sec" id="add-by-gps">Jalan menyusuri pematang (GPS)</button>
+<button type="button" class="btn sec" id="add-by-text">Ketik koordinat</button>
+<button type="button" class="btn sec" data-cancel-add>Batal</button>
+</div>
+<div id="add-text" hidden>
+<div class="fld"><label class="f" for="add-coords">Titik koordinat, satu per baris</label><div class="inp"><textarea id="add-coords" rows="5" placeholder="-8.3001, 113.6002"></textarea></div></div>
+<button type="button" class="btn" id="add-coords-ok">Pakai titik ini</button>
+</div>
+</div>
+<div data-step="3" hidden>
+<p id="add-area" role="status"></p>
+<div class="row-actions"><button type="button" class="btn" id="add-save">Simpan</button><button type="button" class="btn sec" data-cancel-add>Batal</button></div>
+</div>
+</section>
 <div id="lahan-state"></div>
 <section id="detail" aria-label="Detail lahan" hidden></section>
 <div id="field-cards" class="only-amatir cards-grid"></div>
@@ -64,6 +101,18 @@
 </div>
 </div>
 </div>
+<template id="field-form-tpl">
+<form id="field-form" novalidate>
+<div class="fld"><label class="f" for="ff-name">Nama lahan</label><div class="inp"><input id="ff-name" name="name" type="text" maxlength="100" required autocomplete="off"></div><p class="help err" id="ff-name-error" hidden></p></div>
+<div class="fld"><label class="f" for="ff-parent">Lahan induk</label><div class="inp"><select id="ff-parent" name="parent_field_id"><option value="">Tanpa lahan induk</option></select></div><p class="help err" id="ff-parent-error" hidden></p></div>
+<div class="fld"><label class="f" for="ff-variety">Varietas</label><div class="inp"><input id="ff-variety" name="variety" type="text" maxlength="100"></div><p class="help err" id="ff-variety-error" hidden></p></div>
+<div class="fld"><label class="f" for="ff-planted">Tanggal tanam</label><div class="inp"><input id="ff-planted" name="planted" type="date"></div><p class="help err" id="ff-planted-error" hidden></p></div>
+<div class="fld"><label class="f" for="ff-phase">Fase tumbuh</label><div class="inp"><select id="ff-phase" name="growth_phase"><option value="">Belum dipilih</option></select></div><p class="help err" id="ff-phase-error" hidden></p></div>
+<div class="fld"><label class="f" for="ff-village">Desa</label><div class="inp"><input id="ff-village" name="village" type="text" maxlength="100"></div><p class="help err" id="ff-village-error" hidden></p></div>
+<div class="fld only-pro"><label class="f" for="ff-area">Luas manual (ha)</label><div class="inp"><input id="ff-area" name="manual_area_ha" type="number" inputmode="decimal" min="0" step="0.0001"></div><p class="help err" id="ff-area-error" hidden></p></div>
+<div class="fld"><label class="f" for="ff-group">Bagikan ke kelompok tani</label><div class="inp"><select id="ff-group" name="farmer_group_id"><option value="">Tidak dibagikan</option></select></div><p class="help err" id="ff-group-error" hidden></p></div>
+</form>
+</template>
 </main>
 </div>
 </body>

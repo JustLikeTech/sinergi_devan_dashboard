@@ -581,6 +581,40 @@ def test_lahan_markup():
     assert mode(buttons["+ Petak Baru"], "only-pro") and not mode(buttons["Tambah Lahan"], "only-pro")
 
 
+def test_lahan_tools_markup():
+    p = parse("app/lahan.html")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+
+    def pro(t):
+        return "only-pro" in (t["attrs"].get("class") or "").split() or any("only-pro" in (a["attrs"].get("class") or "").split() for a in t["anc"])
+
+    buttons = {t["text"].strip(): t for t in p.find("button")}
+    for name in ("Gambar batas", "Ubah titik", "Belah petak", "Ukur jarak", "Hapus"):
+        assert name in buttons and pro(buttons[name]), name
+        assert any(a["attrs"].get("id") == "tools" for a in buttons[name]["anc"]), name
+    steps = [t for t in p.find("ol") if any(a["attrs"].get("id") == "tambah" for a in t["anc"])]
+    assert len(steps) == 1
+    assert [li["text"].strip() for li in p.find("li") if li["anc"] and li["anc"][-1] is steps[0]] == ["Beri nama", "Tentukan batas", "Simpan"]
+    for name in ("Gambar di peta", "Jalan menyusuri pematang (GPS)", "Ketik koordinat"):
+        assert name in buttons, name
+    assert "Titik koordinat, satu per baris" in {t["text"].strip() for t in p.find("label")}
+    assert "draw-bar" in (by_id["draw-bar"]["attrs"].get("class") or "")
+    tpl = by_id["field-form-tpl"]
+    assert tpl["tag"] == "template"
+    form = by_id["field-form"]
+    assert form["tag"] == "form" and any(a is tpl for a in form["anc"])
+    inputs = {t["attrs"].get("name"): t for t in p.tags if t["tag"] in ("input", "select") and any(a is form for a in t["anc"])}
+    assert {"name", "parent_field_id", "variety", "planted", "growth_phase", "village", "manual_area_ha", "farmer_group_id"} <= set(inputs)
+    assert "required" in inputs["name"]["attrs"]
+    assert inputs["planted"]["attrs"]["type"] == "date"
+    area = inputs["manual_area_ha"]
+    assert area["attrs"]["type"] == "number" and area["attrs"]["step"] == "0.0001" and pro(area)
+    for sel in ("parent_field_id", "growth_phase", "farmer_group_id"):
+        assert inputs[sel]["tag"] == "select", sel
+    opts = [t["text"].strip() for t in p.find("option") if any(a is inputs["farmer_group_id"] for a in t["anc"])]
+    assert opts[0] == "Tidak dibagikan"
+
+
 def test_app_layout_follows_available_width():
     """The map split and tables size by #main's width (container query), not the viewport: sidebar and text size shrink it."""
     css = (WEB_ROOT / "css" / "app.css").read_text(encoding="utf-8")
