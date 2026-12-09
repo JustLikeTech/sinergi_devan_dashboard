@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { greeting, overviewCards, classPct, toLatLng, rangeText } from '../public/js/lib/dashboard-flow.js';
+import { greeting, overviewCards, classPct, toLatLng, rangeText, petakRows } from '../public/js/lib/dashboard-flow.js';
 
 test('greeting follows the WIB hour', () => {
   assert.equal(greeting(new Date('2026-12-09T00:30:00Z')), 'Selamat pagi');
@@ -51,4 +51,14 @@ test('rangeText', () => {
   assert.equal(rangeText({ ndvi_min: 0.6, ndvi_max: 1 }), '≥ 0,60');
   assert.equal(rangeText({ ndvi_min: 0.4, ndvi_max: 0.6 }), '0,40–0,60');
   assert.equal(rangeText({ ndvi_min: -1, ndvi_max: 0.2 }), '< 0,20');
+});
+
+test('petakRows', () => {
+  const rows = petakRows([
+    { properties: { id: 3, name: 'A', label: 'Sehat', damaged_pct: 7.5, photo_date: '2026-12-07T00:40:00Z' } },
+    { properties: { id: 4, name: 'B', label: 'Belum dianalisis', damaged_pct: null, photo_date: null } },
+  ]);
+  assert.deepEqual(rows[0], { id: 3, name: 'A', label: 'Sehat', damaged: '7,5%', photo: '07 Des 2026, 07.40 WIB', href: '/app/lahan/3' });
+  assert.deepEqual([rows[1].damaged, rows[1].photo], ['–', '–']);
+  assert.deepEqual(petakRows([]), []);
 });

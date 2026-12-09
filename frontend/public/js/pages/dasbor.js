@@ -4,8 +4,8 @@ import { api } from '../lib/api.js';
 import { h, stateCard, setBusy } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { STATUS_LABEL, damagedCodes } from '../lib/labels.js';
-import { formatDateWib, formatPct, formatHa } from '../lib/format.js';
-import { greeting, overviewCards, toLatLng, rangeText } from '../lib/dashboard-flow.js';
+import { formatDateWib, formatPct, formatHa, formatDecimal } from '../lib/format.js';
+import { greeting, overviewCards, toLatLng, rangeText, petakRows } from '../lib/dashboard-flow.js';
 import { createMap, fieldPolygon, overlay } from '../components/map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -28,7 +28,7 @@ function popup(p) {
 
 function renderAlerts(alerts) {
   $('alerts').replaceChildren(...(alerts.length
-    ? alerts.map((a) => h('li', {}, h('span', {}, a.message, ' '), h('a', { href: `/app/lahan/${a.link.field_id}` }, 'Periksa')))
+    ? alerts.map((a) => h('li', {}, h('span', {}, a.message, ' '), a.link?.field_id != null && h('a', { href: `/app/lahan/${a.link.field_id}` }, 'Periksa')))
     : [h('li', {}, 'Tidak ada petak yang perlu dicek.')]));
 }
 
@@ -49,12 +49,22 @@ function renderPro(ov) {
   $('class-table').tBodies[0].replaceChildren(...ov.classes.map((c) => h('tr', {},
     h('td', {}, swatch(c.color), ` ${c.label}`), h('td', {}, formatPct(c.pct, 1, '–')), h('td', {}, formatHa(c.ha)))));
   const notes = [];
-  if (ov.estimated_harvest_t != null) notes.push(`Perkiraan panen: ${String(ov.estimated_harvest_t).replace('.', ',')} ton`);
+  if (ov.estimated_harvest_t != null) notes.push(`Perkiraan panen: ${formatDecimal(ov.estimated_harvest_t)} ton`);
   if (ov.pct_only_count > 0) notes.push(`${ov.pct_only_count} petak hanya punya persentase (metadata foto tidak lengkap)`);
   $('pro-notes').textContent = notes.join('. ');
 }
 
+function renderPetak(features) {
+  const rows = petakRows(features);
+  $('petak-empty').hidden = rows.length > 0;
+  $('petak-table').hidden = rows.length === 0;
+  $('petak-table').tBodies[0].replaceChildren(...rows.map((r) => h('tr', {},
+    h('th', { scope: 'row' }, r.name), h('td', {}, r.label), h('td', {}, r.damaged), h('td', {}, r.photo),
+    h('td', {}, h('a', { href: r.href }, 'Lihat lahan', h('span', { class: 'visually-hidden' }, ` ${r.name}`))))));
+}
+
 let map = null;
+let mapReady = null; // one createMap per page, even when a reload overlaps the first load
 let group = null;
 let drawn = []; // [{poly, feature, extra: ImageOverlay|null per layer}]
 
@@ -70,10 +80,9 @@ function applyLayer() {
 }
 
 async function renderMap(features) {
-  if (!map) {
-    map = await createMap($('peta'), { label: 'Peta interaktif kesehatan sawah' });
-    group = L.featureGroup().addTo(map);
-  }
+  mapReady ??= createMap($('peta'), { label: 'Peta interaktif kesehatan sawah' });
+  map = await mapReady;
+  group ??= L.featureGroup().addTo(map);
   drawn = features.map((f) => {
     const p = f.properties;
     const poly = fieldPolygon(toLatLng(f.geometry.coordinates), { color: p.color, name: p.name, label: p.label }).bindPopup(popup(p));
@@ -83,7 +92,7 @@ async function renderMap(features) {
     };
   });
   const hasReal = drawn.some((d) => d.real);
-  document.querySelector('input[name=layer][value=real]').disabled = !hasReal;
+  document.querySelector('input[name=layer][value=real]').setAttribute('aria-disabled', String(!hasReal));
   $('real-note').textContent = hasReal ? '' : '(belum ada data)';
   if (!hasReal && document.querySelector('input[name=layer]:checked').value === 'real') {
     document.querySelector('input[name=layer][value=health]').checked = true;
@@ -116,6 +125,7 @@ async function load() {
   renderAlerts(ov.alerts);
   const names = new Map(geo.features.map((f) => [f.properties.id, f.properties.name]));
   renderFeed(analyses, names);
+  renderPetak(geo.features);
   await renderMap(geo.features);
   $('updated').textContent = `Diperbarui ${formatDateWib(new Date().toISOString()).split(', ')[1]}`;
 }
@@ -141,7 +151,12 @@ async function main() {
     document.querySelector('input[name=layer][value=health]').checked = true; // the switch is hidden in Amatir
     applyLayer();
   });
-  for (const r of document.querySelectorAll('input[name=layer]')) r.addEventListener('change', () => map && applyLayer());
+  for (const r of document.querySelectorAll('input[name=layer]')) {
+    r.addEventListener('change', () => {
+      if (r.getAttribute('aria-disabled') === 'true') document.querySelector('input[name=layer][value=health]').checked = true;
+      if (map) applyLayer();
+    });
+  }
   await show(load);
 }
 

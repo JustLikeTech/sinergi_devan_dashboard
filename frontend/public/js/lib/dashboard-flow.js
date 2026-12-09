@@ -49,3 +49,9 @@ export function rangeText(c) {
   if (lo == null || lo <= -1) return `< ${formatDecimal(hi)}`;
   return `${formatDecimal(lo)}–${formatDecimal(hi)}`;
 }
+
+// One row per map feature for the "Daftar petak" table (the non-map alternative to the popups).
+export const petakRows = (features) => features.map(({ properties: p }) => ({
+  id: p.id, name: p.name, label: p.label, damaged: formatPct(p.damaged_pct, 1, '–'),
+  photo: p.photo_date ? formatDateWib(p.photo_date) : '–', href: `/app/lahan/${p.id}`,
+}));

@@ -129,8 +129,8 @@ html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after 
 .cookie-acts .btn { width: 100%; background: var(--c-surface); color: var(--c-primary-deep); border-color: var(--c-surface); }
 .cookie-acts .btn:hover:not(:disabled) { background: var(--c-primary-tint); color: var(--c-primary-deep); border-color: var(--c-primary-tint); }
 @media (min-width: 48em) {
-  .cookie-banner { grid-template-columns: 1fr auto; align-items: center; }
-  .cookie-acts { grid-template-columns: repeat(3, 1fr); }
+  .cookie-banner { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .cookie-acts { grid-template-columns: repeat(3, max-content); }
   .cookie-acts .btn { width: auto; }
 }
 .consent-rows { list-style: none; margin: var(--sp-4) 0; padding: 0; display: grid; gap: var(--sp-3); }

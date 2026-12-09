@@ -512,6 +512,12 @@ def test_large_cursor_exemptions():
             assert re.search(rf"html\[data-cursor={size}\] \.leaflet-container ?{re.escape(cls)}[^{{}}]*\{{\s*cursor:\s*url\([^)]*cursor-{size}\.svg\x22?\)[^}}]*,\s*{fallback}", app), (size, cls)
 
 
+def test_cookie_banner_desktop_columns():
+    base = (WEB_ROOT / "css/base.css").read_text(encoding="utf-8")
+    assert re.search(r"\.cookie-banner\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto", base)
+    assert re.search(r"\.cookie-acts\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*max-content\)", base)
+
+
 def test_no_manual_focus_trap():
     js = WEB_ROOT / "js/lib"
     assert "key !== 'Tab'" not in (js / "consent.js").read_text(encoding="utf-8")
