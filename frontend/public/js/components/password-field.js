@@ -35,6 +35,7 @@ export function enhancePasswordField(input, { rules = true } = {}) {
   const render = () => {
     const level = passwordStrength(input.value);
     const ok = passwordRules(input.value);
+    meter.hidden = bar.hidden = !input.value;
     meter.textContent = `Kekuatan kata sandi: ${LEVEL[level]}`;
     bar.dataset.level = level;
     for (const li of items) {

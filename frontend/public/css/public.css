@@ -85,13 +85,14 @@
 }
 
 /* Auth two-panel layout (used by M5a.6-8) */
-.auth { display: grid; min-height: 100vh; }
+.auth { display: grid; }
 .auth-art { display: none; padding: var(--sp-8); background: var(--c-primary-deep); color: var(--c-on-dark); }
 .auth-art h2 { color: #fff; }
-.auth-form { display: flex; align-items: center; justify-content: center; padding: var(--sp-6) var(--sp-4); }
+.auth-form { display: flex; justify-content: center; padding: var(--sp-6) var(--sp-4); }
 .auth-form .inner { width: 100%; max-width: 26rem; }
 @media (min-width: 64em) {
-  .auth { grid-template-columns: 1fr 1fr; }
+  .auth { grid-template-columns: 1fr 1fr; min-height: 100vh; }
+  .auth-form { align-items: center; }
   .auth-art { display: flex; flex-direction: column; justify-content: space-between; }
 }
 
@@ -111,6 +112,7 @@
 .fld[hidden] { display: none; }
 .pw-meter { margin: 0 0 var(--sp-1); font-weight: 600; }
 .pw-bar { display: flex; gap: var(--sp-1); margin-bottom: var(--sp-2); }
+.pw-bar[hidden] { display: none; }
 .pw-bar i { flex: 1; height: .5rem; border-radius: .25rem; background: var(--c-line); }
 .pw-bar[data-level=lemah] i:nth-child(1) { background: var(--c-danger); }
 .pw-bar[data-level=sedang] i:nth-child(-n+2) { background: var(--c-warn); }
