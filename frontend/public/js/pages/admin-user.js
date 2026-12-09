@@ -39,6 +39,7 @@ function renderAccount(u) {
 function renderFields(items) {
   names = new Map(items.map((f) => [f.id, f.name]));
   $('fields-state').replaceChildren(...(items.length ? [] : [stateCard({ kind: 'empty', title: 'Pengguna ini belum punya lahan.' })]));
+  $('fields-table').hidden = !items.length;
   $('fields-table').tBodies[0].replaceChildren(...items.map((f) => h('tr', {},
     td('Nama lahan', f.name), td('Fase', PHASE_LABEL[f.growth_phase] ?? '–'),
     td('Lokasi', [f.village, f.district, f.regency].filter(Boolean).join(', ') || '–'),
@@ -50,6 +51,7 @@ const fieldName = (a) => (a.field_id == null ? 'Belum ditautkan' : names.get(a.f
 
 function renderAnalyses(res, page) {
   $('analyses-state').replaceChildren(...(res.items.length ? [] : [stateCard({ kind: 'empty', title: 'Belum ada analisis.' })]));
+  $('analyses-table').hidden = !res.items.length;
   $('analyses-table').tBodies[0].replaceChildren(...res.items.map((a) => h('tr', {},
     td('Tanggal', formatDateWib(a.finished_at || a.queued_at)), td('Lahan', fieldName(a)), td('Sumber', sourceText(a.ndvi_source)),
     td('Status', h('span', { class: badgeClass(a.status) }, statusText(a.status))),
@@ -61,6 +63,7 @@ function renderAnalyses(res, page) {
 
 function fail(stateId, tableId, err) {
   $(tableId).tBodies[0].replaceChildren();
+  $(tableId).hidden = true;
   $(stateId).replaceChildren(stateCard(adminState(err)));
 }
 
@@ -73,29 +76,37 @@ async function loadAnalyses(page) {
     if (mine === seq) renderAnalyses(res, page);
   } catch (err) {
     if (mine !== seq) return;
-    $('analyses-pager').replaceChildren();
-    fail('analyses-state', 'analyses-table', err);
+    fail('analyses-state', 'analyses-table', err); // the pager stays, so the user can retry the page
+    $('analyses-state').focus(); // the clicked pager button may be gone; keep focus on the visible error
   }
 }
 
 async function main() {
   id = Number(/^\/admin\/users\/(\d+)/.exec(location.pathname)?.[1]);
-  setBreadcrumb([{ label: 'Admin', href: '/admin/users' }, { label: 'Pengguna', href: '/admin/users' }, { label: '…' }]);
+  $('analyses-state').tabIndex = -1;
+  const crumb = (label) => setBreadcrumb([{ label: 'Admin', href: '/admin/users' }, { label: 'Pengguna', href: '/admin/users' }, { label }]);
+  // Whole-page failure (bad id, 404, 403): fields and analyses are never requested.
+  const failPage = (card) => {
+    crumb('Tidak ditemukan');
+    for (const s of ['user-fields', 'user-analyses']) $(s).hidden = true;
+    $('account-body').replaceChildren(card);
+  };
+  crumb('…');
   me = await ready;
+  if (!Number.isInteger(id) || id < 1) {
+    failPage(stateCard({ kind: 'missing', title: 'Data tidak ditemukan', body: 'Data mungkin sudah dihapus.' }));
+    return;
+  }
   try {
     renderAccount(await api(`/api/admin/users/${id}`));
   } catch (err) {
-    // A 404 shows "Data tidak ditemukan" for the whole page, and fields/analyses are never requested.
-    for (const s of ['user-fields', 'user-analyses']) $(s).hidden = true;
-    $('account-body').replaceChildren(stateCard(adminState(err)));
+    failPage(stateCard(adminState(err)));
     return;
   }
   // Both start together; analysis rows need the field names, so render after both settle.
-  const mine = ++seq;
   const [fields, analyses] = await Promise.allSettled([api(`/api/admin/users/${id}/fields`), fetchAnalyses(1)]);
   if (fields.status === 'fulfilled') renderFields(fields.value.items);
   else fail('fields-state', 'fields-table', fields.reason);
-  if (mine !== seq) return;
   if (analyses.status === 'fulfilled') renderAnalyses(analyses.value, 1);
   else fail('analyses-state', 'analyses-table', analyses.reason);
 }
