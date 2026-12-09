@@ -40,7 +40,7 @@ function render(b) {
   if (b.code !== S.code) { // setBreadcrumb rebuilds the nav, so only when the code changes
     S.code = b.code;
     setBreadcrumb([{ label: 'Unggah Foto Drone', href: '/app/unggah' }, { label: b.code }]);
-    document.title = `Batch ${b.code} · Sawahku`;
+    document.title = `${b.code} · Sawahku`;
   }
   $('batch-progress-text').textContent = progressText(b.files);
   $('batch-progress').value = b.files.length ? doneCount(b.files) / b.files.length : 0;
@@ -65,6 +65,13 @@ function render(b) {
   }
 }
 
+// The state card holding focus is replaced by the next render, so focus moves to the progress heading first.
+function resumeAfterStop() {
+  $('batch-body').hidden = false;
+  $('batch-h').focus();
+  poller.resume();
+}
+
 function onError(err, { fatal, exhausted }) {
   if (err.status === 401) return; // the shell is already redirecting to login
   if (!fatal) {
@@ -74,7 +81,7 @@ function onError(err, { fatal, exhausted }) {
   $('batch-body').hidden = true;
   const state = stateForError(err);
   $('batch-state').replaceChildren(stateCard({ ...state, action: exhausted
-    ? { label: 'Coba lagi', onClick: () => poller.resume() }
+    ? { label: 'Coba lagi', onClick: resumeAfterStop }
     : { label: 'Kembali ke Unggah Foto Drone', href: '/app/unggah' } }));
 }
 
