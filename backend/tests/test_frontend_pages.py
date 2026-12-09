@@ -792,3 +792,29 @@ def test_public_skip_link_wording():
         p.feed(f.read_text(encoding="utf-8"))
         skips = [t for t in p.find("a") if t["attrs"].get("href") == "#main"]
         assert [t["text"].strip() for t in skips] == ["Langsung ke konten utama"], f.name
+
+
+DYNAMIC_SAMPLES = ("/app/lahan/12", "/app/analisis/7", "/app/unggah/batch/3")
+
+
+def test_dynamic_app_post_and_head(client, user):
+    for path in DYNAMIC_SAMPLES:
+        r = client.post(path, data={"a": "b"}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=" + quote(path, safe=""), path
+        r = client.head(path, follow_redirects=False)
+        assert r.status_code == 303, path
+    client.cookies.set(SESSION_COOKIE, create_session_token(user))
+    for path in DYNAMIC_SAMPLES:
+        assert client.head(path, follow_redirects=False).status_code == client.get(path, follow_redirects=False).status_code == 200, path
+
+
+@pytest.mark.parametrize("path", ["/css/base.css", "/js/boot.js", "/vendor/leaflet/leaflet.js"])
+def test_static_assets_revalidate(client, path):
+    r = client.get(path)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-cache" and r.headers["etag"], path
+    r = client.get(path, headers={"If-None-Match": r.headers["etag"]})
+    assert r.status_code == 304 and r.headers["cache-control"] == "no-cache"
+
+
+def test_other_static_not_forced_no_cache(client):
+    assert "cache-control" not in client.get("/img/icons.svg").headers

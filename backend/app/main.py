@@ -81,4 +81,14 @@ def _worker_state(db: Session) -> str:
 
 
 # Mounted last so every /api route above wins over the static catch-all.
-app.mount("/", StaticFiles(directory=pages.WEB_ROOT, html=True), name="frontend")
+class _Frontend(StaticFiles):
+    """ETag alone lets browsers reuse CSS/JS without asking; no-cache makes them revalidate every time."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.replace("\\", "/").startswith(("css/", "js/", "vendor/")):  # Windows paths use backslashes
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", _Frontend(directory=pages.WEB_ROOT, html=True), name="frontend")

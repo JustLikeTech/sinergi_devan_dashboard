@@ -194,6 +194,21 @@ def test_preview_owner_only(client, auth, other, admin, db, tmp_path):
         AuditLog.action == "admin_view", AuditLog.entity == "orthomosaic", AuditLog.entity_id == m["id"])) == 1
 
 
+def test_preview_404_without_path_or_file(client, auth, db, tmp_path):
+    m = upload(client, auth, make_tif(tmp_path)).json()
+    url = f"/api/orthomosaic/{m['id']}/preview"
+    row = db.get(OrthoMosaic, m["id"])
+    stored = row.preview_path
+    row.preview_path = None
+    db.commit()
+    assert client.get(url, headers=auth).status_code == 404
+    row.preview_path = stored
+    db.commit()
+    from app.services import storage
+    storage.resolve(stored).unlink()
+    assert client.get(url, headers=auth).status_code == 404
+
+
 def test_preview_is_decimated(client, auth, tmp_path, monkeypatch):
     from app.api import orthomosaic
 
