@@ -7,11 +7,11 @@ import pytest
 
 from app import pages
 from app.cli import SETTINGS
-from app.pages import APP_DYNAMIC, APP_PAGES, APP_ROOT, PAGES, REDIRECTS, WEB_ROOT
+from app.pages import ADMIN_DYNAMIC, ADMIN_PAGES, APP_DYNAMIC, APP_PAGES, APP_ROOT, PAGES, REDIRECTS, WEB_ROOT
 from app.services import codes
 from app.services.sessions import SESSION_COOKIE, create_session_token
 
-ALL_FILES = sorted(set(PAGES.values()) | {f"app/{f}" for f in (*APP_PAGES.values(), *APP_DYNAMIC.values())})  # "app/" = APP_ROOT
+ALL_FILES = sorted(set(PAGES.values()) | {"403.html"} | {f"app/{f}" for f in (*APP_PAGES.values(), *APP_DYNAMIC.values(), *ADMIN_PAGES.values(), *ADMIN_DYNAMIC.values())})  # "app/" = APP_ROOT
 VOID = {"meta", "link", "input", "img", "br", "hr", "source"}
 
 
@@ -382,7 +382,7 @@ def test_cookie_banner_loaded(path):
     assert "consent.js" in js, f"{path}: {src.group(1)} does not load consent.js"
 
 
-APP_FILES = sorted({f"app/{f}" for f in (*APP_PAGES.values(), *APP_DYNAMIC.values())})
+APP_FILES = sorted({f"app/{f}" for f in (*APP_PAGES.values(), *APP_DYNAMIC.values(), *ADMIN_PAGES.values(), *ADMIN_DYNAMIC.values())})
 
 
 @pytest.mark.parametrize("file", APP_FILES)
@@ -838,3 +838,68 @@ def test_phone_layout_rules():
     assert ".top .mode { grid-column: 1 / 3; grid-row: 2;" in shell  # mode spans the fr track so the menu column stays narrow
     dash = (APP_ROOT / "dasbor.html").read_text(encoding="utf-8")
     assert re.search(r'<div class="table-wrap">\s*<table id="petak-table"', dash)
+
+
+@pytest.fixture
+def admin_user(db):
+    from datetime import datetime, timezone
+
+    from app.models import User
+
+    u = User(username="admin1", full_name="Admin", password_hash="x", user_type="petani", role="admin",
+             status="active", age_confirmed_at=datetime.now(timezone.utc))
+    db.add(u)
+    db.flush()
+    return u
+
+
+ADMIN_ROUTES = [*ADMIN_PAGES.items(), ("/admin/users/5", "admin/user.html")]
+
+
+@pytest.mark.parametrize("path,file", ADMIN_ROUTES)
+def test_admin_pages_guard(client, user, admin_user, path, file):
+    r = client.get(path, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=" + quote(path, safe="")
+    client.cookies.set(SESSION_COOKIE, create_session_token(user))
+    r = client.get(path, follow_redirects=False)
+    assert r.status_code == 403 and r.headers["content-type"].startswith("text/html")
+    assert "Akses ditolak" in r.text and 'id="shell-nav"' not in r.text
+    client.cookies.set(SESSION_COOKIE, create_session_token(admin_user))
+    r = client.get(path, follow_redirects=False)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert r.content == (APP_ROOT / file).read_bytes()
+    assert client.head(path).status_code == 200
+
+
+def test_admin_pages_edge_cases(client, admin_user):
+    r = client.get("/admin/users?role=admin", follow_redirects=False)
+    assert r.headers["location"] == "/auth/login?next=%2Fadmin%2Fusers%3Frole%3Dadmin"
+    client.cookies.set(SESSION_COOKIE, create_session_token(admin_user))
+    r = client.get("/admin/users/abc")
+    assert r.status_code == 404 and "Halaman tidak ditemukan" in r.text
+
+
+def test_admin_redirects(client):
+    for src, dst in (("/admin", "/admin/users"), ("/admin/roles", "/admin/users?role=admin")):
+        r = client.get(src, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == dst, src
+
+
+def test_app_fallback_hides_admin_files(client, user, admin_user):
+    for who in (user, admin_user):
+        client.cookies.set(SESSION_COOKIE, create_session_token(who))
+        r = client.get("/app/admin/users.html")
+        assert r.status_code == 404 and "Halaman tidak ditemukan" in r.text
+
+
+def test_403_page():
+    p = parse("403.html")
+    assert "Akses ditolak" in p.title
+    assert any(a["attrs"].get("href") == "/app/dasbor" for a in p.find("a"))
+
+
+def test_register_page_has_no_role_field():
+    p = parse("auth/register.html")
+    for t in p.find("input") + p.find("select"):
+        assert not {t["attrs"].get("name"), t["attrs"].get("id")} & {"role", "is_admin"}
+    assert "Admin" not in (WEB_ROOT / "auth/register.html").read_text(encoding="utf-8")

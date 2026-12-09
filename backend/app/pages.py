@@ -43,8 +43,17 @@ APP_DYNAMIC: dict[str, str] = {  # int path parameter; same session rule (R62)
     "/app/analisis/{item_id:int}": "analisis-detail.html",
     "/app/unggah/batch/{item_id:int}": "batch.html",
 }
+ADMIN_PAGES: dict[str, str] = {  # relative to APP_ROOT; admin role only (R93)
+    "/admin/users": "admin/users.html",
+    "/admin/content": "admin/content.html",
+    "/admin/reports": "admin/reports.html",
+    "/admin/audit-log": "admin/audit-log.html",
+}
+ADMIN_DYNAMIC: dict[str, str] = {"/admin/users/{item_id:int}": "admin/user.html"}
 REDIRECTS: dict[str, str] = {
     "/app": "/app/dasbor",
+    "/admin": "/admin/users",
+    "/admin/roles": "/admin/users?role=admin",
     "/tentang": "/#tentang",
     "/layanan": "/#layanan",
     "/kontak": "/#kontak",
@@ -83,6 +92,19 @@ def _protected_dynamic(file: str):
     return endpoint
 
 
+def _admin_only(file: str):
+    def endpoint(request: Request, db: Session = Depends(get_db)):
+        user = get_optional_user(request, db)
+        if user is None:
+            query = "?" + request.url.query if request.url.query else ""
+            return RedirectResponse("/auth/login?next=" + quote(request.url.path + query, safe=""), status_code=303)
+        if user.role != "admin":
+            return FileResponse(WEB_ROOT / "403.html", status_code=403, media_type="text/html",
+                                headers={"Cache-Control": "no-store"})
+        return _html(file, APP_ROOT)
+    return endpoint
+
+
 def _post_back(path: str):
     """Native form POST (JS not loaded yet): body is never read or logged; send the browser back to the page."""
     def endpoint():
@@ -112,6 +134,8 @@ for _path, _file in APP_PAGES.items():
     router.add_api_route(_path, _protected_post(_path), methods=["POST"])
 for _path, _file in APP_DYNAMIC.items():
     router.add_api_route(_path, _protected_dynamic(_file), methods=["GET", "HEAD"])
+for _path, _file in (*ADMIN_PAGES.items(), *ADMIN_DYNAMIC.items()):
+    router.add_api_route(_path, _admin_only(_file), methods=["GET", "HEAD"])
 for _path, _target in REDIRECTS.items():
     router.add_api_route(_path, _redirect(_target), methods=["GET", "HEAD"])
 
@@ -120,6 +144,8 @@ def _app_fallback(path: str, request: Request, db: Session = Depends(get_db)):
     """Anything else under /app/ (file paths such as /app/x.html) obeys the same session rule."""
     if get_optional_user(request, db) is None:
         return RedirectResponse("/auth/login?next=" + quote(request.url.path, safe=""), status_code=303)
+    if Path(path).parts[:1] == ("admin",):  # admin files are served only through /admin/... (R93)
+        return FileResponse(WEB_ROOT / "404.html", status_code=404, media_type="text/html")
     app_dir = APP_ROOT.resolve()
     target = (app_dir / path).resolve()
     if target.is_file() and target.is_relative_to(app_dir):

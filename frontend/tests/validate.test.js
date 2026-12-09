@@ -26,6 +26,12 @@ test('parseCode', () => {
   for (const bad of ['12345', '12a456', '1234567']) assert.equal(parseCode(bad), null);
 });
 
+test('safeNext accepts /admin paths only when well formed', () => {
+  assert.equal(safeNext('/admin/users?role=admin'), '/admin/users?role=admin');
+  assert.equal(safeNext('/admin/users/5'), '/admin/users/5');
+  for (const bad of ['/adminx', '/admin/../app', '//evil.example/admin/']) assert.equal(safeNext(bad), '/app/dasbor', bad);
+});
+
 test('safeNext rejects external and non-app targets', () => {
   assert.equal(safeNext('/app/profil#keamanan'), '/app/profil#keamanan');
   assert.equal(safeNext('/app/lahan?x=1'), '/app/lahan?x=1');
