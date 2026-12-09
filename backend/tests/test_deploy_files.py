@@ -74,7 +74,7 @@ def test_scripts_parse(script):
 
 
 def test_no_secrets_in_deploy():
-    assignment = re.compile(r"PASSWORD=([^s\"$]S*)")
+    assignment = re.compile(r'PASSWORD=([^\s"$]\S*)')
     for path in DEPLOY.iterdir():
         if not path.is_file() or path.name == ".env":  # a local deploy/.env is gitignored
             continue
