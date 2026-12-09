@@ -164,3 +164,13 @@ def test_export_filters_and_bad_format(client, auth):
     assert client.get("/api/fields/export?format=xml", headers=auth).status_code == 422
     assert client.get("/api/fields/export", headers=auth).status_code == 422
     assert client.get("/api/fields/export?format=csv").status_code == 401
+
+
+def test_export_csv_escapes_padded_formula(client, auth, db):
+    a = _mk(client, auth, "x")
+    b = _mk(client, auth, "y")
+    for f, name in ((a, " =1+1"), (b, "\n=HYPERLINK(1)")):
+        db.get(Field, f["id"]).name = name
+    db.flush()
+    _, rows = _csv(client, auth)
+    assert sorted(r[1] for r in rows[1:]) == sorted(["' =1+1", "'\n=HYPERLINK(1)"])

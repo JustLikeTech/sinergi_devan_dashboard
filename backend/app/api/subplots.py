@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 
 import numpy as np
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from geoalchemy2.shape import to_shape
 from pyproj import Transformer
 from rasterio.features import geometry_mask
@@ -29,6 +29,7 @@ from app.processing.classify import breakdown, scheme_classes
 from app.processing.inference import PipelineError
 from app.processing.pipeline import placed_ndvi
 from app.schemas.subplot import SubPlotCreate, SubPlotOut
+from app.services.ratelimit import limiter, user_key
 from app.services.sessions import get_current_user
 
 router = APIRouter(tags=["SubPlots"])
@@ -94,8 +95,14 @@ def _apply_stats(db: Session, zone: SubPlot, latest_id: int | None) -> None:
 
 
 @router.post("/api/fields/{field_id}/subplots", response_model=SubPlotOut, status_code=status.HTTP_201_CREATED)
+@limiter.limit("60/hour", key_func=user_key)
 def create_subplot(
-    field_id: int, body: SubPlotCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    request: Request,
+    response: Response,
+    field_id: int,
+    body: SubPlotCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     field = get_owned_field(db, field_id, current_user, write=True)
     shape = to_shape(coords_to_geom(body.coords))

@@ -90,11 +90,14 @@ def _dec(v, nd) -> str:
 def _cell(v) -> str:
     """Text cell safe for Excel: a leading = + - @ tab or CR would run as a formula, so prefix an apostrophe."""
     v = "" if v is None else str(v)
-    return "'" + v if v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+    return "'" + v if v.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
 @router.get("/export")
+@limiter.limit("20/hour", key_func=user_key)
 def export_fields(
+    request: Request,
+    response: Response,
     format: str = Query(..., pattern=r"^(csv|geojson)$"),
     crop_type: str | None = Query(None, pattern=CROP_RE),
     growth_phase: str | None = Query(None, pattern=PHASE_RE),

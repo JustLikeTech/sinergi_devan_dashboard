@@ -176,9 +176,11 @@ def _hotspot_bounds(h: dict, transform, crs) -> list[list[float]]:
 
 
 @router.get("/{field_id}/drift")
+@limiter.limit("30/hour", key_func=user_key)
 def field_drift(
     field_id: int,
     request: Request,
+    response: Response,
     from_id: int | None = Query(None, alias="from"),
     to_id: int | None = Query(None, alias="to"),
     user: User = Depends(get_current_user),

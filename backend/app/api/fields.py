@@ -34,6 +34,7 @@ from app.processing.classify import scheme_classes
 from app.schemas.field import FieldCreate, FieldOut, FieldUpdate, LatestOut, SplitIn
 from app.services.audit import audit
 from app.services.insight import aggregate, descendant_ids, dominant_class, latest_rows, pct_sehat
+from app.services.ratelimit import limiter, user_key
 from app.services.sessions import get_current_user
 
 router = APIRouter(prefix="/api/fields", tags=["Fields"])
@@ -448,10 +449,12 @@ def delete_field(
 
 
 @router.post("/{field_id}/split", response_model=list[FieldOut], status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/hour", key_func=user_key)
 def split_field(
     field_id: int,
     body: SplitIn,
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
