@@ -19,6 +19,6 @@ test('HEALTHY and damagedCodes', () => {
 test('admin label maps', () => {
   assert.deepEqual(Object.keys(USER_STATUS_LABEL), ['pending', 'active', 'suspended']);
   assert.equal(ROLE_LABEL.admin, 'Admin');
-  assert.equal(Object.keys(AUDIT_ACTION_LABEL).length, 20);
+  assert.equal(Object.keys(AUDIT_ACTION_LABEL).length, 21);
   assert.ok(Object.values(AUDIT_ACTION_LABEL).every((v) => v));
 });

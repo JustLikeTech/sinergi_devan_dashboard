@@ -1,4 +1,4 @@
-"""Operator commands: python -m app.cli {seed,create-admin,load-samples} [--db test]."""
+"""Operator commands: python -m app.cli {seed,create-admin,load-samples,housekeeping} [--db test]."""
 
 import argparse
 import hashlib
@@ -251,8 +251,9 @@ def load_samples(db: Session, folder, username: str, analyze: bool = False) -> t
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="app.cli")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("seed", "create-admin"):
+    for name in ("seed", "create-admin", "housekeeping"):
         sub.add_parser(name).add_argument("--db", choices=["dev", "test"], default="dev")
+    sub.choices["housekeeping"].add_argument("--dry-run", action="store_true", help="hitung saja, tanpa menghapus")
     ls = sub.add_parser("load-samples")
     ls.add_argument("folder")
     ls.add_argument("--user", required=True, help="username pemilik foto")
@@ -276,7 +277,12 @@ def main(argv=None) -> int:
     engine = create_engine(url)
     with Session(engine) as db:
         try:
-            if args.cmd == "seed":
+            if args.cmd == "housekeeping":
+                from app.services.housekeeping import run_housekeeping
+
+                for key, n in run_housekeeping(db, datetime.now(UTC), args.dry_run).items():
+                    print(f"{key}: {n}")
+            elif args.cmd == "seed":
                 seed(db)
                 print("Seed selesai")
             else:

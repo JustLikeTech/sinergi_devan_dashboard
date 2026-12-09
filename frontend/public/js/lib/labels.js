@@ -23,7 +23,7 @@ export const USER_STATUS_LABEL = { pending: 'Menunggu verifikasi', active: 'Akti
 export const USER_TYPE_LABEL = { petani: 'Petani', kelompok_tani: 'Kelompok Tani', mitra_industri: 'Mitra Industri' };
 export const ROLE_LABEL = { user: 'Pengguna', admin: 'Admin' };
 export const AUDIT_ACTION_LABEL = {
-  account_locked: 'Akun terkunci', admin_password_reset: 'Kode atur ulang oleh admin', admin_view: 'Admin melihat data',
+  account_anonymised: 'Akun dianonimkan', account_locked: 'Akun terkunci', admin_password_reset: 'Kode atur ulang oleh admin', admin_view: 'Admin melihat data',
   contact_change: 'Kontak diubah', delete_request: 'Permintaan hapus akun', field_delete: 'Lahan dihapus',
   field_split: 'Lahan dibelah', group_create: 'Kelompok dibuat', group_member_add: 'Anggota kelompok ditambah',
   group_member_remove: 'Anggota kelompok dikeluarkan', group_dissolve: 'Kelompok dibubarkan', login_failed: 'Gagal masuk', password_change: 'Kata sandi diubah',
