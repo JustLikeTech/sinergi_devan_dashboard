@@ -64,7 +64,7 @@ async function reloadThen(c, id) {
 }
 
 // Generic tap-to-draw tool; onDone(draw, button) runs from the primary button.
-function drawTool(c, { kind, hint, done, onDone, cancel = true, guard = true }) {
+function drawTool(c, { kind, hint, done, onDone, cancel = true, guard = true, onEnd }) {
   endSession();
   if (!c.map) { showBar(NO_MAP, [closeButton]); return; }
   let d = null;
@@ -74,7 +74,7 @@ function drawTool(c, { kind, hint, done, onDone, cancel = true, guard = true }) 
     ...(cancel ? [{ label: 'Batal', onClick: () => endSession() }] : []),
   ]);
   d = startDraw(c.map, { kind, onChange: (p, m) => setHint(hint(p.length, m)) });
-  session = { stop: () => d.cancel(), dirty: () => guard && d.points().length > 0 };
+  session = { stop: () => { d.cancel(); onEnd?.(); }, dirty: () => guard && d.points().length > 0 };
 }
 
 function needField(c) {

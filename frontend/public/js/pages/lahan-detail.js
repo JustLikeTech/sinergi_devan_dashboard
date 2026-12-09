@@ -16,7 +16,7 @@ const isPro = () => document.documentElement.dataset.mode === 'professional';
 const LIST_TITLE = 'Lahan & Petak · Sawahku';
 
 // id: the open field; zoneDraw: the active drawing while the zone form is open.
-const cur = { id: null, seq: 0, ctx: null, field: null, zones: null, points: null, layer: null, zoneDraw: null, bound: false };
+const cur = { id: null, seq: 0, ctx: null, field: null, zones: null, points: null, layer: null, zoneLayer: null, zoneDraw: null, zoneActive: false, bound: false };
 
 const swatch = (color) => {
   const el = h('span', { class: 'swatch', 'aria-hidden': 'true' });
@@ -164,22 +164,33 @@ function deleteZone(z) {
   });
 }
 
-function endZone() {
-  if (!cur.zoneDraw) return;
+// Runs whenever the zone draw session ends, however it ends (Batal, save, another tool, another field).
+function zoneEnded() {
+  cur.zoneActive = false;
   cur.zoneDraw = null;
   $('zone-form').hidden = true;
-  cur.ctx.zoneTool.end();
+}
+
+function endZone() {
+  if (cur.zoneActive) cur.ctx.zoneTool.end(); // ends the session, which calls zoneEnded
+}
+
+// Focus the draw button, or the zones heading when the button is hidden (read-only, Amatir).
+function focusZones() {
+  const b = $('zone-draw');
+  (b.offsetParent !== null ? b : $('detail-title')).focus();
 }
 
 function startZone() {
   const ctx = cur.ctx;
   ctx.zoneTool.draw({
-    kind: 'polygon', done: 'Selesai',
+    kind: 'polygon', done: 'Selesai', onEnd: zoneEnded,
     hint: (n, area) => `Ketuk peta untuk menaruh titik zona. Titik: ${n} · ± ${formatDecimal(area, 2)} ha`,
     onDone(d) {
       const problem = ringProblem(d.points());
       if (problem) { ctx.zoneTool.hint(problem); return; }
       cur.zoneDraw = d;
+      cur.zoneActive = true;
       $('zone-form').hidden = false;
       ctx.zoneTool.hint(`Zona ± ${formatDecimal(approxAreaHa(d.points()), 2)} ha. Isi nama zona, lalu tekan Simpan zona.`);
       $('zone-name').focus();
@@ -204,6 +215,7 @@ async function saveZone(e) {
   } catch (err) {
     setBusy(btn, false);
     ctx.zoneTool.hint(apiErrorText(err)); // outside_field and the rest: shown in the hint bar
+    $('draw-hint').focus();
     return;
   }
   setBusy(btn, false);
@@ -215,7 +227,7 @@ async function saveZone(e) {
   } else {
     await loadZones(id, cur.seq);
   }
-  $('zone-draw').focus();
+  focusZones();
 }
 
 // ---- trend ----
@@ -245,7 +257,7 @@ function bindOnce() {
   $('detail-edit').addEventListener('click', () => openFieldDialog(cur.ctx, { field: cur.field }));
   $('zone-draw').addEventListener('click', startZone);
   $('zone-form').addEventListener('submit', saveZone);
-  $('zone-cancel').addEventListener('click', () => { endZone(); $('zone-draw').focus(); });
+  $('zone-cancel').addEventListener('click', () => { endZone(); focusZones(); });
   document.addEventListener('sawahku:mode', () => { if (cur.id != null) { renderZones(); renderTrend(); } });
 }
 
@@ -260,7 +272,12 @@ export async function openDetail(id, ctx, { focus = true } = {}) {
   bindOnce();
   cur.seq += 1;
   const seq = cur.seq;
-  if (cur.id !== id) { cur.zones = null; cur.points = null; }
+  if (cur.id !== id) {
+    cur.zones = null;
+    cur.points = null;
+    body('detail-zones').replaceChildren(note('Memuat zona…'));
+    body('detail-trend').replaceChildren(note('Memuat tren…'));
+  }
   cur.id = id;
   endZone();
   clearMap();
@@ -279,7 +296,7 @@ export async function openDetail(id, ctx, { focus = true } = {}) {
     $('detail-body').hidden = true;
     $('detail-state').replaceChildren(stateCard(stateForError(err)));
     setBreadcrumb([{ label: 'Dasbor', href: '/app/dasbor' }, { label: 'Lahan & Petak', href: '/app/lahan' }, { label: 'Detail lahan' }]);
-    $('detail-title').focus();
+    if (focus) $('detail-title').focus();
     return;
   }
   if (seq !== cur.seq) return;
