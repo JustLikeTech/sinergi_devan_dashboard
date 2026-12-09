@@ -121,7 +121,6 @@ def test_admin_read_audited(client, db, world):
 
 
 def test_file_count_without_autoflush(client, db, world):
-    db.autoflush = False  # app.db.SessionLocal uses autoflush=False
     url = f"/api/batches/{world['batch']}"
     r = client.post(url + "/files", headers=world["budi"], **_file())
     assert r.status_code == 201, r.text

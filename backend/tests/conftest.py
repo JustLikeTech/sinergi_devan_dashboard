@@ -66,7 +66,7 @@ def app_engine(pg_engine):
 def db(app_engine):
     conn = app_engine.connect()
     outer = conn.begin()
-    session = Session(bind=conn, join_transaction_mode="create_savepoint")
+    session = Session(bind=conn, join_transaction_mode="create_savepoint", autoflush=False)
     try:
         yield session
     finally:

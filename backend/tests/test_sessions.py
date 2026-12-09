@@ -105,5 +105,6 @@ def test_trusted_device_days_setting(db, user):
     db.flush()
     req = MagicMock(headers={}, client=None)
     issue_trusted_device(db, user, req, MagicMock())
+    db.flush()  # test session has autoflush off like production
     d = db.query(TrustedDevice).filter_by(user_id=user.id).one()
     assert timedelta(days=6, hours=23) < d.expires_at - datetime.now(UTC) <= timedelta(days=7)
