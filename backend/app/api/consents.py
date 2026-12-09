@@ -1,4 +1,7 @@
-"""app/api/consents.py — Persetujuan cookie (ADR-010): cookie sawahku_consent, baris DB bila ada akun atau sawahku_anon."""
+"""app/api/consents.py — Persetujuan cookie (ADR-010).
+
+Cookie sawahku_consent, plus a DB row when there is an account or sawahku_anon.
+"""
 
 import json
 import uuid

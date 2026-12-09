@@ -107,9 +107,15 @@ def compute_ndvi_drift(
         hotspots = hotspots[:max_hotspots]
     is_drifting = drift_score > 0.05 or degraded_pct > 10.0
     if is_drifting and net_change < -0.05:
-        summary = f"Penurunan kesehatan terdeteksi: {degraded_pct:.1f}% area mengalami penurunan NDVI rata-rata {abs(net_change):.3f}."
+        summary = (
+            f"Penurunan kesehatan terdeteksi: {degraded_pct:.1f}% area "
+            f"mengalami penurunan NDVI rata-rata {abs(net_change):.3f}."
+        )
     elif is_drifting and net_change > 0.05:
-        summary = f"Peningkatan kesehatan terdeteksi: {improved_pct:.1f}% area mengalami kenaikan NDVI rata-rata {net_change:.3f}."
+        summary = (
+            f"Peningkatan kesehatan terdeteksi: {improved_pct:.1f}% area "
+            f"mengalami kenaikan NDVI rata-rata {net_change:.3f}."
+        )
     elif is_drifting:
         summary = f"Drift spasial terdeteksi (skor={drift_score:.3f}) tanpa perubahan rata-rata yang signifikan."
     else:

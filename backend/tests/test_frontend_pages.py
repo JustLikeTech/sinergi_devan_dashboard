@@ -627,7 +627,8 @@ def test_large_cursor_exemptions():
     for size in ("large", "xlarge"):
         for cls, fallback in ((".leaflet-grab", "grab"), (".leaflet-interactive", "pointer")):
             assert re.search(
-                rf"html\[data-cursor={size}\] \.leaflet-container ?{re.escape(cls)}[^{{}}]*\{{\s*cursor:\s*url\([^)]*cursor-{size}\.svg\x22?\)[^}}]*,\s*{fallback}",
+                rf"html\[data-cursor={size}\] \.leaflet-container ?{re.escape(cls)}[^{{}}]*\{{\s*cursor:\s*"
+                rf"url\([^)]*cursor-{size}\.svg\x22?\)[^}}]*,\s*{fallback}",
                 app,
             ), (size, cls)
 
@@ -817,7 +818,10 @@ def test_disabled_button_style_and_step_spacing():
 
 
 def test_app_layout_follows_available_width():
-    """The map split and tables size by #main's width (container query), not the viewport: sidebar and text size shrink it."""
+    """The map split and tables size by #main's width (container query), not the viewport.
+
+    Sidebar and text size shrink it.
+    """
     css = (WEB_ROOT / "css" / "app.css").read_text(encoding="utf-8")
     assert re.search(r"#main\s*\{[^}]*container-type:\s*inline-size", css)
     assert re.search(r"@container \(min-width: 50rem\)\s*\{\s*\.map-split\s*\{", css)
@@ -1051,7 +1055,10 @@ def test_dialogs_are_size_containers():
 
 
 def test_phone_layout_rules():
-    """150% text on a 360 px phone: grids must not grow to their widest child, stats drop to one column, header is two rows."""
+    """150% text on a 360 px phone.
+
+    Grids must not grow to their widest child, stats drop to one column, header is two rows.
+    """
     app = (WEB_ROOT / "css/app.css").read_text(encoding="utf-8")
     for sel in ("#dash-body", ".cards-grid", ".up-main, .up-side", "#groups"):
         assert re.search("^" + re.escape(sel) + r"\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)", app, re.M), (

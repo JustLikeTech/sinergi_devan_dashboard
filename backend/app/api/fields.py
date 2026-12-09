@@ -277,7 +277,8 @@ def filtered_fields(
             | Field.location_label.icontains(q, autoescape=True)
         )
     latest = {r["field_id"]: r for r in latest_rows(db, owner_id=user.id)}
-    # shortcut: filters health_class and pages in Python; fine below ~1000 fields per user, move dominant class into SQL when larger
+    # shortcut: filters health_class and pages in Python; fine below ~1000 fields per user,
+    # move dominant class into SQL when larger
     fields = db.scalars(stmt).all()
     if health_class:
         fields = [

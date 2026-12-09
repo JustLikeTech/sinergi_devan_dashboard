@@ -132,13 +132,10 @@ def test_latest_analysis_set(db, user, env, fake_generator):
     f = Field(owner_id=user.id, name="Petak B")
     db.add(f)
     db.flush()
-    shot = lambda month: make_image(
-        db,
-        user,
-        env,
-        field_id=f.id,  # noqa: E731
-        captured_at=datetime(2026, month, 1, tzinfo=UTC),
-    )
+
+    def shot(month):
+        return make_image(db, user, env, field_id=f.id, captured_at=datetime(2026, month, 1, tzinfo=UTC))
+
     newer = run(db, queue_analysis(db, user, image=shot(2)))  # field defaults to the image's field
     assert newer.field_id == f.id and db.get(Field, f.id).latest_analysis_id == newer.id
     older = run(db, queue_analysis(db, user, image=shot(1)))  # finishes later, photo is older

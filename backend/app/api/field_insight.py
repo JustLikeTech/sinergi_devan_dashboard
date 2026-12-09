@@ -224,7 +224,8 @@ def field_drift(
     warnings = [] if aligned else ["Foto tidak bergeoreferensi; perbandingan per piksel hanya perkiraan."]
     if overlap_pct < 50:
         warnings.append(
-            f"Kedua foto hanya tumpang tindih {f'{overlap_pct:.1f}'.replace('.', ',')}% dari area; hasil hanya berlaku di bagian itu."
+            f"Kedua foto hanya tumpang tindih {f'{overlap_pct:.1f}'.replace('.', ',')}% dari area; "
+            "hasil hanya berlaku di bagian itu."
         )
     d = compute_ndvi_drift(nb, na, scheme_classes(db, after.scheme_id))
     for h in d["hotspots"]:

@@ -131,10 +131,13 @@ def test_zone_stats_refresh_on_new_latest(client, auth, admin, db, tmp_path):
 def test_create_petak_from_zone(client, auth, db, tmp_path):
     f, mid = _ndvi_field(client, db, auth, tmp_path)
     _clip(client, db, auth, mid, f)
-    counts = lambda: (
-        db.scalar(select(func.count()).select_from(OrthoMosaic)),  # noqa: E731
-        db.scalar(select(func.count()).select_from(NdviAnalysis)),
-    )
+
+    def counts():
+        return (
+            db.scalar(select(func.count()).select_from(OrthoMosaic)),
+            db.scalar(select(func.count()).select_from(NdviAnalysis)),
+        )
+
     before = counts()
     z = post(client, auth, f, _west_half(f), create_petak=True, plot_id="Barat").json()
     child = db.get(Field, z["derived_field_id"])

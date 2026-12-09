@@ -104,7 +104,8 @@ def analysis_out(db: Session, a: NdviAnalysis, user: User) -> dict:
         "thresholds": {c.code: c.lo for c in scheme_classes(db, a.scheme_id, a.user_thresholds)},
         "overlay": (
             {
-                "url": f"/api/analyses/{a.id}/overlay?v={a.overlay_png_path.rpartition('/')[2].rpartition('.')[0].rpartition('-')[2]}",
+                "url": f"/api/analyses/{a.id}/overlay?v="
+                + a.overlay_png_path.rpartition("/")[2].rpartition(".")[0].rpartition("-")[2],
                 "bounds": bounds,
             }
             if a.overlay_png_path
