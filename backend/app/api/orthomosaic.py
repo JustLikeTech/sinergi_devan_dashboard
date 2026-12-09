@@ -301,7 +301,9 @@ def _mosaic_for(db: Session, mosaic_id: int, user: User, request: Request, write
     if not m or m.deleted_at is not None:
         raise ApiError(404, "Ortomosaik tidak ditemukan", "not_found")
     if m.owner_id != user.id:
-        if write or user.role != "admin":
+        if user.role != "admin":  # same answer as a missing row: no existence oracle
+            raise ApiError(404, "Ortomosaik tidak ditemukan", "not_found")
+        if write:
             raise ApiError(403, "Akses ditolak", "forbidden")
         audit(db, "admin_view", actor_id=user.id, entity="orthomosaic", entity_id=m.id, request=request)
         db.commit()

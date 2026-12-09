@@ -16,7 +16,9 @@ REFERENCE_MISSING = "Data referensi belum diisi, jalankan: python -m app.cli see
 def _owned(row, owner_id: int | None, user: User, what: str):
     if row is None or row.deleted_at is not None:
         raise ApiError(404, f"{what} tidak ditemukan", "not_found")
-    if owner_id != user.id:  # admins included: they may read, never queue on others' data
+    if owner_id != user.id:  # admins may read, never queue on others' data; others get the missing-row answer
+        if user.role != "admin":
+            raise ApiError(404, f"{what} tidak ditemukan", "not_found")
         raise ApiError(403, f"Anda tidak memiliki akses ke {what.lower()} ini", "forbidden")
     return row
 

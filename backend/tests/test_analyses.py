@@ -204,10 +204,10 @@ def test_other_user_forbidden(client, db, user, me, tmp_path):
     db.add(siti)
     db.flush()
     other = headers(siti)
-    assert client.get(f"/api/analyses/{a}", headers=other).status_code == 403
-    assert client.get(f"/api/analyses/{a}/overlay", headers=other).status_code == 403
+    assert client.get(f"/api/analyses/{a}", headers=other).status_code == 404
+    assert client.get(f"/api/analyses/{a}/overlay", headers=other).status_code == 404
     img = make_image(db, user, tmp_path)
-    assert post(client, other, img).status_code == 403
+    assert post(client, other, img).status_code == 404
 
 
 def test_v3_uses_its_scheme(client, db, user, me, tmp_path, fake_generator):

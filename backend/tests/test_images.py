@@ -160,13 +160,13 @@ def test_patch_field_other_user_forbidden(client, auth, other):
     r = client.patch(f"/api/images/{img['id']}", json={"field_id": mine["id"]}, headers=auth)
     assert r.status_code == 200 and r.json()["field_id"] == mine["id"] and r.json()["auto_linked"] in (False, "false")
     assert client.patch(f"/api/images/{img['id']}", json={"field_id": None}, headers=auth).json()["field_id"] is None
-    assert client.patch(f"/api/images/{img['id']}", json={"field_id": mine["id"]}, headers=other).status_code == 403
+    assert client.patch(f"/api/images/{img['id']}", json={"field_id": mine["id"]}, headers=other).status_code == 404
 
 
 def test_image_file_owner_only(client, auth, other, admin, db):
     img = _post(client, auth, _jpeg()).json()
     url = f"/api/images/{img['id']}/file"
-    assert client.get(url, headers=other).status_code == 403
+    assert client.get(url, headers=other).status_code == 404
     assert client.get(url, headers=auth).status_code == 200
     r = client.get(url, headers=admin)
     assert r.status_code == 200

@@ -49,7 +49,9 @@ def _analysis_for(db: Session, analysis_id: int, user: User, request: Request, w
     if a is None:
         raise ApiError(404, "Analisis tidak ditemukan", "not_found")
     if a.requested_by != user.id:
-        if write or user.role != "admin":
+        if user.role != "admin":  # same answer as a missing row: no existence oracle
+            raise ApiError(404, "Analisis tidak ditemukan", "not_found")
+        if write:
             raise ApiError(403, "Akses ditolak", "forbidden")
         audit(db, "admin_view", actor_id=user.id, entity="ndvi_analysis", entity_id=a.id, request=request)
         db.commit()
@@ -146,7 +148,9 @@ def create_analysis(
     image = db.get(Image, body.image_id) if body.image_id is not None else None
     ortho = db.get(OrthoMosaic, body.orthomosaic_id) if body.orthomosaic_id is not None else None
     if (body.image_id is not None) != (body.orthomosaic_id is not None) and image is None and ortho is None:
-        raise ApiError(404, "Sumber analisis tidak ditemukan", "not_found")
+        raise ApiError(
+            404, "Foto tidak ditemukan" if body.image_id is not None else "Ortomosaik tidak ditemukan", "not_found"
+        )
     a = queue_analysis(
         db,
         current_user,

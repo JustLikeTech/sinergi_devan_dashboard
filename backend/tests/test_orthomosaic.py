@@ -152,7 +152,7 @@ def test_clip_rgb_uses_pix2pix_and_rules(client, auth, other, db, tmp_path):
     r = client.post(f"/api/orthomosaic/{mosaic['id']}/clip/{f.id}", headers=auth)
     assert r.status_code == 202
     assert db.get(NdviAnalysis, r.json()["id"]).ndvi_source == "synthetic_pix2pix"
-    assert client.post(f"/api/orthomosaic/{mosaic['id']}/clip/{f.id}", headers=other).status_code == 403
+    assert client.post(f"/api/orthomosaic/{mosaic['id']}/clip/{f.id}", headers=other).status_code == 404
     assert client.post(f"/api/orthomosaic/{mosaic['id']}/clip/999999", headers=auth).status_code == 404
     assert client.post(f"/api/orthomosaic/999999/clip/{f.id}", headers=auth).status_code == 404
 
@@ -194,7 +194,7 @@ def test_preview_owner_only(client, auth, other, admin, db, tmp_path):
     assert m["preview_url"] == url
     r = client.get(url, headers=auth)
     assert r.status_code == 200 and r.headers["content-type"] == "image/png"
-    assert client.get(url, headers=other).status_code == 403
+    assert client.get(url, headers=other).status_code == 404
     assert client.get(url, headers=admin).status_code == 200
     assert (
         db.scalar(
@@ -237,7 +237,7 @@ def test_file_ownership_admin_audit_and_delete(client, auth, other, admin, db, t
     url = f"/api/orthomosaic/{m['id']}/file"
     r = client.get(url, headers=auth)
     assert r.status_code == 200 and r.content == data
-    assert client.get(url, headers=other).status_code == 403
+    assert client.get(url, headers=other).status_code == 404
     assert client.get(url, headers=admin).status_code == 200
     assert (
         db.scalar(
@@ -248,7 +248,7 @@ def test_file_ownership_admin_audit_and_delete(client, auth, other, admin, db, t
         == 1
     )
     assert client.delete(f"/api/orthomosaic/{m['id']}", headers=admin).status_code == 403
-    assert client.delete(f"/api/orthomosaic/{m['id']}", headers=other).status_code == 403
+    assert client.delete(f"/api/orthomosaic/{m['id']}", headers=other).status_code == 404
     assert client.delete(f"/api/orthomosaic/{m['id']}", headers=auth).status_code == 204
     assert client.get(url, headers=auth).status_code == 404
     assert client.delete(f"/api/orthomosaic/{m['id']}", headers=auth).status_code == 404

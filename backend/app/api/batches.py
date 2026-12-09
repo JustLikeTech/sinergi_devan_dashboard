@@ -105,7 +105,9 @@ def _batch_for(
     if batch is None:
         raise ApiError(404, "Batch tidak ditemukan", "not_found")
     if batch.owner_id != user.id:
-        if write or user.role != "admin":
+        if user.role != "admin":  # same answer as a missing row: no existence oracle
+            raise ApiError(404, "Batch tidak ditemukan", "not_found")
+        if write:
             raise ApiError(403, "Akses ditolak", "forbidden")
         audit(db, "admin_view", actor_id=user.id, entity="upload_batch", entity_id=batch.id, request=request)
         db.commit()
@@ -117,6 +119,7 @@ def _live_images(batch_id: int):
 
 
 def _recount(db: Session, batch: UploadBatch) -> None:
+    db.flush()  # SessionLocal has autoflush off: pending batch_id changes must reach the count query
     batch.file_count, batch.total_bytes = db.execute(
         select(func.count(), func.coalesce(func.sum(Image.size_bytes), 0)).where(
             Image.batch_id == batch.id, Image.deleted_at.is_(None)

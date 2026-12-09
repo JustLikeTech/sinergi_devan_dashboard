@@ -111,7 +111,9 @@ def _image_for(db: Session, image_id: int, user: User, request: Request, write: 
     if not img or img.deleted_at is not None:
         raise ApiError(404, "Foto tidak ditemukan", "not_found")
     if img.uploader_id != user.id:
-        if write or user.role != "admin":
+        if user.role != "admin":  # same answer as a missing row: no existence oracle
+            raise ApiError(404, "Foto tidak ditemukan", "not_found")
+        if write:
             raise ApiError(403, "Akses ditolak", "forbidden")
         audit(db, "admin_view", actor_id=user.id, entity="image", entity_id=img.id, request=request)
         db.commit()

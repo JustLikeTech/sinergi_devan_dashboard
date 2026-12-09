@@ -218,10 +218,10 @@ def test_skip_without_gps_all_skipped_is_empty(client, auth):
 def test_other_user_batch_forbidden(client, auth, other, admin, db):
     b = _batch(client, auth)
     fid = _add(client, auth, b["id"]).json()["id"]
-    assert client.get(f"/api/batches/{b['id']}", headers=other).status_code == 403
-    assert _add(client, other, b["id"], _jpeg(7)).status_code == 403
-    assert client.post(f"/api/batches/{b['id']}/start", headers=other).status_code == 403
-    assert client.delete(f"/api/batches/{b['id']}/files/{fid}", headers=other).status_code == 403
+    assert client.get(f"/api/batches/{b['id']}", headers=other).status_code == 404
+    assert _add(client, other, b["id"], _jpeg(7)).status_code == 404
+    assert client.post(f"/api/batches/{b['id']}/start", headers=other).status_code == 404
+    assert client.delete(f"/api/batches/{b['id']}/files/{fid}", headers=other).status_code == 404
     assert client.get("/api/batches/999999", headers=auth).status_code == 404
     assert client.get(f"/api/batches/{b['id']}", headers=admin).status_code == 200
     assert (
@@ -370,7 +370,7 @@ def test_patch_batch_settings(client, auth, other, db):
     assert r.status_code == 422 and r.json()["code"] == "invalid_settings"
     r = client.patch(url, headers=auth, json={"settings": {"mosaic": True}})
     assert r.status_code == 422 and r.json()["code"] == "mosaic_unavailable"
-    assert client.patch(url, headers=other, json={"settings": {}}).status_code == 403
+    assert client.patch(url, headers=other, json={"settings": {}}).status_code == 404
     assert client.patch(url, headers=auth, json={"settings": {}}).json()["settings"]["skip_without_gps"] is False
     assert _add(client, auth, b["id"]).status_code == 201
     assert client.post(f"{url}/start", headers=auth).status_code == 202
