@@ -1,5 +1,7 @@
 # sinergi_devan_dashboard
 
+Panduan langkah demi langkah untuk menjalankan dan memeriksa situs serta database di PC ini: [docs/RUNNING-LOCALLY.md](docs/RUNNING-LOCALLY.md).
+
 ## Database lokal (PostgreSQL + PostGIS)
 
 PostgreSQL 16 + PostGIS 3.5 portabel di `E:\tools\pgsql16` (data: `E:\pgdata\sawahku`, port 5432, hanya localhost). Tanpa service; jalankan manual:
