@@ -8,7 +8,7 @@ import { lineChart } from '../components/chart.js';
 import { ringProblem, approxAreaHa } from '../lib/geo.js';
 import { formatDecimal, formatDateWib } from '../lib/format.js';
 import { SOURCE_LABEL, damagedCodes } from '../lib/labels.js';
-import { compareRows, driftRows, isDone } from '../lib/analysis-flow.js';
+import { compareRows, driftRows, hotspotItems, isDone } from '../lib/analysis-flow.js';
 import { infoRows, latestModel, classRows, zoneText, trendModel } from '../lib/detail-flow.js';
 import { openFieldDialog } from './lahan-edit.js';
 
@@ -264,10 +264,11 @@ function renderPickers() {
 }
 
 async function loadRuns(id, seq) {
+  if (!isPro()) return;
   try {
     const r = await api(`/api/fields/${id}/analyses?limit=100`);
     if (seq !== cur.seq) return;
-    cur.runs = r.items.filter((a) => isDone(a.status) && a.status !== 'failed');
+    cur.runs = r.items.filter((a) => isDone(a.status));
     renderPickers();
   } catch (err) {
     if (seq !== cur.seq) return;
@@ -283,29 +284,42 @@ async function runPick(e, path, render, infoCodes = []) {
   const form = e.currentTarget;
   const btn = form.querySelector('[type=submit]');
   const out = form.querySelector('[data-out]');
+  if (btn.getAttribute('aria-busy') === 'true') return;
   const [a, b] = [...form.querySelectorAll('select')].map((s) => s.value);
   const { id, seq } = cur;
-  if (a === b) { out.replaceChildren(alertBox('i', 'Pilih dua analisis yang berbeda.')); return; }
-  setBusy(btn, true);
+  // Result boxes take focus on every outcome; aria-disabled keeps focus on the button while busy.
+  const show = (...nodes) => {
+    const box = h('div', { 'data-result': true, tabindex: '-1' }, nodes.filter(Boolean));
+    out.replaceChildren(box);
+    box.focus();
+  };
+  if (a === b) { show(alertBox('i', 'Pilih dua analisis yang berbeda.')); return; }
+  const label = btn.textContent;
+  btn.setAttribute('aria-busy', 'true');
+  btn.setAttribute('aria-disabled', 'true');
+  btn.textContent = 'Memproses…';
   out.replaceChildren(note('Memuat…'));
-  let res;
+  const done = () => {
+    btn.removeAttribute('aria-busy');
+    btn.removeAttribute('aria-disabled');
+    btn.textContent = label;
+  };
+  let nodes;
   try {
-    res = await api(`/api/fields/${id}/${path(a, b)}`);
+    const res = await api(`/api/fields/${id}/${path(a, b)}`);
+    nodes = seq === cur.seq ? await render(res, seq) : null;
   } catch (err) {
-    setBusy(btn, false);
-    if (seq !== cur.seq) return;
-    out.replaceChildren(alertBox(infoCodes.includes(err.code) ? 'i' : 'd', apiErrorText(err)));
+    done();
+    if (seq === cur.seq) show(alertBox(infoCodes.includes(err.code) ? 'i' : 'd', apiErrorText(err)));
     return;
   }
-  setBusy(btn, false);
-  if (seq !== cur.seq) return;
-  out.replaceChildren(...(await render(res)).filter(Boolean));
-  out.querySelector('[data-result]')?.focus();
+  done();
+  if (seq === cur.seq && nodes) show(...nodes);
 }
 
 const runCompare = (e) => runPick(e, (a, b) => `compare?a=${a}&b=${b}`, (res) => [
   res.schemes_differ && alertBox('i', 'Kedua analisis memakai skema kelas berbeda; kelas yang tidak ada di salah satunya ditandai –.'),
-  h('div', { 'data-result': true, tabindex: '-1' }, table(['Kelas', 'A', 'B', 'Selisih (poin)'], compareRows(res)))]);
+  table(['Kelas', 'A', 'B', 'Selisih (poin)'], compareRows(res))]);
 
 async function damagedColor() {
   if (cur.damagedColor == null) {
@@ -321,21 +335,21 @@ function clearDrift() {
   cur.driftLayer = null;
 }
 
-const hotspotText = (hs, i) => `Titik ${i + 1}: Memburuk ${formatDecimal(hs.avg_change, 2)} · ${hs.pixels} piksel${hs.bounds ? '' : ' (tidak ditandai di peta, foto belum bergeoreferensi)'}`;
-
-const runDrift = (e) => runPick(e, (a, b) => `drift?from=${a}&to=${b}`, async (d) => {
-  clearDrift();
+const runDrift = (e) => runPick(e, (a, b) => `drift?from=${a}&to=${b}`, async (d, seq) => {
   let color = '';
   try { color = await damagedColor(); } catch { /* hotspots are still listed */ }
+  if (seq !== cur.seq) return null; // the field changed while the colour loaded
+  clearDrift();
+  const items = hotspotItems(d.hotspots);
   if (cur.layer && color) {
-    cur.driftLayer = L.featureGroup(d.hotspots.filter((hs) => hs.bounds).map((hs) => hotspotRect(hs.bounds, { color, label: `Memburuk ${formatDecimal(hs.avg_change, 2)}` }))).addTo(cur.layer);
+    cur.driftLayer = L.featureGroup(items.filter((i) => i.bounds).map((i) => hotspotRect(i.bounds, { color, label: i.label }))).addTo(cur.layer);
   }
   return [
     d.warning && alertBox('w', d.warning),
-    h('div', { 'data-result': true, tabindex: '-1' }, h('p', {}, d.summary),
-      h('p', {}, `Memburuk ${formatDecimal(d.degraded_pct, 1)}% · Membaik ${formatDecimal(d.improved_pct, 1)}%`)),
+    h('p', {}, d.summary),
+    h('p', {}, `Memburuk ${formatDecimal(d.degraded_pct, 1)}% · Membaik ${formatDecimal(d.improved_pct, 1)}%`),
     table(['Kelas', 'Dari', 'Ke', 'Selisih (poin)'], driftRows(d)),
-    d.hotspots.length ? h('ul', { class: 'zone-rows' }, d.hotspots.map((hs, i) => h('li', {}, hotspotText(hs, i)))) : note('Tidak ada titik perubahan yang menonjol.')];
+    items.length ? h('ul', { class: 'zone-rows' }, items.map((i) => h('li', {}, i.text))) : note('Tidak ada titik perubahan yang menonjol.')];
 }, ['drift_needs_two']);
 
 // ---- trend ----
@@ -366,7 +380,7 @@ function bindOnce() {
   $('zone-draw').addEventListener('click', startZone);
   $('zone-form').addEventListener('submit', saveZone);
   $('zone-cancel').addEventListener('click', () => { endZone(); focusZones(); });
-  document.addEventListener('sawahku:mode', () => { if (cur.id != null) { renderZones(); renderTrend(); } });
+  document.addEventListener('sawahku:mode', () => { if (cur.id != null) { renderZones(); renderTrend(); if (!cur.runs) loadRuns(cur.id, cur.seq); } });
 }
 
 function clearMap() {

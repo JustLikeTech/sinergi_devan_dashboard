@@ -17,9 +17,19 @@ export function compareRows(res) {
 }
 
 export function driftRows(d) {
-  const after = new Map(d.class_after.map((c) => [c.class, c.pct]));
-  return d.class_before.map((c) => {
-    const to = after.get(c.class);
-    return { label: c.label, a: pct(c.pct), b: pct(to), delta: signed(Number.isFinite(to) && Number.isFinite(c.pct) ? to - c.pct : null, 1) };
+  const before = new Map(d.class_before.map((c) => [c.class, c]));
+  const after = new Map(d.class_after.map((c) => [c.class, c]));
+  return [...new Set([...before.keys(), ...after.keys()])].map((code) => {
+    const from = before.get(code);
+    const to = after.get(code);
+    const delta = Number.isFinite(from?.pct) && Number.isFinite(to?.pct) ? to.pct - from.pct : null;
+    return { label: (from ?? to).label, a: pct(from?.pct), b: pct(to?.pct), delta: signed(delta, 1) };
   });
 }
+
+// Drift hotspots are all degraded; null bounds (unaligned photos) are listed but not drawn.
+export const hotspotItems = (hotspots) => hotspots.map((hs, i) => {
+  const change = formatDecimal(hs.avg_change, 2);
+  return { bounds: hs.bounds ?? null, label: `Memburuk ${change}`,
+    text: `Titik ${i + 1}: Memburuk ${change} · ${hs.pixels} piksel${hs.bounds ? '' : ' (tidak ditandai di peta, foto belum bergeoreferensi)'}` };
+});
