@@ -174,3 +174,10 @@ def test_export_csv_escapes_padded_formula(client, auth, db):
     db.flush()
     _, rows = _csv(client, auth)
     assert sorted(r[1] for r in rows[1:]) == sorted(["' =1+1", "'\n=HYPERLINK(1)"])
+
+
+def test_cell_escapes_leading_tab_and_cr():
+    from app.api.field_io import _cell
+
+    assert _cell("\tfoo") == "'\tfoo" and _cell("\rfoo") == "'\rfoo"
+    assert _cell(" =1") == "' =1" and _cell("plain") == "plain" and _cell(None) == ""

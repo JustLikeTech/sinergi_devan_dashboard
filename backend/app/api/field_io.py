@@ -88,9 +88,9 @@ def _dec(v, nd) -> str:
 
 
 def _cell(v) -> str:
-    """Text cell safe for Excel: a leading = + - @ tab or CR would run as a formula, so prefix an apostrophe."""
+    """Text cell safe for Excel: a leading tab or CR, or a = + - @ after any leading whitespace, gets an apostrophe."""
     v = "" if v is None else str(v)
-    return "'" + v if v.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+    return "'" + v if v[:1] in ("\t", "\r") or v.lstrip()[:1] in ("=", "+", "-", "@") else v
 
 
 @router.get("/export")
