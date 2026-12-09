@@ -5,7 +5,7 @@ import { h, stateCard, setBusy, isBusy } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { STATUS_LABEL, damagedCodes } from '../lib/labels.js';
 import { formatDateWib, formatPct, formatHa, formatDecimal } from '../lib/format.js';
-import { greeting, overviewCards, toLatLng, rangeText, petakRows } from '../lib/dashboard-flow.js';
+import { greeting, overviewCards, toLatLng, rangeText, petakRows, mapNote } from '../lib/dashboard-flow.js';
 import { createMap, fieldPolygon, overlay } from '../components/map.js';
 
 const $ = (id) => document.getElementById(id);
@@ -80,7 +80,7 @@ function applyLayer() {
 }
 
 async function renderMap(features) {
-  mapReady ??= createMap($('peta'), { label: 'Peta interaktif kesehatan sawah' });
+  mapReady ??= createMap($('peta'), { label: 'Peta interaktif kesehatan sawah' }).catch((err) => { mapReady = null; throw err; }); // a failed createMap is retried by the next load
   map = await mapReady;
   group ??= L.featureGroup().addTo(map);
   drawn = features.map((f) => {
@@ -97,10 +97,13 @@ async function renderMap(features) {
   if (!hasReal && document.querySelector('input[name=layer]:checked').value === 'real') {
     document.querySelector('input[name=layer][value=health]').checked = true;
   }
+  $('map-note').textContent = mapNote(features);
   applyLayer();
   map.invalidateSize();
   if (drawn.length) map.fitBounds(group.getBounds(), { padding: [20, 20] });
 }
+
+const stamp = () => { $('updated').textContent = `Diperbarui ${formatDateWib(new Date().toISOString()).split(', ')[1]}`; };
 
 async function load() {
   const me = await ready;
@@ -115,6 +118,7 @@ async function load() {
       kind: 'empty', title: 'Belum ada data pemantauan', body: 'Unggah foto drone pertama Anda, atau tambahkan lahan dulu.',
       action: { label: 'Unggah Foto Drone', href: '/app/unggah' },
     }), h('p', {}, h('a', { class: 'btn sec', href: '/app/lahan#tambah' }, 'Tambah Lahan')));
+    stamp();
     return;
   }
   $('dash-body').hidden = false; // before the map: Leaflet measures a visible container
@@ -127,7 +131,7 @@ async function load() {
   renderFeed(analyses, names);
   renderPetak(geo.features);
   await renderMap(geo.features);
-  $('updated').textContent = `Diperbarui ${formatDateWib(new Date().toISOString()).split(', ')[1]}`;
+  stamp();
 }
 
 async function main() {

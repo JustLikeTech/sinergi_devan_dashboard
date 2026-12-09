@@ -199,7 +199,10 @@ async function loadTable() {
     syncSelection();
     renderPager($('plot-pager'), { page: filters.page, total, limit: LIMIT, onPage: (p) => { filters.page = p; selected.clear(); loadTable(); } });
   } catch (err) {
-    if (seq === tableSeq) $('plot-state').replaceChildren(stateCard(stateForError(err)));
+    if (seq !== tableSeq) return;
+    $('plot-state').replaceChildren(stateCard(stateForError(err)));
+    $('plot-table').tBodies[0].replaceChildren(); // stale rows and "N dipilih" would lie about the failed page
+    syncSelection();
   }
 }
 

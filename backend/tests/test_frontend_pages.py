@@ -818,3 +818,9 @@ def test_static_assets_revalidate(client, path):
 
 def test_other_static_not_forced_no_cache(client):
     assert "cache-control" not in client.get("/img/icons.svg").headers
+
+
+def test_dialogs_are_size_containers():
+    """table.cards / .stats container queries need a container; modals are appended to <body>, outside #main."""
+    app = (WEB_ROOT / "css/app.css").read_text(encoding="utf-8")
+    assert re.search(r"#main,\s*dialog\.modal\s*\{\s*container-type:\s*inline-size", app)

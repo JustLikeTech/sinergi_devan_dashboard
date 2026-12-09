@@ -1,5 +1,5 @@
 /* App screens: map layout, legend, mode switches. */
-#main { container-type: inline-size; }
+#main, dialog.modal { container-type: inline-size; } /* dialogs sit outside #main; their width is fixed, so containment is safe */
 .map { height: 55vh; min-height: 20rem; border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
 .map-split { display: grid; grid-template-columns: 1fr; gap: var(--sp-4); }
 .map-note { margin: var(--sp-2) 0 0; color: var(--c-muted); font-size: .875rem; }

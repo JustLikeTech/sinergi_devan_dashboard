@@ -50,6 +50,13 @@ export function rangeText(c) {
   return `${formatDecimal(lo)}–${formatDecimal(hi)}`;
 }
 
+// Why the map looks empty: no boundaries at all, or boundaries without any NDVI layer.
+export function mapNote(features) {
+  if (!features.length) return 'Belum ada batas petak yang bisa ditampilkan di peta.';
+  if (!features.some(({ properties: p }) => p.overlay || p.real_overlay)) return 'Belum ada lapisan NDVI untuk ditampilkan; peta memakai warna kesehatan.';
+  return '';
+}
+
 // One row per map feature for the "Daftar petak" table (the non-map alternative to the popups).
 export const petakRows = (features) => features.map(({ properties: p }) => ({
   id: p.id, name: p.name, label: p.label, damaged: formatPct(p.damaged_pct, 1, '–'),
