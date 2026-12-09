@@ -15,12 +15,14 @@ import {
 const $ = (id) => document.getElementById(id);
 const LIMIT = 50;
 const SERIES_COLORS = ['var(--c-primary)', 'var(--c-info)', 'var(--c-warn)', 'var(--c-danger)', 'var(--c-ink)'];
+// A second cue besides colour (WCAG 1.4.1): each series gets its own dash pattern.
+const DASHES = ['', '6 4', '2 3', '10 3 2 3', '1 5'];
+const DASH_NAMES = ['garis penuh', 'putus-putus', 'titik-titik', 'putus-titik', 'titik jarang'];
 const isPro = () => document.documentElement.dataset.mode === 'professional';
 
 // startAdd / startPetak are set by the editing module (M5b.6); until then the buttons do nothing.
 const ctx = { me: null, map: null, fields: new Map(), groups: [], reload, select, startAdd: null, startPetak: null };
 let attention = new Set();
-let healthClasses = [];
 let nodes = new Map(); // id -> tree node
 let roots = [];
 let polys = new Map();
@@ -51,9 +53,11 @@ async function loadFields() {
 }
 
 async function reload() {
-  const [, alerts, groups] = await Promise.all([loadFields(), api('/api/dashboard/alerts'), api('/api/groups/mine')]);
-  attention = new Set(alerts.items.map((a) => a.field_id));
-  ctx.groups = groups;
+  // Alerts and groups only decorate the list: if either fails, the fields still show.
+  const [fieldsDone, alerts, groups] = await Promise.allSettled([loadFields(), api('/api/dashboard/alerts'), api('/api/groups/mine')]);
+  if (fieldsDone.status === 'rejected') throw fieldsDone.reason;
+  attention = new Set(alerts.status === 'fulfilled' ? alerts.value.items.map((a) => a.field_id) : []);
+  ctx.groups = groups.status === 'fulfilled' ? groups.value : [];
   $('lahan-state').replaceChildren(...(ctx.fields.size ? [] : [stateCard({
     kind: 'empty', title: 'Belum ada lahan',
     body: 'Tambahkan lahan pertama Anda: beri nama, gambar batasnya di peta, lalu simpan.',
@@ -191,7 +195,7 @@ async function loadTable() {
     $('plot-state').replaceChildren(...(items.length ? [] : [h('p', { class: 'help' }, 'Tidak ada petak yang cocok.')]));
     $('plot-table').tBodies[0].replaceChildren(...items.map(plotTr));
     syncSelection();
-    renderPager($('plot-pager'), { page: filters.page, total, limit: LIMIT, onPage: (p) => { filters.page = p; loadTable(); } });
+    renderPager($('plot-pager'), { page: filters.page, total, limit: LIMIT, onPage: (p) => { filters.page = p; selected.clear(); loadTable(); } });
   } catch (err) {
     if (seq === tableSeq) $('plot-state').replaceChildren(stateCard(stateForError(err)));
   }
@@ -200,10 +204,14 @@ async function loadTable() {
 function setFilter(key, value) {
   filters[key] = value;
   filters.page = 1;
+  selected.clear(); // the checkboxes only show the current page, so the count must too
   loadTable();
 }
 
+let searchTimer = null;
+
 function resetFilters() {
+  clearTimeout(searchTimer);
   Object.assign(filters, { q: '', parent: '', health: '', phase: '', page: 1 });
   for (const id of ['f-q', 'f-parent', 'f-health', 'f-phase']) $(id).value = '';
 }
@@ -217,11 +225,12 @@ async function reanalyze(e) {
   const btn = e.currentTarget;
   const ids = [...selected];
   if (ids.length < 1 || ids.length > 100) { hint('Pilih 1 sampai 100 petak.'); return; }
+  const box = $('bulk-skipped');
+  box.hidden = true;
   setBusy(btn, true);
   try {
     const res = bulkSummary(await api('/api/fields/bulk/reanalyze', { method: 'POST', json: { field_ids: ids } }));
     toast(res.text);
-    const box = $('bulk-skipped');
     box.hidden = res.skipped.length === 0;
     box.replaceChildren(h('ul', {}, res.skipped.map((t) => h('li', {}, t))));
   } catch (err) {
@@ -246,12 +255,12 @@ async function compare() {
     const res = await Promise.all(ids.map((id) => api(`/api/fields/${id}/timeseries`)));
     const { labels, series } = trendSeries(res.map((r, i) => ({
       name: ctx.fields.get(ids[i])?.name ?? `Petak #${ids[i]}`,
-      points: r.points.filter((p) => p.ndvi_source !== 'synthetic_cyclegan' && p.ndvi_mean != null),
+      points: r.points,
     })));
-    const colored = series.map((s, i) => ({ ...s, color: SERIES_COLORS[i] }));
+    const colored = series.map((s, i) => ({ ...s, color: SERIES_COLORS[i], dash: DASHES[i] }));
     body.replaceChildren(labels.length
       ? h('div', {}, lineChart({ series: colored, labels, yLabel: 'NDVI rata-rata' }),
-        h('ul', { class: 'legend' }, colored.map((s) => h('li', {}, swatch(s.color), s.name))))
+        h('ul', { class: 'legend' }, colored.map((s, i) => h('li', {}, swatch(s.color), `${s.name} (${DASH_NAMES[i]})`))))
       : h('p', {}, 'Petak yang dipilih belum punya hasil analisis.'));
   } catch (err) {
     body.replaceChildren();
@@ -307,14 +316,14 @@ function onMode() {
 async function main() {
   setBreadcrumb([{ label: 'Lahan & Petak' }]);
   ctx.me = await ready;
+  $('peta').tabIndex = 0; // Leaflet already sets this; explicit so "Lihat di Peta" can always focus it
   $('add-lahan').addEventListener('click', () => ctx.startAdd?.());
   $('add-petak').addEventListener('click', () => ctx.startPetak?.());
   fillSelect($('f-phase'), Object.entries(PHASE_LABEL));
-  let timer = null;
   $('f-q').addEventListener('input', (e) => {
     const value = e.currentTarget.value.trim();
-    clearTimeout(timer);
-    timer = setTimeout(() => setFilter('q', value), 300);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => setFilter('q', value), 300);
   });
   for (const [id, key] of [['f-parent', 'parent'], ['f-health', 'health'], ['f-phase', 'phase']]) {
     $(id).addEventListener('change', (e) => setFilter(key, e.currentTarget.value));
@@ -335,8 +344,8 @@ async function main() {
   document.addEventListener('sawahku:mode', onMode);
   window.addEventListener('popstate', fromPath);
   try {
-    healthClasses = (await api('/api/health-classes')).classes;
-    fillSelect($('f-health'), [...healthClasses].sort((a, b) => a.sort_order - b.sort_order).map((c) => [c.code, c.label_id]));
+    const { classes } = await api('/api/health-classes');
+    fillSelect($('f-health'), [...classes].sort((a, b) => a.sort_order - b.sort_order).map((c) => [c.code, c.label_id]));
   } catch { /* the filter stays at "Semua kelas"; the table itself still loads */ }
   await refresh();
   fromPath();

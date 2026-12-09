@@ -97,7 +97,9 @@ export function importSummary(res) {
 const dayKey = (iso) => Math.floor((new Date(iso).getTime() + 7 * 3600 * 1000) / 86400000);
 
 // One value per WIB day per field (the last point of that day), null where a field has no photo that day.
-export function trendSeries(items) {
+// CycleGAN points are a comparison run, not the field's own trend.
+export function trendSeries(raw) {
+  const items = raw.map((it) => ({ ...it, points: it.points.filter((p) => p.ndvi_source !== 'synthetic_cyclegan' && p.ndvi_mean != null) }));
   const days = new Map();
   for (const it of items) for (const p of it.points) days.set(dayKey(p.photo_date), p.photo_date);
   const keys = [...days.keys()].sort((a, b) => a - b);

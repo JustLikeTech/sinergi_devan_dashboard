@@ -1,4 +1,5 @@
 /* App screens: map layout, legend, mode switches. */
+#main { container-type: inline-size; }
 .map { height: 55vh; min-height: 20rem; border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
 .map-split { display: grid; grid-template-columns: 1fr; gap: var(--sp-4); }
 .map-note { margin: var(--sp-2) 0 0; color: var(--c-muted); font-size: .875rem; }
@@ -28,7 +29,7 @@ html[data-mode=amateur] .only-pro, html[data-mode=professional] .only-amatir { d
 .chart table { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .chart th, .chart td { padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--c-line); text-align: left; }
 
-@media (max-width: 767.98px) {
+@container (max-width: 47.99rem) {
   table.cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   table.cards, table.cards tbody, table.cards tr, table.cards td { display: block; }
   table.cards tr { margin-bottom: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-surface); }
@@ -41,6 +42,9 @@ html[data-mode=amateur] .only-pro, html[data-mode=professional] .only-amatir { d
 
 @media (min-width: 1024px) {
   .map { height: calc(100vh - 9rem); }
+}
+/* Sized by the room #main really has (sidebar, text size), not by the viewport. */
+@container (min-width: 50rem) {
   .map-split { grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr); }
 }
 
@@ -67,7 +71,7 @@ html[data-cursor=xlarge] .leaflet-container .leaflet-interactive { cursor: url("
 .layer-switch legend { padding: 0; font-weight: 600; }
 table.data { width: 100%; border-collapse: collapse; }
 table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid var(--c-line); text-align: left; }
-@media (min-width: 768px) {
+@container (min-width: 48rem) {
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 

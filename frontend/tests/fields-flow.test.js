@@ -89,3 +89,11 @@ test('trendSeries aligns fields on shared dates', () => {
   assert.deepEqual(res.labels, ['01 Des 2026', '05 Des 2026']);
   assert.deepEqual(res.series, [{ name: 'A', values: [0.5, 0.6] }, { name: 'B', values: [null, 0.7] }]);
 });
+
+test('trendSeries skips CycleGAN and empty points', () => {
+  const res = trendSeries([{ name: 'A', points: [
+    { photo_date: '2026-12-01T00:00:00Z', ndvi_mean: 0.5, ndvi_source: 'synthetic_pix2pix' },
+    { photo_date: '2026-12-02T00:00:00Z', ndvi_mean: 0.9, ndvi_source: 'synthetic_cyclegan' },
+    { photo_date: '2026-12-03T00:00:00Z', ndvi_mean: null, ndvi_source: 'synthetic_pix2pix' }] }]);
+  assert.deepEqual(res.labels, ['01 Des 2026']);
+});

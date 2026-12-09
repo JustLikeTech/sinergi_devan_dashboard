@@ -46,7 +46,7 @@ export function lineChart({ series, labels, yLabel, min, max }) {
   });
   for (const s of series) {
     const stroke = s.color || 'currentColor';
-    g.append(svg('path', { class: 'chart-line', d: chartPath(s.values, box), fill: 'none', stroke, 'stroke-width': 2 }));
+    g.append(svg('path', { class: 'chart-line', d: chartPath(s.values, box), fill: 'none', stroke, 'stroke-width': 2, ...(s.dash && { 'stroke-dasharray': s.dash }) }));
     for (const p of points(s.values, box)) if (p) g.append(svg('circle', { cx: p[0], cy: p[1], r: 3, fill: stroke }));
   }
   const summary = `${yLabel}: ${series.map((s) => `${s.name} ${s.values.filter((v) => v != null).length} titik`).join(', ')}`;

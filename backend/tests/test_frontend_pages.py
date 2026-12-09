@@ -579,3 +579,12 @@ def test_lahan_markup():
     for name in ("Tambah Lahan", "+ Petak Baru"):
         assert any(a["attrs"].get("id") == "tools" for a in buttons[name]["anc"]), name
     assert mode(buttons["+ Petak Baru"], "only-pro") and not mode(buttons["Tambah Lahan"], "only-pro")
+
+
+def test_app_layout_follows_available_width():
+    """The map split and tables size by #main's width (container query), not the viewport: sidebar and text size shrink it."""
+    css = (WEB_ROOT / "css" / "app.css").read_text(encoding="utf-8")
+    assert re.search(r"#main\s*\{[^}]*container-type:\s*inline-size", css)
+    assert re.search(r"@container \(min-width: 50rem\)\s*\{\s*\.map-split\s*\{", css)
+    for media in re.findall(r"@media[^{]*\{((?:[^{}]|\{[^}]*\})*)\}", css):
+        assert ".map-split" not in media and ".stats" not in media and "table.cards" not in media
