@@ -1,0 +1,12 @@
+target-version = "py313"
+line-length = 120
+src = ["backend"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B008", "B905"]   # B008: FastAPI Depends() defaults; B905: zip(strict=) would change behaviour
+
+[lint.per-file-ignores]
+"backend/tests/**" = ["F811"]   # pytest fixtures imported and used as parameters
+"backend/tests/conftest.py" = ["E402"]
+"backend/tests/test_me.py" = ["E402"]   # imports follow a capture of Pillow's default pixel limit

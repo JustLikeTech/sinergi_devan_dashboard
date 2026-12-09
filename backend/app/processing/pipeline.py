@@ -4,10 +4,10 @@ import logging
 import shutil
 import time
 import uuid
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable
 
 import numpy as np
 import rasterio
@@ -189,7 +189,7 @@ def _process(db: Session, a: NdviAnalysis, out_dir: Path, heartbeat: Callable[[]
     a.hotspots = hotspots(index, classes, transform, crs)
     a.status = "completed" if total is not None else "completed_pct_only"
     a.error_message = None
-    a.finished_at = datetime.now(timezone.utc)
+    a.finished_at = datetime.now(UTC)
     if field is not None and a.ndvi_source != "synthetic_cyclegan":  # R18: comparison only
         field = db.execute(select(Field).where(Field.id == field.id).with_for_update()
                            .execution_options(populate_existing=True)).scalar_one()
@@ -227,7 +227,7 @@ def run_analysis(db: Session, analysis_id: int, *, heartbeat: Callable[[], None]
             message = SYSTEM_ERROR
         shutil.rmtree(out_dir, ignore_errors=True)
         a = db.get(NdviAnalysis, analysis_id)
-        a.status, a.error_message, a.finished_at = "failed", message, datetime.now(timezone.utc)
+        a.status, a.error_message, a.finished_at = "failed", message, datetime.now(UTC)
     a.started_at = a.started_at or a.finished_at
     a.duration_ms = int((time.monotonic() - t0) * 1000)
     db.commit()

@@ -1,20 +1,19 @@
 """M4.8: drift per field on aligned rasters."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import numpy as np
-import pytest
 import rasterio
 from rasterio.transform import from_origin
 from sqlalchemy import select
+from test_analyses import admin, finish, me, post  # noqa: F401
+from test_pipeline import _utm_ndvi_tif, env, make_image  # noqa: F401
 
 from app.models import AuditLog, Field, HealthClassScheme, NdviAnalysis
 from app.processing.classify import scheme_classes
 from app.processing.drift import align_to, compute_ndvi_drift
 from app.services.analyses import queue_analysis
-from test_analyses import admin, finish, me, post  # noqa: F401
-from test_pipeline import _utm_ndvi_tif, env, make_image  # noqa: F401
 
-T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 UNALIGNED = "Foto tidak bergeoreferensi; perbandingan per piksel hanya perkiraan."
 
 

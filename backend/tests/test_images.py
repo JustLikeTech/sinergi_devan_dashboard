@@ -2,7 +2,7 @@
 
 import hashlib
 import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from PIL import Image as PILImage
@@ -41,7 +41,7 @@ def admin(db):
     from app.services.sessions import create_session_token
 
     u = User(username="admin1", full_name="Admin", password_hash="x", role="admin", status="active",
-             age_confirmed_at=datetime.now(timezone.utc))
+             age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return {"Authorization": "Bearer " + create_session_token(u)}

@@ -1,12 +1,11 @@
 """M4.4: POST /api/fields/import."""
-import json
 import logging
 
 from sqlalchemy import select
 
 from app.models import Field
 from tests.test_images import _login, _square, admin, auth, other  # noqa: F401
-from tests.test_vector_io import _gj, _poly, SQ
+from tests.test_vector_io import SQ, _gj, _poly
 
 
 def _post(client, h, data, name="a.geojson", **form):
@@ -78,7 +77,7 @@ def test_import_nul_in_name_reaches_db(client, auth):
 # ---- M4.5: GET /api/fields/export ----
 import csv  # noqa: E402
 import io  # noqa: E402
-from datetime import date, datetime, timedelta, timezone  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
 
 from tests.test_fields import _analyse, _mk, _rows  # noqa: E402
 

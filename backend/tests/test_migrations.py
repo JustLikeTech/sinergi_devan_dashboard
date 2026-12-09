@@ -1,6 +1,6 @@
 """Alembic migration 0001: round trip, app-role grants, dashboard views, model parity."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import psycopg
@@ -37,7 +37,7 @@ def field_with_image(db, user):
 
 def test_v_field_latest_picks_latest_completed(db, user, scheme, field_with_image):
     f, img = field_with_image
-    t = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    t = datetime(2026, 12, 1, tzinfo=UTC)
     _analysis(db, user, scheme, f, img, "completed", t, ndvi_mean=0.5)
     newer = _analysis(db, user, scheme, f, img, "completed_pct_only", t + timedelta(days=1),
                       ndvi_mean=0.7)
@@ -56,7 +56,7 @@ def test_v_field_latest_picks_latest_completed(db, user, scheme, field_with_imag
 
 def test_view_latest_follows_latest_analysis_id(db, user, scheme, field_with_image):
     f, img = field_with_image
-    t = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    t = datetime(2026, 12, 1, tzinfo=UTC)
     older_finish = _analysis(db, user, scheme, f, img, "completed", t)
     _analysis(db, user, scheme, f, img, "completed", t + timedelta(days=1))
     f.latest_analysis_id = older_finish.id  # the pointer wins over finished_at
@@ -68,7 +68,7 @@ def test_view_latest_follows_latest_analysis_id(db, user, scheme, field_with_ima
 
 def test_view_latest_has_ndvi_std(db, user, scheme, field_with_image):
     f, img = field_with_image
-    a = _analysis(db, user, scheme, f, img, "completed", datetime.now(timezone.utc), ndvi_std=0.1234)
+    a = _analysis(db, user, scheme, f, img, "completed", datetime.now(UTC), ndvi_std=0.1234)
     f.latest_analysis_id = a.id
     db.flush()
     row = db.execute(text("SELECT ndvi_std FROM v_field_latest WHERE field_id = :f"),
@@ -78,7 +78,7 @@ def test_view_latest_has_ndvi_std(db, user, scheme, field_with_image):
 
 def test_v_user_overview_flags_by_alert_rule(db, user, scheme, field_with_image):
     f, img = field_with_image
-    a = _analysis(db, user, scheme, f, img, "completed", datetime.now(timezone.utc),
+    a = _analysis(db, user, scheme, f, img, "completed", datetime.now(UTC),
                   damaged_pct=30, damaged_ha=0.6)
     f.latest_analysis_id = a.id
     db.flush()
@@ -96,7 +96,7 @@ def test_overview_counts_leaf_fields_once(db, user, scheme, field_with_image):
     petak = Field(owner_id=user.id, parent_field_id=lahan.id, name="Petak 1", manual_area_ha=0.5)
     db.add(petak)
     db.flush()
-    t = datetime.now(timezone.utc)
+    t = datetime.now(UTC)
     lahan.latest_analysis_id = _analysis(db, user, scheme, lahan, img, "completed", t,
                                          damaged_pct=50, damaged_ha=1.0).id
     petak.latest_analysis_id = _analysis(db, user, scheme, petak, img, "completed", t,

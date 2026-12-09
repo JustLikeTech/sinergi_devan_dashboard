@@ -1,9 +1,9 @@
 """M4.2: Lahan/Petak CRUD, hierarchy, filters and plot-table columns."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from app.models import AuditLog, Image, Field, FarmerGroup, FarmerGroupMember, HealthClassScheme, NdviAnalysis, User
+from app.models import AuditLog, FarmerGroup, FarmerGroupMember, Field, HealthClassScheme, Image, NdviAnalysis, User
 from tests.test_images import _login, _square, admin, auth, other  # noqa: F401
 
 WIB = timezone(timedelta(hours=7))
@@ -23,7 +23,7 @@ def _analyse(db, field_id, rows, std=0.1):
     db.add(img)
     db.flush()
     a = NdviAnalysis(requested_by=f.owner_id, field_id=f.id, image_id=img.id, ndvi_source="real_multispectral",
-                     scheme_id=scheme.id, status="completed", finished_at=datetime.now(timezone.utc),
+                     scheme_id=scheme.id, status="completed", finished_at=datetime.now(UTC),
                      ndvi_mean=0.5, ndvi_std=std, class_breakdown=rows, damaged_pct=30, damaged_ha=0.1)
     db.add(a)
     db.flush()

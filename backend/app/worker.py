@@ -6,7 +6,7 @@ import os
 import signal
 import socket
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import torch
 from sqlalchemy import func, select, text, update
@@ -53,7 +53,7 @@ def finish_batch_if_done(db: Session, batch_id: int) -> None:
     failed = statuses.count("failed")
     batch = db.get(UploadBatch, batch_id)
     batch.status = "completed" if failed == 0 else "failed" if failed == len(statuses) else "partly_failed"
-    batch.finished_at = datetime.now(timezone.utc)
+    batch.finished_at = datetime.now(UTC)
     db.commit()
 
 
@@ -88,7 +88,7 @@ class Heartbeat:
         if self.analysis_id is not None:
             self.db.execute(update(NdviAnalysis).where(NdviAnalysis.id == self.analysis_id)
                             .values(updated_at=func.now()).execution_options(synchronize_session=False))
-        value = {"worker_id": self.worker_id, "at": datetime.now(timezone.utc).isoformat()}
+        value = {"worker_id": self.worker_id, "at": datetime.now(UTC).isoformat()}
         self.db.execute(insert(AppSetting).values(key="worker_heartbeat", value=value)
                         .on_conflict_do_update(index_elements=["key"],
                                                set_={"value": value, "updated_at": func.now()}))

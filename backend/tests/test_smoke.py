@@ -1,5 +1,7 @@
 """M1.5 smoke tests: the old API, now on PostgreSQL/PostGIS, through app.main."""
 
+from datetime import UTC
+
 import pytest
 from sqlalchemy import func, select
 
@@ -111,13 +113,13 @@ def test_legacy_file_routes_removed(client, auth, db, tmp_path):
 
 @pytest.fixture
 def admin(db):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from app.models import User
     from app.services.sessions import create_session_token
 
     u = User(username="admin1", full_name="Admin", password_hash="x", role="admin",
-             status="active", age_confirmed_at=datetime.now(timezone.utc))
+             status="active", age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return {"Authorization": "Bearer " + create_session_token(u)}

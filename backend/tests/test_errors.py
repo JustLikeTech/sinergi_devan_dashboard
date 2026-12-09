@@ -1,6 +1,6 @@
 from app.models import AuditLog
-from app.services.sessions import create_session_token
 from app.services.audit import audit
+from app.services.sessions import create_session_token
 
 
 def _auth(user):

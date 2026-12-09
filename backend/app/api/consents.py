@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -83,7 +83,7 @@ def put_cookie_consent(body: CookieConsentIn, request: Request, response: Respon
                              policy_version=version, ip=client_ip(request),
                              user_agent=request.headers.get("user-agent"), **flags))
         db.commit()
-    result = {**flags, "choice": body.choice, "version": version, "date": datetime.now(timezone.utc).isoformat()}
+    result = {**flags, "choice": body.choice, "version": version, "date": datetime.now(UTC).isoformat()}
     response.set_cookie(CONSENT_COOKIE, json.dumps(result, separators=(",", ":")), max_age=365 * 86400,
                         samesite="lax", path="/", secure=get_settings().env == "prod")
     return result

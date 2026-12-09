@@ -5,8 +5,18 @@ from decimal import Decimal
 from typing import Any
 
 from geoalchemy2 import Geometry
-from sqlalchemy import (BigInteger, CHAR, CheckConstraint, Float, ForeignKey, Index, Numeric,
-                        UniqueConstraint, func, text)
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    CheckConstraint,
+    Float,
+    ForeignKey,
+    Index,
+    Numeric,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 

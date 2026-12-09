@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -71,7 +71,7 @@ def test_admin_issued_code_does_not_trigger_cooldown(db, user, sender):
 
 
 def test_hourly_limit_per_user(db, user, sender):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for m in (50, 40, 30, 20, 2):
         db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
                         code_hash="h", expires_at=now, created_at=now - timedelta(minutes=m)))
@@ -123,7 +123,7 @@ def test_wrong_attempt_survives_rollback(db, user, sender):
 
 
 def test_per_ip_limit(db, user, sender):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for i in range(20):
         db.add(AuthCode(user_id=user.id, purpose="verify_phone", channel="whatsapp", destination_masked="x",
                         code_hash="h", expires_at=now, ip="10.0.0.1", created_by=user.id,
@@ -141,7 +141,7 @@ def test_admin_codes_do_not_block_user_sends(db, user, sender):
 
 def test_expired_link_token(db, user, sender):
     token = issue_link_token(db, user, "verify_email", "budi@contoh.id", ip=None)
-    db.execute(AuthCode.__table__.update().values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+    db.execute(AuthCode.__table__.update().values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
     assert _code_error(consume_link_token, db, token, "verify_email").code == "link_invalid"
 
 
@@ -169,7 +169,7 @@ def _otp(db, **v):
 
 def test_otp_setting_changes_cooldown(db, user, sender):
     _otp(db, resend_seconds=30)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
                     code_hash="h", expires_at=now, created_at=now - timedelta(seconds=45)))
     db.flush()
@@ -178,7 +178,7 @@ def test_otp_setting_changes_cooldown(db, user, sender):
 
 def test_otp_setting_changes_hourly_limit_and_ttl(db, user, sender):
     _otp(db, max_sends_per_hour=2, ttl_seconds=120)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for m in (50, 40):
         db.add(AuthCode(user_id=user.id, purpose="login", channel="whatsapp", destination_masked="x",
                         code_hash="h", expires_at=now, created_at=now - timedelta(minutes=m)))

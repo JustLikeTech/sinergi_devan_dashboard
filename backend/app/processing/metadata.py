@@ -4,7 +4,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -88,7 +88,7 @@ def _captured_at(date: str | None, offset: str | None) -> datetime | None:
     m = re.fullmatch(r"([+-])(\d{2}):(\d{2})", offset or "")
     if m:
         tz = timezone(timedelta(hours=int(m[2]), minutes=int(m[3])) * (-1 if m[1] == "-" else 1))
-    return naive.replace(tzinfo=tz).astimezone(timezone.utc)
+    return naive.replace(tzinfo=tz).astimezone(UTC)
 
 
 def _status(m: PhotoMeta) -> tuple[Literal["complete", "partial", "stripped"], list[str]]:

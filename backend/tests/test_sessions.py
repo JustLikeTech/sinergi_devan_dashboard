@@ -1,9 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-from app.security import create_access_token, verify_password
+from app.security import verify_password
 from app.services.passwords import password_problems
 from app.services.sessions import (
-    SESSION_COOKIE, create_preauth_token, create_session_token, revoke_user_access,
+    SESSION_COOKIE,
+    create_preauth_token,
+    create_session_token,
+    revoke_user_access,
 )
 
 
@@ -33,9 +36,9 @@ def test_preauth_token_rejected_as_session(client, user):
 
 def test_old_token_rejected_after_password_change(client, db, user):
     token = create_session_token(user)
-    user.password_changed_at = datetime.now(timezone.utc) + timedelta(seconds=2)
+    user.password_changed_at = datetime.now(UTC) + timedelta(seconds=2)
     revoke_user_access(db, user)  # stamps now(); push it past the token's second
-    user.password_changed_at = datetime.now(timezone.utc) + timedelta(seconds=2)
+    user.password_changed_at = datetime.now(UTC) + timedelta(seconds=2)
     db.flush()
     r = _me(client, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401 and r.json()["code"] == "session_expired"
@@ -51,7 +54,7 @@ def test_suspended_user_token_rejected(client, db, user):
     r = _me(client, headers=h)
     assert r.status_code == 401 and r.json()["code"] == "account_suspended"
     user.status = "active"
-    user.deleted_at = datetime.now(timezone.utc)
+    user.deleted_at = datetime.now(UTC)
     db.flush()
     r = _me(client, headers=h)
     assert r.status_code == 401 and r.json()["code"] == "unauthorized"
@@ -103,4 +106,4 @@ def test_trusted_device_days_setting(db, user):
     req = MagicMock(headers={}, client=None)
     issue_trusted_device(db, user, req, MagicMock())
     d = db.query(TrustedDevice).filter_by(user_id=user.id).one()
-    assert timedelta(days=6, hours=23) < d.expires_at - datetime.now(timezone.utc) <= timedelta(days=7)
+    assert timedelta(days=6, hours=23) < d.expires_at - datetime.now(UTC) <= timedelta(days=7)

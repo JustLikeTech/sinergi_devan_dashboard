@@ -1,5 +1,5 @@
 """M4.7: per-field analyses list, timeseries and compare."""
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -13,13 +13,13 @@ def _an(db, field_id, day, source="synthetic_pix2pix", status="completed", schem
     s = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == scheme))
     img = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
                 mime_type="image/jpeg", size_bytes=10, sha256=f"{f.id:032x}{day:032x}{source[:3]}".ljust(64, "0")[:64],
-                metadata_status="complete", captured_at=datetime(2026, 1, day, tzinfo=timezone.utc))
+                metadata_status="complete", captured_at=datetime(2026, 1, day, tzinfo=UTC))
     db.add(img)
     db.flush()
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == source.removeprefix("synthetic_")))
     a = NdviAnalysis(model_version_id=mv.id if mv else None, requested_by=f.owner_id, field_id=f.id, image_id=img.id, ndvi_source=source, scheme_id=s.id,
-                     status=status, queued_at=datetime(2026, 2, day, tzinfo=timezone.utc),
-                     finished_at=datetime.now(timezone.utc) if status == "completed" else None,
+                     status=status, queued_at=datetime(2026, 2, day, tzinfo=UTC),
+                     finished_at=datetime.now(UTC) if status == "completed" else None,
                      ndvi_mean=0.5, damaged_pct=10, damaged_ha=0.1, class_breakdown=rows)
     db.add(a)
     db.flush()
@@ -122,7 +122,7 @@ def _bulk(client, h, ids):
 def _ortho(db, f, kind="rgb", day=1):
     from app.models import OrthoMosaic
     o = OrthoMosaic(owner_id=f.owner_id, field_id=f.id, kind=kind, storage_path="u/o.tif", original_filename="o.tif",
-                    size_bytes=10, sha256=f"{f.id:030x}{day:034x}", captured_at=datetime(2026, 1, day, tzinfo=timezone.utc))
+                    size_bytes=10, sha256=f"{f.id:030x}{day:034x}", captured_at=datetime(2026, 1, day, tzinfo=UTC))
     db.add(o)
     db.flush()
     return o

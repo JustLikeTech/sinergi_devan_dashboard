@@ -1,13 +1,13 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, text, update
 from sqlalchemy.orm import Session
+from test_pipeline import env, make_image  # noqa: F401  (env is a fixture)
 
+from app import worker
 from app.models import AppSetting, HealthClassScheme, Image, NdviAnalysis, UploadBatch, User
 from app.services.analyses import queue_analysis
-from app import worker
-from test_pipeline import env, make_image  # noqa: F401  (env is a fixture)
 
 
 def make_analysis(db, user, tmp_path, **cols):
@@ -46,7 +46,7 @@ def test_claim_skips_locked_rows(app_engine):
     ids = {}
     try:
         u = User(username="claimtest", full_name="Claim", password_hash="x", user_type="petani",
-                 status="active", age_confirmed_at=datetime.now(timezone.utc))
+                 status="active", age_confirmed_at=datetime.now(UTC))
         s = HealthClassScheme(code="claimtest", name="Claim test")
         setup.add_all([u, s])
         setup.flush()
@@ -145,11 +145,11 @@ def test_worker_survives_unexpected_job_error(db, user, env, fake_generator, mon
 def test_health_reports_worker(client, db):
     assert client.get("/api/health").json()["worker"] == "none"
     db.merge(AppSetting(key="worker_heartbeat",
-                        value={"worker_id": "h:1", "at": datetime.now(timezone.utc).isoformat()}))
+                        value={"worker_id": "h:1", "at": datetime.now(UTC).isoformat()}))
     db.flush()
     body = client.get("/api/health").json()
     assert body["worker"] == "ok" and body["db"] == "ok" and body["status"] == "ok"
-    old = (datetime.now(timezone.utc) - timedelta(seconds=120)).isoformat()
+    old = (datetime.now(UTC) - timedelta(seconds=120)).isoformat()
     db.merge(AppSetting(key="worker_heartbeat", value={"worker_id": "h:1", "at": old}))
     db.flush()
     assert client.get("/api/health").json()["worker"] == "stale"

@@ -1,7 +1,7 @@
 """M3.6: upload batches; files are collected first, analyses start only on POST /start."""
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from PIL import Image as PILImage
@@ -38,7 +38,7 @@ def admin(db):
     from app.services.sessions import create_session_token
 
     u = User(username="admin1", full_name="Admin", password_hash="x", role="admin", status="active",
-             age_confirmed_at=datetime.now(timezone.utc))
+             age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return {"Authorization": "Bearer " + create_session_token(u)}
@@ -71,7 +71,7 @@ def test_settings_defaults_filled(client, auth, db):
 
 
 def test_batch_code_per_day(client, auth, other):
-    wib = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%Y-%m-%d")
+    wib = (datetime.now(UTC) + timedelta(hours=7)).strftime("%Y-%m-%d")
     assert [_batch(client, auth)["code"] for _ in range(2)] == [f"Batch #{wib}-01", f"Batch #{wib}-02"]
     assert _batch(client, other)["code"] == f"Batch #{wib}-01"
 
@@ -289,7 +289,7 @@ def test_delete_image_updates_uploading_batch(client, auth, db):
 
 def test_remove_preexisting_photo_only_detaches(client, auth, db):
     iid = client.post("/api/images/upload", headers=auth, files={"file": ("a.jpg", _jpeg(), "image/jpeg")}).json()["id"]
-    db.get(Image, iid).created_at = datetime.now(timezone.utc) - timedelta(days=1)  # test clock is frozen per transaction
+    db.get(Image, iid).created_at = datetime.now(UTC) - timedelta(days=1)  # test clock is frozen per transaction
     db.flush()
     b = _batch(client, auth)
     assert _add(client, auth, b["id"]).status_code == 200
@@ -305,7 +305,7 @@ def test_start_falls_back_when_image_field_deleted(client, auth, db):
     b = _batch(client, auth, field_id=f_batch)
     iid = _add(client, auth, b["id"]).json()["id"]
     assert client.patch(f"/api/images/{iid}", headers=auth, json={"field_id": f_img}).status_code == 200
-    db.get(Field, f_img).deleted_at = datetime.now(timezone.utc)  # the API cascade would also delete the photo
+    db.get(Field, f_img).deleted_at = datetime.now(UTC)  # the API cascade would also delete the photo
     db.flush()
     r = client.post(f"/api/batches/{b['id']}/start", headers=auth)
     assert r.status_code == 202, r.text

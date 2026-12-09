@@ -1,7 +1,9 @@
 """M4.10: farmer groups and membership."""
+from datetime import UTC
+
 from sqlalchemy import select
 
-from app.models import AuditLog, Field, FarmerGroupMember
+from app.models import AuditLog, FarmerGroupMember, Field
 from tests.test_images import _login, _square, admin, auth, other  # noqa: F401
 
 
@@ -109,7 +111,7 @@ def test_group_for_member_admin_audited(client, auth, other, admin, db):
     assert group_for_member(db, g["id"], adm, None).id == g["id"]
     assert db.scalar(select(AuditLog).where(AuditLog.action == "admin_view",
                                             AuditLog.entity == "farmer_group")) is not None
-    for uid, code in ((pet2, "not_group_member"),):
+    for uid, _code in ((pet2, "not_group_member"),):
         try:
             group_for_member(db, g["id"], uid, None)
         except ApiError as e:
@@ -162,11 +164,12 @@ def test_admin_cannot_change_members_and_mine_excludes_others(client, auth, othe
 
 
 def test_deleted_leader_not_counted_and_blank_name(client, auth, other, db):
-    from datetime import datetime, timezone
+    from datetime import datetime
+
     from app.models import User
     g = _mk(client, auth)
     _add(client, auth, g["id"], "petani2", group_role="leader")
-    db.scalar(select(User).where(User.username == "petani2")).deleted_at = datetime.now(timezone.utc)
+    db.scalar(select(User).where(User.username == "petani2")).deleted_at = datetime.now(UTC)
     db.flush()
     me = client.get("/api/me", headers=auth).json()["id"]
     r = client.delete(f"/api/groups/{g['id']}/members/{me}", headers=auth)

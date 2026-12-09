@@ -1,7 +1,7 @@
 import io
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from PIL import Image as PilImage
@@ -32,7 +32,7 @@ def sender(monkeypatch):
 
 def _user(db, **kw):
     u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PASSWORD),
-                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(timezone.utc),
+                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(UTC),
                 **kw})
     db.add(u)
     db.flush()
@@ -94,7 +94,7 @@ def test_switch_to_mitra_needs_contact(client, me, db):
     r = client.patch("/api/me", json={"user_type": "mitra_industri", "company_name": "PT A"})
     assert (r.status_code, r.json()["code"]) == (422, "mitra_needs_contact")
     me.email, me.phone = "a@b.id", PHONE
-    me.email_verified_at = me.phone_verified_at = datetime.now(timezone.utc)
+    me.email_verified_at = me.phone_verified_at = datetime.now(UTC)
     db.flush()
     assert client.patch("/api/me", json={"user_type": "mitra_industri"}).json()["code"] == "mitra_needs_contact"
     r = client.patch("/api/me", json={"user_type": "mitra_industri", "company_name": "PT A"})
@@ -173,7 +173,7 @@ def test_change_contact_email_and_taken(client, me, db, sender):
 
 
 def test_change_password_revokes_devices(client, me, db):
-    db.add(TrustedDevice(user_id=me.id, token_hash="a" * 64, expires_at=datetime(2999, 1, 1, tzinfo=timezone.utc)))
+    db.add(TrustedDevice(user_id=me.id, token_hash="a" * 64, expires_at=datetime(2999, 1, 1, tzinfo=UTC)))
     db.flush()
     old = create_session_token(me)
     r = client.post("/api/me/password", json={"current_password": "Salah#123", "new_password": "BaruLagi#456"})
@@ -239,7 +239,7 @@ def test_pillow_global_limit_untouched():
 
 def test_mitra_company_name_cannot_be_blanked(client, db):
     u = _user(db, username="ops", user_type="mitra_industri", company_name="PT A", email="o@p.id", phone=PHONE,
-              email_verified_at=datetime.now(timezone.utc), phone_verified_at=datetime.now(timezone.utc))
+              email_verified_at=datetime.now(UTC), phone_verified_at=datetime.now(UTC))
     client.cookies.set(SESSION_COOKIE, create_session_token(u))
     for blank in (None, "  "):
         r = client.patch("/api/me", json={"company_name": blank})

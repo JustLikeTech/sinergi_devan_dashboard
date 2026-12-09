@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Protocol
 
 import numpy as np
 import torch
@@ -121,7 +122,7 @@ class _UNetGeneratorInstanceNorm(nn.Module):
             return self.model(x)
 
     @classmethod
-    def _down(cls, in_c: int, out_c: int, norm: bool = True) -> "nn.Module":
+    def _down(cls, in_c: int, out_c: int, norm: bool = True) -> nn.Module:
         layers: list = [nn.Conv2d(in_c, out_c, 4, 2, 1, bias=not norm)]
         if norm:
             layers.append(nn.InstanceNorm2d(out_c, affine=False))
@@ -129,7 +130,7 @@ class _UNetGeneratorInstanceNorm(nn.Module):
         return cls._Block(*layers)
 
     @classmethod
-    def _up(cls, in_c: int, out_c: int, norm: bool = True) -> "nn.Module":
+    def _up(cls, in_c: int, out_c: int, norm: bool = True) -> nn.Module:
         layers: list = [nn.ConvTranspose2d(in_c, out_c, 4, 2, 1, bias=not norm)]
         if norm:
             layers.append(nn.InstanceNorm2d(out_c, affine=False))

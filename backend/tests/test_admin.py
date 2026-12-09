@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -12,7 +12,7 @@ PW = "Rahasia#123"
 
 def _user(db, **kw):
     u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PW),
-                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(timezone.utc), **kw})
+                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(UTC), **kw})
     db.add(u)
     db.flush()
     return u
@@ -75,7 +75,7 @@ def test_admin_cannot_change_self(client, admin):
 
 def test_admin_view_fields_audited(client, db, admin, farmer):
     db.add_all([Field(owner_id=farmer.id, name="Sawah A"),
-                Field(owner_id=farmer.id, name="Lama", deleted_at=datetime.now(timezone.utc))])
+                Field(owner_id=farmer.id, name="Lama", deleted_at=datetime.now(UTC))])
     db.flush()
     r = client.get(f"/api/admin/users/{farmer.id}/fields", headers=_h(admin))
     assert r.status_code == 200 and [f["name"] for f in r.json()["items"]] == ["Sawah A"]
@@ -201,12 +201,12 @@ def test_restore_suspended_unverified_mitra_goes_pending(client, db, admin):
     r = client.patch(f"/api/admin/users/{m.id}", json={"status": "active"}, headers=_h(admin))
     assert r.status_code == 200 and db.get(User, m.id).status == "pending"
     v = _user(db, username="mitra2", user_type="mitra_industri", status="suspended", company_name="PT B",
-              email="b@pt.id", phone="+6282222222222", phone_verified_at=datetime.now(timezone.utc))
+              email="b@pt.id", phone="+6282222222222", phone_verified_at=datetime.now(UTC))
     client.patch(f"/api/admin/users/{v.id}", json={"status": "active"}, headers=_h(admin))
     assert db.get(User, v.id).status == "active"
 
 
-def _analysis(db, user, queued_at, status="completed", n=[0]):
+def _analysis(db, user, queued_at, status="completed", n=[0]):  # noqa: B006 - deliberate call counter shared across calls
     n[0] += 1
     img = Image(uploader_id=user.id, storage_path=f"u/{n[0]}.jpg", original_filename=f"{n[0]}.jpg",
                 mime_type="image/jpeg", size_bytes=10, sha256=f"{n[0]:064x}", metadata_status="complete")
@@ -242,7 +242,7 @@ def test_admin_user_analyses_audited(client, db, admin, farmer):
     from app.api.analyses import _list_item
 
     other = _user(db, username="siti")
-    t0 = datetime.now(timezone.utc) - timedelta(days=1)
+    t0 = datetime.now(UTC) - timedelta(days=1)
     a0, a1, a2 = (_analysis(db, farmer, t0 + timedelta(hours=i)) for i in range(3))
     _analysis(db, other, t0)
     h = _h(admin)
@@ -270,7 +270,7 @@ def test_admin_health_class_schemes(client, admin):
 
 
 def test_reports_summary_aggregates_only(client, db, admin, farmer):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     s = _user(db, username="siti", status="suspended")
     _user(db, username="mitra1", user_type="mitra_industri", status="pending", company_name="PT A",
           email="a@pt.id", phone="+6281111111111")

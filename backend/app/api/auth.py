@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import APIRouter, Depends, Request, Response, status
@@ -28,7 +28,17 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.errors import ApiError
 from app.models import AppSetting, AuditLog, AuthCode, Consent, User
-from app.schemas.user import CodeIn, ForgotIn, LoginVerifyIn, ResetIn, RegisterIn, ResendIn, TokenResponse, UserLogin, UserOut
+from app.schemas.user import (
+    CodeIn,
+    ForgotIn,
+    LoginVerifyIn,
+    RegisterIn,
+    ResendIn,
+    ResetIn,
+    TokenResponse,
+    UserLogin,
+    UserOut,
+)
 from app.security import (
     hash_password,
     verify_password,
@@ -38,8 +48,15 @@ from app.services.codes import consume_link_token, issue_code, issue_link_token,
 from app.services.passwords import mask_email, mask_phone, normalize_phone, password_problems
 from app.services.ratelimit import limiter
 from app.services.sessions import (
-    clear_session_cookie, create_preauth_token, create_session_token, get_current_user, get_preauth,
-    has_trusted_device, issue_trusted_device, revoke_user_access, set_session_cookie,
+    clear_session_cookie,
+    create_preauth_token,
+    create_session_token,
+    get_current_user,
+    get_preauth,
+    has_trusted_device,
+    issue_trusted_device,
+    revoke_user_access,
+    set_session_cookie,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -112,7 +129,7 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
         if value and db.scalar(select(User.id).where(column == value)):
             raise ApiError(409, msg, code)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     ip = client_ip(request)
     user = User(username=username, email=email, phone=phone, password_hash=hash_password(body.password),
                 full_name=body.full_name.strip(), user_type=body.user_type,
@@ -137,8 +154,8 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
                                ("email", "email_taken", "Email sudah terdaftar"),
                                ("phone", "phone_taken", "Nomor telepon sudah terdaftar")):
             if key in name:
-                raise ApiError(409, msg, code)
-        raise ApiError(409, "Data sudah terdaftar", "conflict")
+                raise ApiError(409, msg, code) from None
+        raise ApiError(409, "Data sudah terdaftar", "conflict") from None
     except Exception:  # ApiError, SendError (503 by the global handler) or a bug: undo, then re-raise
         db.rollback()
         raise
@@ -151,7 +168,7 @@ def register(request: Request, body: RegisterIn, response: Response, db: Session
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _lock_seconds_left(db: Session, user: User, cfg: dict) -> int:

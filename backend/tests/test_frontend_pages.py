@@ -1,7 +1,8 @@
 """Served HTML pages (route table in app/pages.py) and static checks of every page file."""
 import re
-from pathlib import Path
+from datetime import UTC
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
@@ -100,7 +101,7 @@ def test_app_file_paths_need_session(client, user):
 
 
 def test_dynamic_app_routes(client, user):
-    for path, file in (("/app/lahan/12", "lahan.html"), ("/app/analisis/7", "analisis-detail.html"),
+    for path, _file in (("/app/lahan/12", "lahan.html"), ("/app/analisis/7", "analisis-detail.html"),
                        ("/app/unggah/batch/3", "batch.html")):
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=" + quote(path, safe=""), path
@@ -197,7 +198,7 @@ def _labelled(p, t):
     a = t["attrs"]
     if a.get("aria-label") or a.get("aria-labelledby") or "label" in t["ancestors"]:
         return True
-    return any(l["attrs"].get("for") == a.get("id") and a.get("id") for l in p.find("label"))
+    return any(lb["attrs"].get("for") == a.get("id") and a.get("id") for lb in p.find("label"))
 
 
 @pytest.mark.parametrize("file", ALL_FILES)
@@ -317,7 +318,7 @@ def test_login_page_copy():
     p = parse("auth/login.html")
     ids = {t["attrs"].get("id"): t for t in p.tags}
     user = next(t for t in p.find("input") if t["attrs"].get("autocomplete") == "username")
-    assert any(l["attrs"].get("for") == user["attrs"]["id"] and "Nama pengguna atau email" in l["text"] for l in p.find("label"))
+    assert any(lb["attrs"].get("for") == user["attrs"]["id"] and "Nama pengguna atau email" in lb["text"] for lb in p.find("label"))
     assert "hidden" in ids["flag-sesi"]["attrs"] and "hidden" in ids["flag-reset"]["attrs"]
 
 
@@ -640,7 +641,7 @@ def test_disabled_button_style_and_step_spacing():
     assert re.search(r"\.btn:disabled, \.btn\[aria-disabled=true\]\s*\{[^}]*dashed[^}]*cursor:\s*not-allowed", base)
     assert re.search(r"\.btn\[aria-disabled=true\]:hover[^{]*\{[^}]*background:\s*var\(--c-bg\)", base)
     for size in ("large", "xlarge"):  # the custom cursors keep not-allowed on disabled controls
-        assert re.search(r"html\[data-cursor=%s\] :is\(:disabled, \[aria-disabled=true\]\)\s*\{[^}]*not-allowed" % size, base)
+        assert re.search(rf"html\[data-cursor={size}\] :is\(:disabled, \[aria-disabled=true\]\)\s*\{{[^}}]*not-allowed", base)
     app = (WEB_ROOT / "css" / "app.css").read_text(encoding="utf-8")
     assert re.search(r"\.steps li\s*\{[^}]*list-style-position:\s*inside", app)
 
@@ -843,12 +844,12 @@ def test_phone_layout_rules():
 
 @pytest.fixture
 def admin_user(db):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from app.models import User
 
     u = User(username="admin1", full_name="Admin", password_hash="x", user_type="petani", role="admin",
-             status="active", age_confirmed_at=datetime.now(timezone.utc))
+             status="active", age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return u
@@ -938,7 +939,7 @@ def test_setting_forms_match_rules():
                 if name is None:
                     value = v
                 else:
-                    value = {n: l for n, l, _ in fields}
+                    value = {n: lo_ for n, lo_, _ in fields}
                     value[name] = v
                 assert bool(SETTING_RULES[key](value)) is ok, (key, name, v)
 

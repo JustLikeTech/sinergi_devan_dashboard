@@ -2,7 +2,7 @@
 
 import argparse
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from dotenv import dotenv_values
 
@@ -80,7 +80,7 @@ def user(db):
     from app.models import User
 
     u = User(username="budi", full_name="Budi", password_hash="x", user_type="petani",
-             status="active", age_confirmed_at=datetime.now(timezone.utc))
+             status="active", age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return u

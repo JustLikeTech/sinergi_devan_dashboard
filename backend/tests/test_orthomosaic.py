@@ -248,7 +248,7 @@ def test_upload_field_must_be_own(client, auth, other, db, tmp_path):
 
 def test_ortho_upload_shares_the_hourly_limit(client, auth, rate_limit_on, tmp_path):
     data = make_tif(tmp_path)
-    for i in range(15):
+    for _ in range(15):
         assert client.post("/api/batches", headers=auth, json={}).status_code == 201
         assert upload(client, auth, data).status_code in (200, 201)
     r = upload(client, auth, data)

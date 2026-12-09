@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.models import Field, Image, NdviAnalysis
 from app.processing.classify import ClassDef
@@ -27,7 +27,7 @@ def _analyse(db, user, scheme, f, rows):
     db.add(img)
     db.flush()
     a = NdviAnalysis(requested_by=user.id, field_id=f.id, image_id=img.id, ndvi_source="real_multispectral",
-                     scheme_id=scheme.id, status="completed", finished_at=datetime.now(timezone.utc),
+                     scheme_id=scheme.id, status="completed", finished_at=datetime.now(UTC),
                      class_breakdown=rows, damaged_ha=0)
     db.add(a)
     db.flush()
@@ -69,7 +69,7 @@ def test_descendant_ids(db, user):
     db.flush()
     sub = Field(owner_id=user.id, name="S", parent_field_id=petak.id)
     gone = Field(owner_id=user.id, name="X", parent_field_id=lahan.id,
-                 deleted_at=datetime.now(timezone.utc))
+                 deleted_at=datetime.now(UTC))
     db.add_all([sub, gone])
     db.flush()
     assert sorted(descendant_ids(db, lahan.id)) == sorted([petak.id, sub.id])

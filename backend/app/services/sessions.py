@@ -2,7 +2,7 @@
 
 import hashlib
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import Depends, Request, Response
@@ -12,8 +12,8 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import ApiError
 from app.models import TrustedDevice, User
-from app.services.appsettings import get_setting
 from app.security import create_access_token, decode_access_token
+from app.services.appsettings import get_setting
 from app.services.audit import client_ip
 
 SESSION_COOKIE = "sawahku_session"
@@ -110,7 +110,7 @@ def issue_trusted_device(db: Session, user: User, request: Request, response: Re
         user_id=user.id, token_hash=_device_hash(token),
         user_agent=request.headers.get("user-agent"),
         ip=client_ip(request),
-        expires_at=datetime.now(timezone.utc) + timedelta(days=days),
+        expires_at=datetime.now(UTC) + timedelta(days=days),
     ))
     response.set_cookie(DEVICE_COOKIE, token, max_age=days * 86400, **_cookie_args())
 
@@ -119,7 +119,7 @@ def has_trusted_device(db: Session, user: User, request: Request) -> bool:
     token = request.cookies.get(DEVICE_COOKIE)
     if not token:
         return False
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     device = db.query(TrustedDevice).filter_by(user_id=user.id, token_hash=_device_hash(token)).first()
     if device is None or device.revoked_at is not None or device.expires_at <= now:
         return False
@@ -128,7 +128,7 @@ def has_trusted_device(db: Session, user: User, request: Request) -> bool:
 
 
 def revoke_user_access(db: Session, user: User) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # tokens carry whole seconds: a second change in the same second must still move pca forward
     floor = user.password_changed_at.replace(microsecond=0) + timedelta(seconds=1)
     user.password_changed_at = max(now, floor)

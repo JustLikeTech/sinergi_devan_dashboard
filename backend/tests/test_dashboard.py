@@ -1,5 +1,5 @@
 """M4.11: dashboard overview, map, alerts and group summary."""
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -20,13 +20,13 @@ def _an(db, field_id, day, damaged, rows=None, source="synthetic_pix2pix", lates
     s = db.scalar(select(HealthClassScheme).where(HealthClassScheme.code == "thesis_4"))
     img = Image(uploader_id=f.owner_id, field_id=f.id, storage_path="u/1.jpg", original_filename="1.jpg",
                 mime_type="image/jpeg", size_bytes=10, sha256=f"{f.id:032x}{day:032x}{source[:3]}".ljust(64, "0")[:64],
-                metadata_status="complete", captured_at=datetime(2026, 1, day, tzinfo=timezone.utc))
+                metadata_status="complete", captured_at=datetime(2026, 1, day, tzinfo=UTC))
     db.add(img)
     db.flush()
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == source.removeprefix("synthetic_")))
     a = NdviAnalysis(model_version_id=mv.id if source.startswith("synth") else None, requested_by=f.owner_id,
                      field_id=f.id, image_id=img.id, ndvi_source=source, scheme_id=s.id, status="completed",
-                     queued_at=datetime(2026, 2, day, tzinfo=timezone.utc), finished_at=datetime.now(timezone.utc),
+                     queued_at=datetime(2026, 2, day, tzinfo=UTC), finished_at=datetime.now(UTC),
                      ndvi_mean=0.5, damaged_pct=damaged, damaged_ha=0.1,
                      class_breakdown=rows or _rows(100 - damaged, damaged, 1.0),
                      overlay_png_path=f"analyses/{day}/overlay-v1.png" if overlay else None)
@@ -83,7 +83,7 @@ def test_overview_attention_matches_alerts(client, auth, db):
 
 def test_map_geojson(client, auth, db):
     a, b = _mk(client, auth, "A")["id"], _mk(client, auth, "B", -8.31)["id"]
-    c = client.post("/api/fields", json={"name": "NoGeom"}, headers=auth)
+    client.post("/api/fields", json={"name": "NoGeom"}, headers=auth)
     _an(db, a, 1, 10, source="real_multispectral", overlay=True)
     r = client.get("/api/dashboard/map", headers=auth)
     assert r.status_code == 200, r.text
@@ -140,7 +140,7 @@ def _undated(db, field_id, sha, queued_day, finished, damaged, image=None):
     mv = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix"))
     a = NdviAnalysis(model_version_id=mv.id, requested_by=f.owner_id, field_id=f.id, image_id=image.id,
                      ndvi_source="synthetic_pix2pix", scheme_id=s.id, status="completed", ndvi_mean=0.5,
-                     queued_at=datetime(2026, 2, queued_day, tzinfo=timezone.utc), finished_at=finished,
+                     queued_at=datetime(2026, 2, queued_day, tzinfo=UTC), finished_at=finished,
                      damaged_pct=damaged, damaged_ha=0.1, class_breakdown=_rows(100 - damaged, damaged, 1.0))
     db.add(a)
     db.flush()
@@ -149,8 +149,8 @@ def _undated(db, field_id, sha, queued_day, finished, damaged, image=None):
 
 def test_alert_previous_follows_recency_order(client, auth, db):
     f = _mk(client, auth, "A")["id"]
-    _undated(db, f, "a1", 1, datetime(2026, 3, 1, tzinfo=timezone.utc), 5)  # older photo, finished last
-    new = _undated(db, f, "a2", 5, datetime(2026, 2, 6, tzinfo=timezone.utc), 18)
+    _undated(db, f, "a1", 1, datetime(2026, 3, 1, tzinfo=UTC), 5)  # older photo, finished last
+    new = _undated(db, f, "a2", 5, datetime(2026, 2, 6, tzinfo=UTC), 18)
     db.get(Field, f).latest_analysis_id = new.id
     db.flush()
     items = client.get("/api/dashboard/alerts", headers=auth).json()["items"]
@@ -159,8 +159,8 @@ def test_alert_previous_follows_recency_order(client, auth, db):
 
 def test_reanalysis_of_same_photo_is_not_previous(client, auth, db):
     f = _mk(client, auth, "A")["id"]
-    first = _undated(db, f, "b1", 1, datetime(2026, 2, 2, tzinfo=timezone.utc), 5)
-    again = _undated(db, f, "b1", 2, datetime(2026, 2, 3, tzinfo=timezone.utc), 18, image=db.get(Image, first.image_id))
+    first = _undated(db, f, "b1", 1, datetime(2026, 2, 2, tzinfo=UTC), 5)
+    again = _undated(db, f, "b1", 2, datetime(2026, 2, 3, tzinfo=UTC), 18, image=db.get(Image, first.image_id))
     db.get(Field, f).latest_analysis_id = again.id
     db.flush()
     assert client.get("/api/dashboard/alerts", headers=auth).json()["items"] == []

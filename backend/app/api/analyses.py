@@ -11,10 +11,10 @@ app/api/analyses.py: NDVI analyses (queued, computed by app/worker.py)
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import FileResponse
 from geoalchemy2.shape import to_shape
 from sqlalchemy import select
@@ -180,7 +180,7 @@ def retry_analysis(analysis_id: int, request: Request, current_user: User = Depe
         raise ApiError(409, "Hanya analisis yang gagal yang dapat diulang", "not_failed")
     a.status, a.error_message, a.worker_id = "queued", None, None
     a.started_at = a.finished_at = a.duration_ms = None
-    a.queued_at = datetime.now(timezone.utc)
+    a.queued_at = datetime.now(UTC)
     if a.batch_id is not None:  # finish_batch_if_done closes it again when the rerun ends
         batch = db.get(UploadBatch, a.batch_id)
         batch.status, batch.finished_at = "processing", None

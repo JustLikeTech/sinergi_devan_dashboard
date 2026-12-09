@@ -5,7 +5,7 @@ import hashlib
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from dotenv import dotenv_values
@@ -14,8 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import BACKEND_DIR, get_settings
-from app.models import (AppSetting, CameraProfile, HealthClass, HealthClassScheme, ModelVersion,
-                        NdviAnalysis, User)
+from app.models import AppSetting, CameraProfile, HealthClass, HealthClassScheme, ModelVersion, NdviAnalysis, User
 
 SCHEMES = {
     "model_v4_5": ("Model V4.5 (5 kelas)", "Pix2Pix V4 training config", True, [
@@ -148,7 +147,7 @@ def create_admin(db: Session, username: str, email: str, phone: str, password: s
         raise SystemExit("Admin sudah ada")
     from app.security import hash_password
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     user = User(username=username, email=email, phone=phone, full_name="Administrator",
                 password_hash=hash_password(password), user_type="petani", role="admin",
                 status="active", email_verified_at=now, phone_verified_at=now,
@@ -202,8 +201,7 @@ def main(argv=None) -> int:
         from app.db import SessionLocal
 
         with SessionLocal() as db:
-            print("Tersimpan %d, duplikat %d, analisis diantre %d"
-                  % load_samples(db, args.folder, args.user, args.analyze))
+            print("Tersimpan {}, duplikat {}, analisis diantre {}".format(*load_samples(db, args.folder, args.user, args.analyze)))
         return 0
     s = get_settings()
     url = s.owner_test_database_url if args.db == "test" else s.owner_database_url

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy import select
 
@@ -13,7 +13,7 @@ BODY = {"functional": True, "analytics": False, "marketing": False, "choice": "c
 
 def _login(client, db):
     u = User(username="budi", full_name="Budi", password_hash=hash_password("Rahasia#123"), user_type="petani",
-             status="active", age_confirmed_at=datetime.now(timezone.utc))
+             status="active", age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     client.cookies.set(SESSION_COOKIE, create_session_token(u))

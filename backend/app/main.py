@@ -13,7 +13,7 @@ Skema database dibuat oleh Alembic (`alembic upgrade head`), bukan di sini.
 """
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,7 +22,25 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import pages
-from app.api import admin, analyses, auth, batches, cyclegan_ndvi, consents, dashboard, field_io, field_insight, fields, groups, images, me, orthomosaic, reference, subplots, synthetic_ndvi
+from app.api import (
+    admin,
+    analyses,
+    auth,
+    batches,
+    consents,
+    cyclegan_ndvi,
+    dashboard,
+    field_insight,
+    field_io,
+    fields,
+    groups,
+    images,
+    me,
+    orthomosaic,
+    reference,
+    subplots,
+    synthetic_ndvi,
+)
 from app.config import get_settings
 from app.db import get_db
 from app.errors import install_error_handlers
@@ -74,7 +92,7 @@ def _worker_state(db: Session) -> str:
     if not isinstance(beat, dict) or not beat.get("at"):
         return "none"
     try:
-        age = datetime.now(timezone.utc) - datetime.fromisoformat(beat["at"])
+        age = datetime.now(UTC) - datetime.fromisoformat(beat["at"])
     except (TypeError, ValueError):
         return "stale"
     return "ok" if age <= timedelta(seconds=90) else "stale"

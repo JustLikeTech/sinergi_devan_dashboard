@@ -9,7 +9,7 @@ Secret dan masa berlaku token dibaca dari app.config (backend/.env).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import bcrypt
 from jose import JWTError, jwt
@@ -49,7 +49,7 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         Encoded JWT string
     """
     to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
+    expire = datetime.now(UTC) + (
         expires_delta or timedelta(hours=get_settings().jwt_ttl_hours)
     )
     to_encode.update({"exp": expire})

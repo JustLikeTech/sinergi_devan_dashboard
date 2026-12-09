@@ -3,8 +3,7 @@
 from collections.abc import Iterator
 from datetime import date, datetime
 
-from sqlalchemy import (BigInteger, CheckConstraint, Date, Identity, Text, TIMESTAMP,
-                        create_engine, func)
+from sqlalchemy import TIMESTAMP, BigInteger, CheckConstraint, Date, Identity, Text, create_engine, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from app.config import get_settings

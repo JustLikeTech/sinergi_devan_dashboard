@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select, update
@@ -27,7 +27,7 @@ def sender(monkeypatch):
 
 def _user(db, **kw):
     u = User(**{"username": "budi", "full_name": "Budi", "password_hash": hash_password(PASSWORD),
-                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(timezone.utc), **kw})
+                "user_type": "petani", "status": "active", "age_confirmed_at": datetime.now(UTC), **kw})
     db.add(u)
     db.flush()
     return u
@@ -40,7 +40,7 @@ def farmer(db):
 
 @pytest.fixture
 def mitra(db):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return _user(db, username="ops", user_type="mitra_industri", company_name="PT Pabrik", email=EMAIL,
                  phone=PHONE, phone_verified_at=now, email_verified_at=now)
 

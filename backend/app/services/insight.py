@@ -3,8 +3,8 @@ from sqlalchemy import RowMapping, select, text
 from sqlalchemy.orm import Session
 
 from app.models import HealthClass, HealthClassScheme
-from app.services.appsettings import get_setting
 from app.processing.classify import ClassDef
+from app.services.appsettings import get_setting
 
 
 def latest_rows(db: Session, *, owner_id: int | None = None, group_id: int | None = None,

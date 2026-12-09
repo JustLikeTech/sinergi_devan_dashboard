@@ -1,15 +1,15 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 import pytest
 from PIL import Image as PILImage
 from sqlalchemy import select
+from test_pipeline import georef_cols, make_image
 
 from app.models import AuditLog, ModelVersion, NdviAnalysis, User
 from app.processing import inference
 from app.processing.pipeline import run_analysis
 from app.services.sessions import create_session_token
-from test_pipeline import georef_cols, make_image
 
 
 def headers(u):
@@ -24,7 +24,7 @@ def me(user):
 @pytest.fixture
 def admin(db):
     u = User(username="admin1", full_name="Admin", password_hash="x", role="admin", status="active",
-             age_confirmed_at=datetime.now(timezone.utc))
+             age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return headers(u)
@@ -152,7 +152,7 @@ def test_retry_only_failed(client, db, user, me, tmp_path, fake_generator):
     r = client.post(f"/api/analyses/{a.id}/retry", headers=me)
     assert (r.status_code, r.json()["code"]) == (409, "not_failed")
     a.status, a.error_message, a.worker_id, a.attempts = "failed", "Gagal", "w1", 1
-    a.started_at = a.finished_at = datetime.now(timezone.utc)
+    a.started_at = a.finished_at = datetime.now(UTC)
     a.duration_ms = 5
     db.flush()
     assert client.get(f"/api/analyses/{a.id}", headers=me).json()["can_retry"] is True
@@ -183,7 +183,7 @@ def test_admin_reads_audited_cannot_write(client, db, user, me, admin, tmp_path,
 def test_other_user_forbidden(client, db, user, me, tmp_path):
     a = post(client, me, make_image(db, user, tmp_path)).json()["id"]
     siti = User(username="siti", full_name="Siti", password_hash="x", user_type="petani", status="active",
-                age_confirmed_at=datetime.now(timezone.utc))
+                age_confirmed_at=datetime.now(UTC))
     db.add(siti)
     db.flush()
     other = headers(siti)
@@ -309,6 +309,7 @@ def test_list_status_validated(client, me):
 def test_layer_overlay_url_resolves(client, db, user, me, tmp_path, fake_generator):
     from geoalchemy2.shape import from_shape
     from shapely.geometry import box
+
     from app.models import Field
     f = Field(owner_id=user.id, name="Petak L", boundary=from_shape(box(110.4, -7.25, 110.401, -7.249), srid=4326))
     db.add(f)
@@ -324,7 +325,7 @@ def test_layer_overlay_url_resolves(client, db, user, me, tmp_path, fake_generat
 
 def test_retry_reopens_finished_batch(client, db, user, me, tmp_path, fake_generator):
     from app.models import UploadBatch
-    b = UploadBatch(owner_id=user.id, code="Batch #2026-12-08-09", status="failed", finished_at=datetime.now(timezone.utc))
+    b = UploadBatch(owner_id=user.id, code="Batch #2026-12-08-09", status="failed", finished_at=datetime.now(UTC))
     db.add(b)
     db.flush()
     a = completed(client, db, user, me, tmp_path)

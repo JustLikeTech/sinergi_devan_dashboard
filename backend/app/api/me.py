@@ -9,13 +9,14 @@ from __future__ import annotations
 import io
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from email_validator import EmailNotValidError, validate_email
-from fastapi.encoders import jsonable_encoder
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse
-from PIL import Image as PilImage, ImageOps, UnidentifiedImageError
+from PIL import Image as PilImage
+from PIL import ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,14 +25,14 @@ from app.api.auth import PASSWORD_MESSAGES, USERNAME_RE
 from app.config import upload_dir
 from app.db import get_db
 from app.errors import ApiError
-from app.models import CookieConsent, Consent, Field, Image, NdviAnalysis, User
+from app.models import Consent, CookieConsent, Field, Image, NdviAnalysis, User
 from app.schemas.me import ContactIn, ContactVerifyIn, PasswordIn, PreferencesIn, ProfileIn
 from app.schemas.user import TokenResponse, UserOut
 from app.security import hash_password, verify_password
 from app.services.audit import audit, client_ip
 from app.services.codes import issue_code, verify_code
-from app.services.ratelimit import limiter
 from app.services.passwords import mask_email, mask_phone, normalize_phone, password_problems
+from app.services.ratelimit import limiter
 from app.services.sessions import create_session_token, get_current_user, revoke_user_access, set_session_cookie
 
 router = APIRouter(prefix="/api/me", tags=["Profil"])
@@ -104,7 +105,7 @@ def update_profile(body: ProfileIn, request: Request, user: User = Depends(get_c
 
 # ---- Avatar ----
 
-def _avatar_file(user: User, size: int) -> "Path | None":  # noqa: F821
+def _avatar_file(user: User, size: int) -> Path | None:  # noqa: F821
     if not user.avatar_path:
         return None
     name = user.avatar_path if size == 400 else user.avatar_path.replace("_400.", f"_{size}.")
@@ -210,7 +211,7 @@ def verify_contact(request: Request, body: ContactVerifyIn, user: User = Depends
     column = User.phone if kind == "phone" else User.email
     if db.scalar(select(User.id).where(column == value, User.id != user.id)):
         raise ApiError(409, "Kontak sudah dipakai akun lain", f"{kind}_taken")
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     setattr(user, kind, value)
     setattr(user, f"{kind}_verified_at", now)
     audit(db, "contact_change", actor_id=user.id, entity="user", entity_id=user.id,
@@ -263,7 +264,7 @@ def export_data(user: User = Depends(get_current_user), db: Session = Depends(ge
         return db.scalars(select(model).where(*where).order_by(model.id)).all()
 
     data = {
-        "exported_at": datetime.now(timezone.utc),
+        "exported_at": datetime.now(UTC),
         "profile": _profile(user),
         "consents": [_row(c, "kind", "document_version", "accepted_at") for c in rows(Consent, Consent.user_id == user.id)],
         "cookie_consents": [_row(c, "functional", "analytics", "marketing", "choice", "policy_version", "created_at")

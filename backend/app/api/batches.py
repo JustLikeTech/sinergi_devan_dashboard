@@ -27,7 +27,15 @@ from app.db import get_db
 from app.errors import ApiError
 from app.models import CameraProfile, Field, Image, NdviAnalysis, UploadBatch, User
 from app.processing.metadata import gsd_from_numbers
-from app.schemas.batch import BatchCreate, BatchCreated, BatchFileOut, BatchOut, BatchSettingsPatch, BatchStarted, BatchSummary
+from app.schemas.batch import (
+    BatchCreate,
+    BatchCreated,
+    BatchFileOut,
+    BatchOut,
+    BatchSettingsPatch,
+    BatchStarted,
+    BatchSummary,
+)
 from app.services import storage
 from app.services.analyses import _model, check_tile_and_thresholds, queue_analysis
 from app.services.appsettings import get_setting

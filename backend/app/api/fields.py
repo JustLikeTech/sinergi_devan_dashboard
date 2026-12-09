@@ -18,7 +18,7 @@ nilainya diambil dari analisis NDVI terakhir (fields.latest_analysis_id).
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
 from geoalchemy2.shape import from_shape, to_shape
@@ -27,15 +27,14 @@ from shapely.ops import split as shp_split
 from sqlalchemy import RowMapping, select
 from sqlalchemy.orm import Session
 
-from app.services.sessions import get_current_user
 from app.db import get_db
 from app.errors import ApiError
-from app.models import (FarmerGroupMember, Field, HealthClassScheme, Image, NdviAnalysis, OrthoMosaic,
-                        User)
+from app.models import FarmerGroupMember, Field, HealthClassScheme, Image, NdviAnalysis, OrthoMosaic, User
 from app.processing.classify import scheme_classes
 from app.schemas.field import FieldCreate, FieldOut, FieldUpdate, LatestOut, SplitIn
 from app.services.audit import audit
 from app.services.insight import aggregate, descendant_ids, dominant_class, latest_rows, pct_sehat
+from app.services.sessions import get_current_user
 
 router = APIRouter(prefix="/api/fields", tags=["Fields"])
 
@@ -86,7 +85,7 @@ def parse_date_id(s: str | None) -> date | None:
         d, m, y = s.split()
         return date(int(y), MONTHS.index(m) + 1, int(d))
     except ValueError:
-        raise ApiError(422, "Format tanggal tidak dikenali (contoh: 10 Jan 2025)", "invalid_date")
+        raise ApiError(422, "Format tanggal tidak dikenali (contoh: 10 Jan 2025)", "invalid_date") from None
 
 
 def format_date_id(d: date | None) -> str | None:
@@ -380,7 +379,7 @@ def cascade_delete_field(field: Field, db: Session) -> None:
     """Soft-delete a field with its images, orthomosaics and (recursively) the plots
     derived from it by Pen Tool masking; subplot rows are removed. Files stay on disk
     (analyses still point at them). Does not commit — the caller does."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     field.deleted_at = now
     for model in (Image, OrthoMosaic):
         for row in db.scalars(select(model).where(model.field_id == field.id,
@@ -426,7 +425,7 @@ def split_field(
     try:
         parts = list(shp_split(to_shape(f.boundary), LineString(body.line.coordinates)).geoms)
     except Exception:  # degenerate line (e.g. identical points)
-        raise bad
+        raise bad from None
     if len(parts) != 2 or not all(isinstance(p, Polygon) for p in parts):
         raise bad
     parts.sort(key=lambda p: (p.centroid.x, p.centroid.y))

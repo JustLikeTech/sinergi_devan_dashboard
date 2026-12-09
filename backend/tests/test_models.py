@@ -1,13 +1,13 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.models import HealthClassScheme, Image, NdviAnalysis, OrthoMosaic, User, Field
+from app.models import Field, HealthClassScheme, Image, NdviAnalysis, OrthoMosaic, User
 
 
 def now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def test_mitra_requires_company_email_phone(db):
@@ -20,7 +20,9 @@ def test_mitra_requires_company_email_phone(db):
 def test_field_area_computed_from_boundary(db, user):
     f = Field(owner_id=user.id, name="Petak A", boundary=
         "SRID=4326;POLYGON((113.6 -8.3,113.601 -8.3,113.601 -8.301,113.6 -8.301,113.6 -8.3))")
-    db.add(f); db.flush(); db.refresh(f)
+    db.add(f)
+    db.flush()
+    db.refresh(f)
     assert 1.20 < float(f.area_ha_polygon) < 1.25   # ~110 m x 110 m at -8.3 deg
 
 

@@ -109,7 +109,7 @@ def _crs_from_geojson(doc: dict) -> CRS | None:
     try:
         return CRS.from_epsg(int(m.group(1))) if m else None  # CRS84 and anything else -> lon/lat
     except CRSError:
-        raise _bad()
+        raise _bad() from None
 
 
 def _parse_geojson(data: bytes) -> list[ImportedFeature]:
@@ -127,7 +127,7 @@ def _parse_geojson(data: bytes) -> list[ImportedFeature]:
         if not isinstance(feats, list) or not feats or len(feats) > MAX_FEATURES:
             raise _bad()
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError, ShapelyError):
-        raise _bad()
+        raise _bad() from None
     out = []
     for i, f in enumerate(feats):
         props = f.get("properties") if isinstance(f, dict) else None
@@ -156,13 +156,13 @@ def _parse_kml(data: bytes) -> list[ImportedFeature]:
     try:
         text = data.decode("utf-8-sig")  # UTF-16 and friends could hide a DOCTYPE from the check below
     except UnicodeDecodeError:
-        raise _bad()
+        raise _bad() from None
     if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
         raise _bad()
     try:
         root = ET.fromstring(text.encode("utf-8"))
     except (ET.ParseError, ValueError, LookupError):
-        raise _bad()
+        raise _bad() from None
     marks = [e for e in root.iter() if _local(e.tag) == "Placemark"]
     if not marks or len(marks) > MAX_FEATURES:
         raise _bad()
@@ -247,7 +247,7 @@ def _parse_shp(shp: bytes, dbf: bytes | None, prj: bytes | None) -> list[Importe
         try:
             crs = CRS.from_wkt(prj.decode("utf-8", "ignore"))
         except CRSError:
-            raise _bad()
+            raise _bad() from None
     try:
         recs = []
         for rec in _shp_records(shp):
@@ -256,11 +256,11 @@ def _parse_shp(shp: bytes, dbf: bytes | None, prj: bytes | None) -> list[Importe
                 raise _bad()
         names = _dbf_names(dbf)
     except (struct.error, OverflowError):
-        raise _bad()
+        raise _bad() from None
     if not recs:
         raise _bad()
     out = []
-    for i, (stype, rings) in enumerate(recs):
+    for i, (_stype, rings) in enumerate(recs):
         name = names[i] if i < len(names) else None
         if rings is None:
             out.append(_err(i, name, "unsupported_shape"))
@@ -311,7 +311,7 @@ def _parse_zip(data: bytes) -> list[ImportedFeature]:
         side = lambda ext: next((i for i in infos if i.filename.lower() == stem + ext), None)  # noqa: E731
         return _parse_shp(read(shps[0]), read(side(".dbf")), read(side(".prj")))
     except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError, ValueError, zlib.error):
-        raise _bad()
+        raise _bad() from None
 
 
 def parse_features(filename: str, data: bytes) -> tuple[str, list[ImportedFeature]]:

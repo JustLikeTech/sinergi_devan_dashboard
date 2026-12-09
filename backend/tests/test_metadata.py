@@ -1,6 +1,5 @@
 import glob
-import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -66,6 +65,6 @@ def test_captured_at_is_utc(tmp_path):
         Image.new("RGB", (8, 8)).save(path, exif=exif)
         return read_photo_meta(path)
 
-    assert photo("a.jpg").captured_at == datetime(2026, 5, 31, 1, 56, 49, tzinfo=timezone.utc)
+    assert photo("a.jpg").captured_at == datetime(2026, 5, 31, 1, 56, 49, tzinfo=UTC)
     assert photo("b.jpg").captured_at.isoformat() == "2026-05-31T01:56:49+00:00"
-    assert photo("c.jpg", "+09:00").captured_at == datetime(2026, 5, 30, 23, 56, 49, tzinfo=timezone.utc)
+    assert photo("c.jpg", "+09:00").captured_at == datetime(2026, 5, 30, 23, 56, 49, tzinfo=UTC)

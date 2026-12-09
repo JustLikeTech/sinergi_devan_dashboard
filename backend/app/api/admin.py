@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -10,11 +10,11 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
-from app.db import get_db
-from app.errors import ApiError
 from app.api.analyses import _list_item
 from app.api.reference import class_row
-from app.models import AppSetting, AuditLog, AuthCode, Field, HealthClassScheme, NdviAnalysis, User
+from app.db import get_db
+from app.errors import ApiError
+from app.models import AppSetting, AuditLog, Field, HealthClassScheme, NdviAnalysis, User
 from app.services.audit import audit, client_ip
 from app.services.codes import issue_code_row
 from app.services.sessions import require_admin, revoke_user_access
@@ -144,7 +144,7 @@ def _counts(db: Session, col, keys, *where) -> dict:
 def reports_summary(db: Session = Depends(get_db), admin: User = Depends(require_admin)):
     """Hanya hitungan agregat; tidak ada data individu, jadi tidak dicatat."""
     live = User.deleted_at.is_(None)
-    week = datetime.now(timezone.utc) - timedelta(days=7)
+    week = datetime.now(UTC) - timedelta(days=7)
     return {
         "users": {"total": db.scalar(select(func.count()).select_from(User).where(live)),
                   "admins": db.scalar(select(func.count()).select_from(User).where(live, User.role == "admin")),

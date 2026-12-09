@@ -27,15 +27,14 @@ import numpy as np
 import rasterio
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
-from starlette.concurrency import run_in_threadpool
 from PIL import Image as PILImage
 from pydantic import BaseModel
 from rasterio.warp import Resampling, transform_bounds
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from app.api.fields import (bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds,
-                            get_owned_field)
+from app.api.fields import bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds, get_owned_field
 from app.config import get_settings, upload_dir
 from app.db import get_db
 from app.errors import ApiError

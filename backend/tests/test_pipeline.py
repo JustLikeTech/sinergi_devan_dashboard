@@ -1,6 +1,6 @@
 import hashlib
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import numpy as np
@@ -13,8 +13,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.errors import ApiError
-from app.models import (CameraProfile, Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis,
-                        UploadBatch, User)
+from app.models import CameraProfile, Field, HealthClassScheme, Image, ModelVersion, NdviAnalysis, UploadBatch, User
 from app.processing import inference, raster
 from app.processing.classify import scheme_classes, validate_lower_bounds
 from app.processing.metadata import footprint_polygon
@@ -121,7 +120,7 @@ def test_latest_analysis_set(db, user, env, fake_generator):
     db.add(f)
     db.flush()
     shot = lambda month: make_image(db, user, env, field_id=f.id,  # noqa: E731
-                                    captured_at=datetime(2026, month, 1, tzinfo=timezone.utc))
+                                    captured_at=datetime(2026, month, 1, tzinfo=UTC))
     newer = run(db, queue_analysis(db, user, image=shot(2)))  # field defaults to the image's field
     assert newer.field_id == f.id and db.get(Field, f.id).latest_analysis_id == newer.id
     older = run(db, queue_analysis(db, user, image=shot(1)))  # finishes later, photo is older
@@ -140,7 +139,7 @@ def test_cyclegan_never_latest(db, user, env, fake_generator):
     first = run(db, queue_analysis(db, user, image=make_image(db, user, env, field_id=f.id)))
     assert db.get(Field, f.id).latest_analysis_id == first.id
     img = make_image(db, user, env, field_id=f.id,
-                     captured_at=datetime(2099, 1, 1, tzinfo=timezone.utc))  # newest photo
+                     captured_at=datetime(2099, 1, 1, tzinfo=UTC))  # newest photo
     cg = run(db, queue_analysis(db, user, image=img, ndvi_source="synthetic_cyclegan"))
     assert cg.status == "completed_pct_only"
     assert db.get(Field, f.id).latest_analysis_id == first.id
@@ -207,7 +206,7 @@ def test_missing_source_file(db, user, env, fake_generator):
 
 def other_user(db):
     u = User(username="siti", full_name="Siti", password_hash="x", user_type="petani",
-             status="active", age_confirmed_at=datetime.now(timezone.utc))
+             status="active", age_confirmed_at=datetime.now(UTC))
     db.add(u)
     db.flush()
     return u
@@ -247,7 +246,7 @@ def test_queue_validation(db, user, env):
     db.flush()
     expect(403, "forbidden", q, image=img, field_id=f.id)
     expect(404, "not_found", q, image=img, field_id=10 ** 9)
-    img.deleted_at = datetime.now(timezone.utc)
+    img.deleted_at = datetime.now(UTC)
     expect(404, "not_found", q, image=img)
 
 

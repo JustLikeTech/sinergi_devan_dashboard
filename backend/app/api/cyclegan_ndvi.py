@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from fastapi import APIRouter, Depends, Form
 from sqlalchemy.orm import Session
 
@@ -18,9 +16,9 @@ router = APIRouter(prefix="/api/cyclegan-ndvi", tags=["CycleGAN NDVI"])
 
 @router.post("/analyze", status_code=202, response_model=AnalysisQueued)
 def analyze_rgb(
-    image_id: Optional[int] = Form(None),
-    source_image_id: Optional[int] = Form(None, description="old name of image_id"),
-    field_id: Optional[int] = Form(None),
+    image_id: int | None = Form(None),
+    source_image_id: int | None = Form(None, description="old name of image_id"),
+    field_id: int | None = Form(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):

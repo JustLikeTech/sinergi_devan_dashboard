@@ -11,7 +11,6 @@ from typing import Literal
 
 from pydantic import AliasChoices, BaseModel, Field
 
-
 # ---- Request models ----
 
 class RegisterIn(BaseModel):

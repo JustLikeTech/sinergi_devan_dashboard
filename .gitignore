@@ -59,3 +59,6 @@ backend/.env
 backend/.pytest-tmp/
 
 deploy/.env
+
+# ---- Ruff ----
+.ruff_cache/
