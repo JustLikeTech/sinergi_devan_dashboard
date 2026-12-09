@@ -280,6 +280,8 @@ def main(argv=None) -> int:
             if args.cmd == "housekeeping":
                 from app.services.housekeeping import run_housekeeping
 
+                if args.dry_run:
+                    print("DRY RUN: tidak ada yang dihapus")
                 for key, n in run_housekeeping(db, datetime.now(UTC), args.dry_run).items():
                     print(f"{key}: {n}")
             elif args.cmd == "seed":

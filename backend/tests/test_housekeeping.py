@@ -17,6 +17,7 @@ from app.models import (
     Image,
     ModelVersion,
     NdviAnalysis,
+    OrthoMosaic,
     TrustedDevice,
     User,
 )
@@ -228,6 +229,59 @@ def test_anonymises_after_30_days(owner_db, storage):
     assert (other.username, other.deleted_at, other.email) == ("tono", None, "tono@example.com")
 
 
+def _scenario(db, storage):
+    """A user due for anonymisation with a photo, an orthomosaic and a field that names a farmer."""
+    u = mkuser(db, "lengkap")
+    img = mkimage(db, u, "e", "images/p.jpg")
+    img.gps_point, img.location_label = "SRID=4326;POINT(113.6 -8.3)", "Jember"
+    img.exif, img.xmp, img.original_filename = {"Make": "DJI"}, {"x": "1"}, "rumah_budi.jpg"
+    ortho = OrthoMosaic(
+        owner_id=u.id,
+        kind="rgb",
+        storage_path="ortho/o.tif",
+        preview_path="ortho/o.png",
+        original_filename="sawah_pak_budi.tif",
+        size_bytes=1,
+        sha256="f" * 64,
+    )
+    field = Field(owner_id=u.id, name="Petak A", farmer_name="Pak Budi", boundary=BOUNDARY)
+    db.add_all([ortho, field])
+    request_delete(db, u, 31)
+    files = [put(storage, rel) for rel in ("images/p.jpg", "ortho/o.tif", "ortho/o.png")]
+    return u, img, ortho, field, files
+
+
+def test_anonymise_clears_orthomosaics_and_pii(owner_db, storage):
+    u, img, ortho, field, files = _scenario(owner_db, storage)
+    run_housekeeping(owner_db, NOW)
+    owner_db.expire_all()
+    assert not any(f.exists() for f in files)
+    assert ortho.deleted_at is not None and ortho.original_filename == "dihapus"
+    assert (img.gps_point, img.location_label, img.exif, img.xmp) == (None, None, {}, {})
+    assert img.original_filename == "dihapus" and img.deleted_at is not None
+    assert field.farmer_name is None and field.name == "Petak A" and field.owner_id == u.id
+
+
+def test_second_run_is_a_noop(owner_db, storage):
+    _scenario(owner_db, storage)
+    assert run_housekeeping(owner_db, NOW)["accounts_anonymised"] == 1
+    audit_before = count(owner_db, AuditLog)
+    assert run_housekeeping(owner_db, NOW) == dict.fromkeys(KEYS, 0)
+    assert count(owner_db, AuditLog) == audit_before
+
+
+def test_failed_commit_deletes_no_files(owner_db, storage, monkeypatch):
+    *_, files = _scenario(owner_db, storage)
+
+    def boom():
+        raise RuntimeError("commit gagal")
+
+    monkeypatch.setattr(owner_db, "commit", boom)
+    with pytest.raises(RuntimeError):
+        run_housekeeping(owner_db, NOW)
+    assert all(f.exists() for f in files)
+
+
 def test_never_deletes_outside_storage_root(owner_db, storage):
     u = mkuser(owner_db, "nakal", avatar_path="../../outside_400.webp")
     victim = storage.parent / "victim.jpg"
@@ -325,3 +379,4 @@ def test_cli_housekeeping_dry_run(pg_engine, capsys):
     assert cli.main(["housekeeping", "--db", "test", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert all(k in out for k in KEYS)
+    assert "DRY RUN" in out

@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.api.me import AVATAR_SIZES
-from app.models import AuditLog, AuthCode, CookieConsent, Image, NdviAnalysis, TrustedDevice, User
+from app.models import AuditLog, AuthCode, CookieConsent, Field, Image, NdviAnalysis, OrthoMosaic, TrustedDevice, User
 from app.security import hash_password
 from app.services.audit import audit
 from app.services.storage import remove_quietly
@@ -28,6 +28,14 @@ def _anonymise(db: Session, user: User, now: datetime) -> list[str]:
     for img in images:
         files.append(img.storage_path)
         img.deleted_at = now
+        img.gps_point = img.footprint = img.location_label = None  # a soft-deleted row must not keep personal data
+        img.exif, img.xmp, img.original_filename = {}, {}, "dihapus"
+    orthos = db.scalars(select(OrthoMosaic).where(OrthoMosaic.owner_id == user.id, OrthoMosaic.deleted_at.is_(None)))
+    for o in orthos:
+        files += [p for p in (o.storage_path, o.preview_path) if p]
+        o.deleted_at, o.original_filename = now, "dihapus"
+    for f in db.scalars(select(Field).where(Field.owner_id == user.id, Field.farmer_name.is_not(None))):
+        f.farmer_name = None
     for a in db.scalars(select(NdviAnalysis).where(NdviAnalysis.requested_by == user.id)):
         for col in ANALYSIS_FILES:
             if path := getattr(a, col):
