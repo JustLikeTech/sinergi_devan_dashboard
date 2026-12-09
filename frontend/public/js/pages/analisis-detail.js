@@ -81,11 +81,10 @@ const damagedColor = (a) => {
 };
 
 function mapFailed(a) {
-  S.mapReady = null; // let the retry build the map again
   $('map-wrap').hidden = true;
   const note = $('map-error');
   note.replaceChildren(h('p', {}, 'Peta tidak bisa dimuat. Angka hasil tetap tersedia di bawah.'),
-    h('button', { type: 'button', class: 'btn sec', onclick: () => { note.hidden = true; renderMap(a).catch(() => mapFailed(a)); } }, 'Coba lagi'));
+    h('button', { type: 'button', class: 'btn sec', onclick: () => { note.hidden = true; renderMap(a); } }, 'Coba lagi'));
   note.hidden = false;
   renderHotspots(a, false);
 }
@@ -107,6 +106,15 @@ function renderHotspots(a, hasMap) {
 }
 
 async function renderMap(a) {
+  const token = S.seq + 1;
+  try {
+    await drawMap(a);
+  } catch {
+    if (token === S.seq) mapFailed(a); // a superseded run's failure is ignored
+  }
+}
+
+async function drawMap(a) {
   const mine_ = ++S.seq; // a newer render (poll or PATCH) supersedes this one
   const ov = a.overlay;
   const hasMap = Boolean(ov?.bounds);
@@ -115,10 +123,11 @@ async function renderMap(a) {
   $('overlay-note').hidden = !(ov && !hasMap);
   if (ov && !hasMap) $('overlay-img').src = ov.url;
   if (!hasMap) {
+    $('map-error').hidden = true;
     renderHotspots(a, false);
     return;
   }
-  S.mapReady ??= createMap($('result-map'), { label: 'Peta hasil analisis NDVI sintetis' }).then((m) => { S.map = m; });
+  S.mapReady ??= createMap($('result-map'), { label: 'Peta hasil analisis NDVI sintetis' }).then((m) => { S.map = m; }, (err) => { S.mapReady = null; throw err; }); // only a failed createMap is retried
   await S.mapReady;
   const f = a.field_id != null ? await api(`/api/fields/${a.field_id}`).catch(() => null) : null;
   if (mine_ !== S.seq) return;
@@ -126,6 +135,7 @@ async function renderMap(a) {
   S.layers = [overlay(ov).addTo(S.map)];
   if (f?.coords?.length >= 3) S.layers.push(fieldPolygon(f.coords, { color: null, name: f.name }).addTo(S.map));
   if (!S.fitted) { S.fitted = true; S.map.fitBounds(ov.bounds); }
+  $('map-error').hidden = true;
   renderHotspots(a, true);
 }
 
@@ -225,7 +235,7 @@ function renderDone(a) {
   const cg = mine() && a.image_id != null && a.ndvi_source === 'synthetic_pix2pix';
   $('cyclegan-btn').hidden = !(cg && a.field_id != null);
   $('cyclegan-hint').hidden = !(cg && a.field_id == null);
-  renderMap(a).catch(() => mapFailed(a));
+  renderMap(a);
   renderMeta(a);
 }
 
@@ -236,6 +246,7 @@ function render(a) {
   S.a = a;
   const done = OK.includes(a.status);
   $('progress').hidden = FINAL.includes(a.status);
+  $('progress-h').textContent = a.status === 'queued' ? 'Analisis menunggu antrean' : 'Analisis sedang berjalan';
   $('failed').hidden = a.status !== 'failed';
   $('result').hidden = !done;
   if (!FINAL.includes(a.status)) {
