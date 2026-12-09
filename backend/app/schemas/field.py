@@ -14,10 +14,27 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
-# One [lat, lng] point: exactly two finite numbers.
-Point = Annotated[list[Annotated[float, Field(allow_inf_nan=False)]], Field(min_length=2, max_length=2)]
+RANGE_MSG = "Koordinat di luar jangkauan: lintang -90 sampai 90, bujur -180 sampai 180."
+_Num = Annotated[float, Field(allow_inf_nan=False)]
+
+
+def _check_point(v: list[float], lat_first: bool) -> list[float]:
+    lat, lng = v if lat_first else v[::-1]
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise ValueError(RANGE_MSG)
+    return v
+
+
+# One [lat, lng] point: exactly two finite numbers inside the valid ranges.
+Point = Annotated[
+    list[_Num], Field(min_length=2, max_length=2), AfterValidator(lambda v: _check_point(v, lat_first=True))
+]
+# One GeoJSON [lng, lat] position, same rules.
+LngLat = Annotated[
+    list[_Num], Field(min_length=2, max_length=2), AfterValidator(lambda v: _check_point(v, lat_first=False))
+]
 
 
 # ---- Nested types (untuk weather) ----
@@ -212,7 +229,7 @@ class FieldOut(BaseModel):
 
 class LineStringIn(BaseModel):
     type: str = Field(pattern=r"^LineString$")
-    coordinates: list[list[float]] = Field(min_length=2)
+    coordinates: list[LngLat] = Field(min_length=2)
 
 
 class SplitIn(BaseModel):

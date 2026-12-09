@@ -44,11 +44,19 @@ def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
 
 
+def _detail(e: dict) -> str:
+    if e["type"] == "missing":
+        return "Kolom wajib diisi"
+    if e["type"] == "value_error":  # our own validators raise Indonesian messages
+        return str(e["ctx"]["error"])
+    return "Isi kolom tidak valid"
+
+
 def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     errors = [
         {
             "field": "body" if isinstance(e["loc"][-1], int) else str(e["loc"][-1]),  # bad JSON: ("body", pos)
-            "detail": "Kolom wajib diisi" if e["type"] == "missing" else "Isi kolom tidak valid",
+            "detail": _detail(e),
             "code": e["type"],
         }
         for e in exc.errors()
