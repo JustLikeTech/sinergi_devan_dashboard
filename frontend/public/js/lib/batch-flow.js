@@ -7,7 +7,8 @@ export const POLL_MS = 4000; // R66
 export const pollDelay = (errors) => Math.min(POLL_MS * 2 ** errors, 60000);
 
 const OK = ['completed', 'completed_pct_only'];
-export const doneCount = (files) => files.filter((f) => OK.includes(f.analysis_status)).length;
+export const isOk = (f) => OK.includes(f.analysis_status);
+export const doneCount = (files) => files.filter(isOk).length;
 export const progressText = (files) => `${doneCount(files)} dari ${files.length} foto selesai`;
 
 export const stageNote = (stage) => (stage === 'selesai' ? 'Pemrosesan batch selesai.' : `Tahap sekarang: ${STAGES[stageIndex(stage)]}.`);

@@ -1,16 +1,17 @@
 // Batch progress: stage tracker, per-file results, polling every 4 s until the batch is finished.
 import { ready, setBreadcrumb } from '../shell.js';
 import { api } from '../lib/api.js';
-import { h, stateCard, showAlert, setBusy, apiErrorText } from '../lib/ui.js';
+import { h, stateCard, showAlert, apiErrorText } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { stageIndex } from '../lib/upload-flow.js';
-import { pollDelay, progressText, stageNote, summaryText, fileStatus } from '../lib/batch-flow.js';
+import { createPoller } from '../lib/poller.js';
+import { doneCount, isOk, progressText, stageNote, summaryText, fileStatus } from '../lib/batch-flow.js';
 import { renderCheckRow } from '../components/check-table.js';
 import { renderStages } from '../components/stages.js';
 
 const $ = (id) => document.getElementById(id);
 const id = Number(location.pathname.split('/').pop());
-const S = { me: null, batch: null, stage: null, sig: '', errors: 0, timer: null, stopped: false, busy: false };
+const S = { me: null, batch: null, stage: null, sig: '', code: null, errors: 0, busy: false };
 
 const readOnly = () => S.me?.role === 'admin';
 
@@ -19,7 +20,7 @@ function retryButton(f) {
 }
 
 function card(f) {
-  const done = f.analysis_status === 'completed' || f.analysis_status === 'completed_pct_only';
+  const done = isOk(f);
   return h('li', { class: 'up-card', 'data-state': f.analysis_status === 'failed' ? 'failed' : false, 'data-file': f.id },
     h('strong', {}, f.file), h('p', { class: 'up-status', tabindex: '-1' }, fileStatus(f)),
     h('div', { class: 'row-actions' },
@@ -36,9 +37,13 @@ function proRow(f) {
 
 function render(b) {
   $('batch-code').textContent = b.code;
-  setBreadcrumb([{ label: 'Unggah Foto Drone', href: '/app/unggah' }, { label: b.code }]);
+  if (b.code !== S.code) { // setBreadcrumb rebuilds the nav, so only when the code changes
+    S.code = b.code;
+    setBreadcrumb([{ label: 'Unggah Foto Drone', href: '/app/unggah' }, { label: b.code }]);
+    document.title = `Batch ${b.code} · Sawahku`;
+  }
   $('batch-progress-text').textContent = progressText(b.files);
-  $('batch-progress').value = b.files.length ? b.files.filter((f) => ['completed', 'completed_pct_only'].includes(f.analysis_status)).length / b.files.length : 0;
+  $('batch-progress').value = b.files.length ? doneCount(b.files) / b.files.length : 0;
   $('batch-summary').textContent = summaryText(b.summary);
   const waiting = b.status === 'uploading';
   $('batch-start').hidden = !waiting;
@@ -46,9 +51,7 @@ function render(b) {
   if (b.stage !== S.stage) {
     const first = S.stage === null;
     S.stage = b.stage;
-    renderStages($('stages'), stageIndex(b.stage));
-    // One polite live region announces stage changes; the tracker's own status roles would repeat it.
-    $('stages').querySelectorAll('[role=status]').forEach((n) => n.removeAttribute('role'));
+    renderStages($('stages'), stageIndex(b.stage), { announce: false }); // #batch-live is the one live region
     if (!first || b.stage === 'selesai') $('batch-live').textContent = stageNote(b.stage);
   }
   const single = b.stage === 'selesai' && b.files.length === 1 && b.files[0].analysis_id != null;
@@ -62,34 +65,32 @@ function render(b) {
   }
 }
 
-function fatal(err) {
-  S.stopped = true;
-  $('batch-body').hidden = true;
-  $('batch-state').replaceChildren(stateCard({ ...stateForError(err), action: { label: 'Kembali ke Unggah Foto Drone', href: '/app/unggah' } }));
-}
-
-function schedule() {
-  clearTimeout(S.timer);
-  if (S.stopped || document.hidden || S.batch?.stage === 'selesai') return;
-  S.timer = setTimeout(poll, pollDelay(S.errors)); // next poll only after this one resolved: no overlap
-}
-
-async function poll() {
-  try {
-    S.batch = await api(`/api/batches/${id}`);
-    if (S.errors) $('batch-live').textContent = 'Koneksi pulih.';
-    S.errors = 0;
-    $('batch-state').replaceChildren();
-    $('batch-body').hidden = false;
-    render(S.batch);
-  } catch (err) {
-    if (err.status === 401) { S.stopped = true; return; } // the shell is already redirecting to login
-    if (!S.batch || err.status === 403 || err.status === 404) { fatal(err); return; }
-    if (!S.errors) $('batch-live').textContent = 'Koneksi bermasalah. Mencoba lagi otomatis.';
-    S.errors += 1;
+function onError(err, { fatal, exhausted }) {
+  if (err.status === 401) return; // the shell is already redirecting to login
+  if (!fatal) {
+    if (S.errors++ === 0) $('batch-live').textContent = 'Koneksi bermasalah. Mencoba lagi otomatis.';
+    return;
   }
-  schedule();
+  $('batch-body').hidden = true;
+  const state = stateForError(err);
+  $('batch-state').replaceChildren(stateCard({ ...state, action: exhausted
+    ? { label: 'Coba lagi', onClick: () => poller.resume() }
+    : { label: 'Kembali ke Unggah Foto Drone', href: '/app/unggah' } }));
 }
+
+function onData(b) {
+  if (S.errors) $('batch-live').textContent = 'Koneksi pulih.';
+  S.errors = 0;
+  S.batch = b;
+  $('batch-state').replaceChildren();
+  $('batch-body').hidden = false;
+  render(b);
+}
+
+const poller = createPoller({
+  fetch: () => api(`/api/batches/${id}`), onData, onError,
+  isHidden: () => document.hidden, isFinished: () => S.batch?.stage === 'selesai',
+});
 
 async function onRetry(e, f) {
   const btn = e.currentTarget;
@@ -104,17 +105,18 @@ async function onRetry(e, f) {
     return;
   }
   $('batch-msg').hidden = true;
-  clearTimeout(S.timer);
-  S.stage = null;
-  await poll();
-  document.querySelector(`#batch-cards [data-file="${f.id}"] .up-status`)?.focus();
+  await poller.now({ fresh: true });
+  btn.removeAttribute('aria-disabled'); // the button may be gone (list rebuilt) or still there (unchanged)
+  const status = document.querySelector(`#batch-cards [data-file="${f.id}"] .up-status`);
+  (status?.offsetParent ? status : $('batch-h')).focus(); // cards are hidden in Profesional
 }
 
 async function onStart(e) {
   const btn = e.currentTarget;
-  if (S.busy || btn.getAttribute('aria-disabled') === 'true') return;
+  if (S.busy) return;
   S.busy = true;
-  setBusy(btn, true);
+  btn.setAttribute('aria-disabled', 'true'); // not `disabled`: keyboard focus stays on the button
+  btn.setAttribute('aria-busy', 'true');
   $('batch-msg').hidden = true;
   try {
     await api(`/api/batches/${id}/start`, { method: 'POST' });
@@ -126,10 +128,10 @@ async function onStart(e) {
     }
   } finally {
     S.busy = false;
-    setBusy(btn, false);
+    btn.removeAttribute('aria-disabled');
+    btn.removeAttribute('aria-busy');
   }
-  clearTimeout(S.timer);
-  await poll();
+  await poller.now({ fresh: true });
   $('batch-h').focus();
 }
 
@@ -137,11 +139,8 @@ async function main() {
   setBreadcrumb([{ label: 'Unggah Foto Drone', href: '/app/unggah' }, { label: `Batch ${id}` }]);
   S.me = await ready.catch(() => null);
   $('start-btn').addEventListener('click', onStart);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) clearTimeout(S.timer);
-    else if (!S.stopped && S.batch?.stage !== 'selesai') { clearTimeout(S.timer); poll(); }
-  });
-  await poll();
+  document.addEventListener('visibilitychange', () => poller.visibility());
+  await poller.start();
 }
 
 if (typeof document !== 'undefined') main();
