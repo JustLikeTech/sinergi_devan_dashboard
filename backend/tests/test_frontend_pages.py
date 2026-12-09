@@ -398,7 +398,7 @@ def test_app_pages_have_shell_slots(file):
 
 
 def test_segera_routes():
-    for path in ("/app/analisis", "/app/kelompok"):
+    for path in ("/app/kelompok",):
         assert APP_PAGES[path] == "segera.html", path
 
 
@@ -741,3 +741,27 @@ def test_analisis_detail_markup():
         b = buttons[name]
         assert "only-pro" in b["attrs"].get("class", "") or any("only-pro" in a["attrs"].get("class", "") for a in b["anc"]), name
     assert "/js/pages/analisis-detail.js" in text
+
+
+def test_riwayat_markup():
+    assert APP_PAGES["/app/analisis"] == "analisis.html"
+    p = parse("app/analisis.html")
+    text = (APP_ROOT / "analisis.html").read_text(encoding="utf-8")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    labels = {t["attrs"].get("for"): t["text"].strip() for t in p.find("label")}
+    assert (labels["field_id"], labels["status"]) == ("Lahan", "Status")
+    options = {}
+    for o in p.find("option"):
+        for a in o["anc"]:
+            if a["tag"] == "select":
+                options.setdefault(a["attrs"].get("id"), []).append(o["text"].strip())
+    assert options["field_id"] == ["Semua lahan"]
+    assert options["status"] == ["Semua status", "Menunggu antrean", "Sedang diproses", "Selesai",
+                                 "Selesai (hanya persen)", "Gagal"]
+    assert "riwayat-list" in by_id
+    table = by_id["riwayat-table"]
+    assert table["tag"] == "table" and "cards" in table["attrs"]["class"].split()
+    heads = [t["text"].strip() for t in p.find("th") if table in t["anc"]]
+    assert heads == ["Tanggal", "Lahan", "Sumber", "Status", "Rusak", "Luas", "Aksi"]
+    assert any(b["text"].strip() == "Muat lebih banyak" for b in p.find("button"))
+    assert "/js/pages/analisis.js" in text

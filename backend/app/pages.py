@@ -34,7 +34,8 @@ APP_PAGES: dict[str, str] = {  # relative to APP_ROOT; M5b screens share the "Se
     "/app/dasbor": "dasbor.html",
     "/app/lahan": "lahan.html",
     "/app/unggah": "unggah.html",
-    **{f"/app/{key}": "segera.html" for key in ("analisis", "kelompok")},
+    "/app/analisis": "analisis.html",
+    **{f"/app/{key}": "segera.html" for key in ("kelompok",)},
     "/app/profil": "profil.html",
 }
 APP_DYNAMIC: dict[str, str] = {  # int path parameter; same session rule (R62)

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riwayat Analisis · Sawahku</title>
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/shell.css">
+<link rel="stylesheet" href="/css/app.css">
+<script src="/js/boot.js"></script>
+<script type="module" src="/js/pages/analisis.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Langsung ke konten utama</a>
+<div id="shell-nav"></div>
+<div class="app-col">
+<header id="shell-top"></header>
+<main id="main" tabindex="-1">
+<h1>Riwayat Analisis</h1>
+<div class="filter-bar">
+<div class="fld"><label class="f" for="field_id">Lahan</label><div class="inp"><select id="field_id" name="field_id"><option value="">Semua lahan</option></select></div></div>
+<div class="fld"><label class="f" for="status">Status</label><div class="inp"><select id="status" name="status"><option value="">Semua status</option><option value="queued">Menunggu antrean</option><option value="running">Sedang diproses</option><option value="completed">Selesai</option><option value="completed_pct_only">Selesai (hanya persen)</option><option value="failed">Gagal</option></select></div></div>
+</div>
+<p class="help" id="riwayat-live" role="status"></p>
+<div id="riwayat-state"></div>
+<div id="riwayat-list">
+<div id="riwayat-cards" class="only-amatir cards-grid"></div>
+<div class="only-pro table-wrap">
+<table class="cards data" id="riwayat-table">
+<thead><tr><th>Tanggal</th><th>Lahan</th><th>Sumber</th><th>Status</th><th>Rusak</th><th>Luas</th><th>Aksi</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+<div class="row-actions"><button type="button" class="btn sec" id="more" hidden>Muat lebih banyak</button></div>
+</main>
+</div>
+</body>
+</html>
