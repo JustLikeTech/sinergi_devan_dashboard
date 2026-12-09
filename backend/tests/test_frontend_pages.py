@@ -824,3 +824,14 @@ def test_dialogs_are_size_containers():
     """table.cards / .stats container queries need a container; modals are appended to <body>, outside #main."""
     app = (WEB_ROOT / "css/app.css").read_text(encoding="utf-8")
     assert re.search(r"dialog\.modal\s*\{\s*container-type:\s*inline-size", app)
+
+
+def test_phone_layout_rules():
+    """150% text on a 360 px phone: grids must not grow to their widest child, stats drop to one column, header is two rows."""
+    app = (WEB_ROOT / "css/app.css").read_text(encoding="utf-8")
+    for sel in ("#dash-body", ".cards-grid", ".up-main, .up-side", "#groups"):
+        assert re.search("^" + re.escape(sel) + r"\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)", app, re.M), sel
+    assert re.search(r"@container \(max-width: [\d.]+rem\)\s*\{\s*\.stats\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)", app)
+    shell = (WEB_ROOT / "css/shell.css").read_text(encoding="utf-8")
+    m = re.search(r"@media \(max-width: 47\.99em\)\s*\{\s*\.top\s*\{([^}]*)\}", shell)
+    assert m and "display: grid" in m[1] and "grid-template-rows: auto auto" in m[1]

@@ -59,13 +59,14 @@ html[data-cursor=xlarge] .leaflet-container .leaflet-interactive { cursor: url("
 .greeting { margin: 0 0 var(--sp-3); font-size: 1.25rem; font-weight: 700; }
 .dash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
 .dash-actions .help { margin: 0; }
-#dash-body { display: grid; gap: var(--sp-4); }
+#dash-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } /* minmax(0,..): a grid track must not grow to its widest child */
 #dash-body[hidden] { display: none; }
 .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .stat { display: grid; gap: var(--sp-1); padding: var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
 .stat span { color: var(--c-muted); }
 .stat b { font-size: 1.5rem; line-height: 1.2; }
 .stat small { color: var(--c-muted); font-size: .875rem; }
+@container (max-width: 17.99rem) { .stats { grid-template-columns: minmax(0, 1fr); } } /* phone at 150% text */
 .alerts, .feed { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); }
 .alerts li, .feed li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-line); }
 .layer-switch { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); padding: 0; border: 0; }
@@ -79,7 +80,7 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 /* Lahan & Petak */
 .map-col { display: grid; gap: var(--sp-3); align-content: start; }
 #panel { min-width: 0; display: grid; gap: var(--sp-4); align-content: start; }
-.cards-grid { display: grid; gap: var(--sp-3); }
+.cards-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .field-card h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-2); }
 .field-card p { margin: 0 0 var(--sp-2); }
 .facts { display: grid; gap: var(--sp-1); margin: 0; }
@@ -135,7 +136,7 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 
 /* Unggah Foto Drone */
 .up-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
-.up-main, .up-side { display: grid; gap: var(--sp-4); min-width: 0; align-content: start; }
+.up-main, .up-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-width: 0; align-content: start; }
 .drop { display: grid; gap: var(--sp-2); justify-items: center; padding: var(--sp-6) var(--sp-4); border: 2px dashed var(--c-control); border-radius: var(--r); background: var(--c-bg); text-align: center; cursor: pointer; }
 .drop.drag, .drop:focus-within { border-color: var(--c-primary); background: var(--c-primary-tint); }
 .drop-t { font-weight: 700; }
@@ -174,7 +175,7 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 #readout p, #stats p, #meta-body p { margin: 0 0 var(--sp-2); }
 
 /* Kelompok Tani */
-#groups { display: grid; gap: var(--sp-4); margin-bottom: var(--sp-4); }
+#groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); margin-bottom: var(--sp-4); }
 #groups h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-2); }
 #groups h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: 1rem; }
 #groups h2:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }

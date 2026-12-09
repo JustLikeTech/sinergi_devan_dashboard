@@ -33,6 +33,12 @@ dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
 .drawer-close { justify-content: flex-start; }
 .drawer-body .nav-out { margin-top: auto; }
 
+/* Phones: exactly two rows (D4), menu + title, then mode + avatar, even at 150% text. */
+@media (max-width: 47.99em) {
+  .top { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; }
+  .top h1 { min-width: 0; overflow-wrap: anywhere; }
+  .top .av { justify-self: end; }
+}
 @media (min-width: 48em) { .av-name { display: inline; } }
 @media (min-width: 64em) {
   .side { position: fixed; inset: 0 auto 0 0; z-index: 1; width: 15.5rem; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-5) var(--sp-3); overflow-y: auto; background: var(--c-primary-deep); color: var(--c-on-dark); }
