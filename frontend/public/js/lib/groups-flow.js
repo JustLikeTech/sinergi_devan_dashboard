@@ -15,3 +15,6 @@ export const isMember = (group, username) => {
   const u = normalizeUsername(username);
   return group.members.some((m) => m.username === u);
 };
+
+// Only a leader of this group may dissolve it; the server enforces the same rule.
+export const canDissolve = (group, me) => group.members.some((m) => m.user_id === me.id && m.group_role === 'leader');

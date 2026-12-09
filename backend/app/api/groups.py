@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request, Response, status
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
@@ -116,7 +117,11 @@ def add_member(
         raise ApiError(409, "Pengguna sudah menjadi anggota kelompok ini.", "already_member")
     m = FarmerGroupMember(group_id=group_id, user_id=target.id, group_role=body.group_role)
     db.add(m)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:  # a concurrent add won the race past the pre-check above
+        db.rollback()
+        raise ApiError(409, "Pengguna sudah menjadi anggota kelompok ini.", "already_member") from None
     audit(
         db,
         "group_member_add",
@@ -162,7 +167,11 @@ def remove_member(
             )
         ).all()
         if len(leaders) <= 1:
-            raise ApiError(409, "Kelompok harus memiliki minimal satu ketua.", "last_leader")
+            raise ApiError(
+                409,
+                "Kelompok harus memiliki minimal satu ketua. Bila semua ingin berhenti, bubarkan kelompok.",
+                "last_leader",
+            )
     db.execute(
         update(Field).where(Field.owner_id == user_id, Field.farmer_group_id == group_id).values(farmer_group_id=None)
     )
@@ -174,6 +183,33 @@ def remove_member(
         entity="farmer_group",
         entity_id=group_id,
         details={"user_id": user_id},
+        request=request,
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete("/{group_id}", status_code=status.HTTP_204_NO_CONTENT)
+def dissolve_group(
+    request: Request,
+    group_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_leader(db, group_id, current_user)
+    db.scalar(select(FarmerGroup.id).where(FarmerGroup.id == group_id).with_for_update())
+    _require_leader(db, group_id, current_user, refresh=True)  # role may have changed while waiting
+    n = db.scalar(select(func.count()).select_from(FarmerGroupMember).where(FarmerGroupMember.group_id == group_id))
+    db.execute(update(Field).where(Field.farmer_group_id == group_id).values(farmer_group_id=None))
+    db.execute(delete(FarmerGroupMember).where(FarmerGroupMember.group_id == group_id))
+    db.execute(delete(FarmerGroup).where(FarmerGroup.id == group_id))
+    audit(
+        db,
+        "group_dissolve",
+        actor_id=current_user.id,
+        entity="farmer_group",
+        entity_id=group_id,
+        details={"members": n},
         request=request,
     )
     db.commit()

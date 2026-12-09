@@ -4,8 +4,10 @@ from datetime import UTC
 
 from sqlalchemy import select
 
-from app.models import AuditLog, FarmerGroupMember, Field
+from app.models import AuditLog, FarmerGroup, FarmerGroupMember, Field
 from tests.test_images import _login, _square, admin, auth, other  # noqa: F401
+
+LAST_LEADER_MSG = "Kelompok harus memiliki minimal satu ketua. Bila semua ingin berhenti, bubarkan kelompok."
 
 
 def _mk(client, h, name="Tani Maju", **kw):
@@ -66,7 +68,7 @@ def test_last_leader_cannot_leave(client, auth, other):
     leader = client.get("/api/me", headers=auth).json()["id"]
     r = client.delete(f"/api/groups/{g['id']}/members/{leader}", headers=auth)
     assert r.status_code == 409 and r.json()["code"] == "last_leader"
-    assert r.json()["detail"] == "Kelompok harus memiliki minimal satu ketua."
+    assert r.json()["detail"] == LAST_LEADER_MSG
     _add(client, auth, g["id"], "petani2", group_role="leader")
     assert client.delete(f"/api/groups/{g['id']}/members/{leader}", headers=auth).status_code == 204
 
@@ -187,3 +189,58 @@ def test_deleted_leader_not_counted_and_blank_name(client, auth, other, db):
     r = client.delete(f"/api/groups/{g['id']}/members/{me}", headers=auth)
     assert r.status_code == 409 and r.json()["code"] == "last_leader"
     assert client.post("/api/groups", json={"name": "   "}, headers=auth).status_code == 422
+
+
+def test_add_member_race_returns_409(client, auth, other, db, monkeypatch):
+    from sqlalchemy.orm import Session
+
+    g = _mk(client, auth)
+    assert _add(client, auth, g["id"], "petani2").status_code == 201
+    uid = client.get("/api/me", headers=other).json()["id"]
+    real_get = Session.get
+
+    def blind(self, entity, ident, *a, **kw):  # pre-check misses the row the other request just inserted
+        if entity is FarmerGroupMember and ident == (g["id"], uid):
+            return None
+        return real_get(self, entity, ident, *a, **kw)
+
+    monkeypatch.setattr(Session, "get", blind)
+    r = _add(client, auth, g["id"], "petani2")
+    assert r.status_code == 409 and r.json()["code"] == "already_member"
+
+
+def test_leader_dissolves_group(client, auth, other, db):
+    g = _mk(client, auth)
+    _add(client, auth, g["id"], "petani2")
+    f = client.post(
+        "/api/fields", json={"name": "L", "coords": _square(-8.3, 113.6), "farmer_group_id": g["id"]}, headers=other
+    )
+    assert f.status_code == 201, f.text
+    r = client.delete(f"/api/groups/{g['id']}", headers=auth)
+    assert r.status_code == 204
+    assert client.get("/api/groups/mine", headers=auth).json() == []
+    assert client.get("/api/groups/mine", headers=other).json() == []
+    assert db.scalars(select(FarmerGroupMember).where(FarmerGroupMember.group_id == g["id"])).all() == []
+    assert db.get(FarmerGroup, g["id"]) is None
+    assert db.get(Field, f.json()["id"]).farmer_group_id is None
+    row = db.scalar(select(AuditLog).where(AuditLog.action == "group_dissolve", AuditLog.entity_id == g["id"]))
+    assert row is not None and row.details == {"members": 2}
+
+
+def test_sole_leader_can_dissolve(client, auth):
+    g = _mk(client, auth)
+    assert client.delete(f"/api/groups/{g['id']}", headers=auth).status_code == 204
+
+
+def test_member_cannot_dissolve(client, auth, other):
+    g = _mk(client, auth)
+    _add(client, auth, g["id"], "petani2")
+    r = client.delete(f"/api/groups/{g['id']}", headers=other)
+    assert r.status_code == 403 and r.json()["code"] == "not_leader"
+
+
+def test_non_member_dissolve_404(client, auth, other, admin):
+    g = _mk(client, auth)
+    for h in (other, admin):
+        r = client.delete(f"/api/groups/{g['id']}", headers=h)
+        assert r.status_code == 404 and r.json()["code"] == "not_found"

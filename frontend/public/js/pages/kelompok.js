@@ -5,7 +5,7 @@ import { h, toast, stateCard, openDialog, showApiError, showFieldErrors, clearFi
 import { stateForError } from '../lib/view-state.js';
 import { GROUP_ROLE_LABEL } from '../lib/labels.js';
 import { formatDateOnly, formatDateWib, formatHa, formatPct } from '../lib/format.js';
-import { groupActions, isMember, normalizeUsername } from '../lib/groups-flow.js';
+import { canDissolve, groupActions, isMember, normalizeUsername } from '../lib/groups-flow.js';
 
 const $ = (id) => document.getElementById(id);
 const NONE = '–';
@@ -90,7 +90,8 @@ function groupSection(g, sum) {
     h('ul', { class: 'zone-rows' }, g.members.map((m) => memberRow(g, m, acts))),
     acts.canAdd && !readOnly() && addForm(g),
     acts.canLeave && !readOnly() && h('div', { class: 'row-actions' },
-      h('button', { type: 'button', class: 'btn sec', onclick: () => confirmLeave(g) }, 'Keluar dari kelompok')));
+      h('button', { type: 'button', class: 'btn sec', onclick: () => confirmLeave(g) }, 'Keluar dari kelompok'),
+      canDissolve(g, me) && h('button', { type: 'button', class: 'btn sec danger', onclick: (e) => confirmDissolve(e, g) }, 'Bubarkan kelompok')));
 }
 
 async function load() {
@@ -187,6 +188,36 @@ const confirmLeave = (g) => confirmDelete({
   text: 'Lahan yang Anda bagikan tidak lagi tampil di kelompok ini.',
   after: () => focusGroup(null),
 });
+
+function confirmDissolve(e, g) {
+  const opener = e.currentTarget; // captured before the first await
+  openDialog({
+    title: 'Bubarkan kelompok?',
+    body: h('p', {}, 'Semua anggota keluar dan lahan tidak lagi terhubung ke kelompok ini. Tindakan ini tidak bisa dibatalkan.'),
+    actions: [
+      { label: 'Batal', kind: 'sec', onClick: (ctx) => ctx.close() },
+      {
+        label: 'Bubarkan', kind: 'danger',
+        onClick: async (ctx) => {
+          ctx.setError(null);
+          ctx.setBusy(true);
+          try {
+            await api(`/api/groups/${g.id}`, { method: 'DELETE' });
+          } catch (err) {
+            ctx.setBusy(false);
+            ctx.setError(err);
+            return;
+          }
+          ctx.setBusy(false);
+          ctx.close();
+          const ok = await load();
+          if (ok) toast('Kelompok dibubarkan.');
+          if (opener.isConnected) opener.focus(); else focusGroup(null);
+        },
+      },
+    ],
+  });
+}
 
 async function createGroup(e) {
   e.preventDefault();

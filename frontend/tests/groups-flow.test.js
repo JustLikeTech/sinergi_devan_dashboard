@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupActions, isMember, normalizeUsername } from '../public/js/lib/groups-flow.js';
+import { canDissolve, groupActions, isMember, normalizeUsername } from '../public/js/lib/groups-flow.js';
 
 const members = [{ user_id: 1, username: 'budi', group_role: 'leader' }, { user_id: 2, username: 'siti', group_role: 'member' }];
 
@@ -28,4 +28,10 @@ test('isMember compares usernames ignoring case and spaces', () => {
 
 test('normalizeUsername trims and lowercases', () => {
   assert.equal(normalizeUsername('  SiTi_Rahayu '), 'siti_rahayu');
+});
+
+test('canDissolve: leader only', () => {
+  assert.equal(canDissolve({ members }, { id: 1 }), true);
+  assert.equal(canDissolve({ members }, { id: 2 }), false);
+  assert.equal(canDissolve({ members }, { id: 9 }), false);
 });
