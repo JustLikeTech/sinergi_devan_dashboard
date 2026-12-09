@@ -1,6 +1,6 @@
 // Lahan detail panel (inside #detail): info, latest result, children, zones and trend.
 import { api } from '../lib/api.js';
-import { h, toast, stateCard, openDialog, setBusy, apiErrorText } from '../lib/ui.js';
+import { h, toast, stateCard, openDialog, setBusy, isBusy, apiErrorText } from '../lib/ui.js';
 import { stateForError, canEdit } from '../lib/view-state.js';
 import { setBreadcrumb } from '../shell.js';
 import { cssVar, overlay, hotspotRect } from '../components/map.js';
@@ -211,6 +211,7 @@ async function saveZone(e) {
   if (problem) { ctx.zoneTool.hint(problem); return; }
   const name = form.elements.plot_id.value.trim();
   const petak = form.elements.create_petak.checked;
+  if (isBusy(btn)) return;
   setBusy(btn, true);
   try {
     await api(`/api/fields/${id}/subplots`, { method: 'POST', json: { ...(name && { plot_id: name }), coords: pts, create_petak: petak } });

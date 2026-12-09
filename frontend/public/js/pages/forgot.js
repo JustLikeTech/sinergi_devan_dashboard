@@ -2,7 +2,7 @@
 import '../lib/consent.js';
 import { api } from '../lib/api.js';
 import { forgotOutcome, RESET_KEY, RESET_MASK_KEY } from '../lib/reset-flow.js';
-import { showFieldErrors, showAlert, showApiError, setBusy } from '../lib/ui.js';
+import { showFieldErrors, showAlert, showApiError, setBusy, isBusy } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
   const form = document.getElementById('forgot-form');
@@ -11,7 +11,7 @@ if (typeof document !== 'undefined') {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (submit.disabled) return;
+    if (isBusy(submit)) return;
     alertEl.hidden = true;
     sessionStorage.removeItem(RESET_KEY); // a new attempt must not leave an older identifier behind
     sessionStorage.removeItem(RESET_MASK_KEY);

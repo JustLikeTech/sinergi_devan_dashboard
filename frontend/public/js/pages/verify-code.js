@@ -6,7 +6,7 @@ import { loadPreauth, patchPreauth, clearPreauth } from '../lib/preauth.js';
 import { formatCountdown } from '../lib/format.js';
 import { verifyView, verifyRequest, secondsUntil, RESEND_MS } from '../lib/auth-flow.js';
 import { createOtpInput } from '../components/otp-input.js';
-import { showAlert, showApiError, toast, setBusy } from '../lib/ui.js';
+import { showAlert, showApiError, toast, setBusy, isBusy } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
   const $ = (id) => document.getElementById(id);
@@ -54,7 +54,7 @@ if (typeof document !== 'undefined') {
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (submit.disabled) return; // a request is already running
+      if (isBusy(submit)) return; // a request is already running
       alertEl.hidden = true;
       const code = otp.value();
       if (code.length < 6) {
@@ -79,6 +79,7 @@ if (typeof document !== 'undefined') {
       alertEl.hidden = true;
       const btn = channel === 'email' ? resendEmail : resend;
       let sent = false;
+      if (isBusy(btn)) return;
       setBusy(btn, true);
       try {
         const res = await api('/api/auth/code/resend', { method: 'POST', json: { channel }, token: p.token });

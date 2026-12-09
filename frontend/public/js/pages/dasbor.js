@@ -1,7 +1,7 @@
 // Dasbor: overview cards, health map, alerts and latest uploads.
 import { ready, setBreadcrumb } from '../shell.js';
 import { api } from '../lib/api.js';
-import { h, stateCard, setBusy } from '../lib/ui.js';
+import { h, stateCard, setBusy, isBusy } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { STATUS_LABEL, damagedCodes } from '../lib/labels.js';
 import { formatDateWib, formatPct, formatHa, formatDecimal } from '../lib/format.js';
@@ -142,6 +142,7 @@ async function main() {
   };
   $('reload').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
+    if (isBusy(btn)) return;
     setBusy(btn, true);
     await show(load);
     setBusy(btn, false);

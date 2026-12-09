@@ -13,7 +13,7 @@ import { initTabs } from '../components/tabs.js';
 import { cropAvatar } from '../components/crop-dialog.js';
 import { createOtpInput } from '../components/otp-input.js';
 import {
-  h, showAlert, showApiError, showFieldErrors, clearFieldErrors, setBusy, toast, confirmLeave, apiErrorText,
+  h, showAlert, showApiError, showFieldErrors, clearFieldErrors, setBusy, isBusy, toast, confirmLeave, apiErrorText,
 } from '../lib/ui.js';
 
 const NEEDS_CONTACT = 'Untuk menjadi Mitra Industri, tambahkan dan verifikasi email serta nomor WhatsApp di bagian Kontak terlebih dahulu.';
@@ -87,6 +87,7 @@ async function main() {
     if (!Object.keys(diff).length) { toast('Tidak ada perubahan.', 'i'); return; }
     form.querySelector('[data-form-alert]').hidden = true;
     clearFieldErrors(form);
+    if (isBusy(save)) return;
     setBusy(save, true);
     let saved = false;
     try {
@@ -143,6 +144,7 @@ async function main() {
   $('avatar-remove').addEventListener('click', async (e) => {
     const btn = e.currentTarget; // null after the first await
     avatarError.hidden = true;
+    if (isBusy(btn)) return;
     setBusy(btn, true);
     try {
       await api('/api/me/avatar', { method: 'DELETE' });
@@ -206,6 +208,7 @@ async function main() {
         showFieldErrors(editor, [{ field: kind, detail: kind === 'phone' ? 'Nomor telepon tidak valid' : 'Isi alamat email' }]);
         return false;
       }
+      if (isBusy(send)) return false;
       setBusy(send, true);
       try {
         const res = await api('/api/me/contact', { method: 'POST', json: { [kind]: value } });

@@ -6,7 +6,7 @@ import { savePreauth } from '../lib/preauth.js';
 import { formatCountdown } from '../lib/format.js';
 import { loginOutcome, loginFailure, secondsUntil } from '../lib/auth-flow.js';
 import { enhancePasswordField } from '../components/password-field.js';
-import { h, showAlert, showApiError, clearFieldErrors, setBusy } from '../lib/ui.js';
+import { h, showAlert, showApiError, clearFieldErrors, setBusy, isBusy } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
   const q = new URLSearchParams(location.search);
@@ -52,6 +52,7 @@ if (typeof document !== 'undefined') {
       showAlert(alertEl, 'd', 'Nama pengguna/email atau kata sandi belum diisi', 'Isi keduanya, lalu tekan Masuk lagi.');
       return;
     }
+    if (isBusy(submit)) return;
     setBusy(submit, true);
     try {
       const res = await api('/api/auth/login', { method: 'POST', json: { identifier, password } });

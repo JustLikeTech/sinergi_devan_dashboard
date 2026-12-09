@@ -5,7 +5,7 @@ import { parseCode } from '../lib/validate.js';
 import { resetStart, resetPayload, RESET_KEY, RESET_MASK_KEY } from '../lib/reset-flow.js';
 import { createOtpInput } from '../components/otp-input.js';
 import { enhancePasswordField } from '../components/password-field.js';
-import { showFieldErrors, showAlert, showApiError, clearFieldErrors, setBusy } from '../lib/ui.js';
+import { showFieldErrors, showAlert, showApiError, clearFieldErrors, setBusy, isBusy } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
   const form = document.getElementById('reset-form');
@@ -32,7 +32,7 @@ if (typeof document !== 'undefined') {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (submit.disabled) return;
+    if (isBusy(submit)) return;
     clearFieldErrors(form);
     alertEl.hidden = true;
     if (!form.identifier.value.trim()) {

@@ -4,7 +4,7 @@ import { api, ApiError } from '../lib/api.js';
 import { savePreauth } from '../lib/preauth.js';
 import { fieldsFor, liveError, validateRegister, registerPayload, registerOutcome, takenField } from '../lib/register-flow.js';
 import { enhancePasswordField } from '../components/password-field.js';
-import { h, showFieldErrors, clearFieldErrors, showApiError, setBusy, confirmLeave } from '../lib/ui.js';
+import { h, showFieldErrors, clearFieldErrors, showApiError, setBusy, isBusy, confirmLeave } from '../lib/ui.js';
 
 if (typeof document !== 'undefined') {
   const form = document.getElementById('register-form');
@@ -71,7 +71,7 @@ if (typeof document !== 'undefined') {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (submit.disabled) return;
+    if (isBusy(submit)) return;
     clearFieldErrors(form);
     form.querySelector('[data-form-alert]').hidden = true;
     const v = values();

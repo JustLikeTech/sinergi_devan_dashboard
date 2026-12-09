@@ -3,7 +3,7 @@ import { api, ApiError } from '../lib/api.js';
 import { downloadFile } from '../lib/download.js';
 import { passwordMismatch } from '../lib/profile-flow.js';
 import { enhancePasswordField } from '../components/password-field.js';
-import { h, showApiError, showFieldErrors, clearFieldErrors, setBusy, toast, apiErrorText, openDialog } from '../lib/ui.js';
+import { h, showApiError, showFieldErrors, clearFieldErrors, setBusy, isBusy, toast, apiErrorText, openDialog } from '../lib/ui.js';
 
 function confirmDelete(onSent) {
   openDialog({
@@ -44,6 +44,7 @@ export function init(panel) {
     const { current_password, new_password, confirm_password } = form.elements;
     const mismatch = passwordMismatch(new_password.value, confirm_password.value);
     if (mismatch) { showFieldErrors(form, [{ field: 'confirm_password', detail: mismatch }]); return; }
+    if (isBusy(save)) return;
     setBusy(save, true);
     try {
       await api('/api/me/password', { method: 'POST', json: { current_password: current_password.value, new_password: new_password.value } });

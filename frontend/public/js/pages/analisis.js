@@ -1,7 +1,7 @@
 // Riwayat Analisis: own analyses newest first, Lahan and Status filters, "Muat lebih banyak" (R74).
 import { ready, setBreadcrumb } from '../shell.js';
 import { api, apiPage } from '../lib/api.js';
-import { h, toast, stateCard, setBusy, apiErrorText } from '../lib/ui.js';
+import { h, toast, stateCard, setBusy, isBusy, apiErrorText } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { formatDateWib, formatPct } from '../lib/format.js';
 import { areaText, statusText, sourceText, badgeClass, listQuery } from '../lib/riwayat-flow.js';
@@ -45,6 +45,7 @@ function render() {
 
 async function retry(e, id) {
   const btn = e.currentTarget;
+  if (isBusy(btn)) return;
   setBusy(btn, true);
   try {
     await api(`/api/analyses/${id}/retry`, { method: 'POST' });

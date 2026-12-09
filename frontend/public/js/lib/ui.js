@@ -112,14 +112,17 @@ export function showAlert(el, kind, title, body = '') {
   el.hidden = false;
 }
 
+// aria-disabled, not disabled: the focused button keeps focus. It does not stop clicks: callers start with `if (isBusy(btn)) return;`.
+export const isBusy = (button) => button.getAttribute('aria-busy') === 'true';
+
 export function setBusy(button, busy) {
-  if (busy && button.getAttribute('aria-busy') !== 'true') {
+  if (busy && !isBusy(button)) {
     button.dataset.label = button.textContent;
     button.textContent = 'Memproses…';
   } else if (!busy && button.dataset.label !== undefined) {
     button.textContent = button.dataset.label;
   }
-  button.disabled = busy;
+  button.setAttribute('aria-disabled', String(busy));
   button.setAttribute('aria-busy', String(busy));
 }
 

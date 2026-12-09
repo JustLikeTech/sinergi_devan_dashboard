@@ -1,7 +1,7 @@
 // Map tools for Lahan & Petak: Tambah Lahan (draw, GPS walk, typed), Petak Baru, ubah titik, belah, ukur, hapus.
 import { api } from '../lib/api.js';
 import {
-  h, toast, openDialog, setBusy, showAlert, showFieldErrors, clearFieldErrors, confirmLeave, apiErrorText,
+  h, toast, openDialog, setBusy, isBusy, showAlert, showFieldErrors, clearFieldErrors, confirmLeave, apiErrorText,
 } from '../lib/ui.js';
 import { startDraw, startEdit } from '../components/map-draw.js';
 import {
@@ -290,6 +290,7 @@ function startPetak(c) {
 async function saveShape(c, id, pts, btn) {
   const problem = ringProblem(pts);
   if (problem) { setHint(problem); return; }
+  if (isBusy(btn)) return;
   setBusy(btn, true);
   try {
     await api(`/api/fields/${id}`, { method: 'PUT', json: { coords: pts } });
@@ -349,6 +350,7 @@ function editPoints(c) {
 async function split(c, id, d, btn) {
   const pts = d.points();
   if (pts.length < 2) { setHint('Gambar garis potong dengan minimal 2 titik.'); return; }
+  if (isBusy(btn)) return;
   setBusy(btn, true);
   let kids;
   try {

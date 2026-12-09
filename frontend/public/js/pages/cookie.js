@@ -2,7 +2,7 @@
 import { api } from '../lib/api.js';
 import { buildConsentSwitches, consentLabel, saveConsent } from '../lib/consent.js';
 import { formatDateWib } from '../lib/format.js';
-import { h, toast, setBusy, apiErrorText } from '../lib/ui.js';
+import { h, toast, setBusy, isBusy, apiErrorText } from '../lib/ui.js';
 
 export const statusText = (c) => c?.choice
   ? `Pilihan Anda: ${consentLabel(c.choice)} · disimpan ${formatDateWib(c.date)}`
@@ -20,6 +20,7 @@ if (typeof document !== 'undefined') {
     const save = h('button', { type: 'submit', class: 'btn' }, 'Simpan Preferensi');
     const form = h('form', { onsubmit: async (e) => {
       e.preventDefault();
+      if (isBusy(save)) return;
       refocus = true;
       setBusy(save, true);
       try {

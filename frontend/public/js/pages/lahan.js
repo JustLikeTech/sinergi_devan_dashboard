@@ -1,7 +1,7 @@
 // Lahan & Petak: field cards (Amatir), plot table (Profesional), map, import, export and bulk actions.
 import { ready, setBreadcrumb } from '../shell.js';
 import { api, apiPage } from '../lib/api.js';
-import { h, toast, stateCard, openDialog, setBusy, apiErrorText } from '../lib/ui.js';
+import { h, toast, stateCard, openDialog, setBusy, isBusy, apiErrorText } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { PHASE_LABEL } from '../lib/labels.js';
 import { downloadFile } from '../lib/download.js';
@@ -229,6 +229,7 @@ async function reanalyze(e) {
   if (ids.length < 1 || ids.length > 100) { hint('Pilih 1 sampai 100 petak.'); return; }
   const box = $('bulk-skipped');
   box.hidden = true;
+  if (isBusy(btn)) return;
   setBusy(btn, true);
   try {
     const res = bulkSummary(await api('/api/fields/bulk/reanalyze', { method: 'POST', json: { field_ids: ids } }));
@@ -274,6 +275,7 @@ async function exportAs(e, format) {
   const btn = e.currentTarget;
   const { q, parent, health, phase } = filters;
   const qs = fieldQuery({ q, parent, health, phase });
+  if (isBusy(btn)) return;
   setBusy(btn, true);
   try {
     await downloadFile(`/api/fields/export?format=${format}${qs && `&${qs.slice(1)}`}`);
