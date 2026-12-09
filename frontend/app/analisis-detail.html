@@ -12,14 +12,87 @@
 <link rel="stylesheet" href="/css/app.css">
 <script src="/js/boot.js"></script>
 <script defer src="/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="/js/shell.js"></script>
+<script type="module" src="/js/pages/analisis-detail.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Langsung ke konten utama</a>
 <div id="shell-nav"></div>
 <div class="app-col">
 <header id="shell-top"></header>
-<main id="main" tabindex="-1"></main>
+<main id="main" tabindex="-1">
+<h1 id="an-h" tabindex="-1">Hasil Analisis</h1>
+<div id="an-state"></div>
+<p id="an-live" class="visually-hidden" role="status"></p>
+<div id="an-body" hidden>
+<section class="card" id="progress" aria-labelledby="progress-h" hidden>
+<h2 id="progress-h">Analisis sedang berjalan</h2>
+<ol class="stages" id="stages" aria-label="Tahap pemrosesan"></ol>
+<p class="help">Perkiraan selesai dalam beberapa menit. Anda boleh menutup halaman ini.</p>
+</section>
+<section class="card" id="failed" aria-labelledby="failed-h" hidden>
+<div class="alert d"><div><h2 id="failed-h">Analisis gagal</h2><p id="failed-msg"></p></div></div>
+<div class="row-actions"><button type="button" class="btn" id="retry-btn" hidden>Coba lagi</button></div>
+<div id="retry-msg" class="alert d" tabindex="-1" hidden></div>
+</section>
+<div id="result" hidden>
+<section class="card" aria-labelledby="map-h">
+<h2 id="map-h" tabindex="-1">Peta NDVI sintetis</h2>
+<div id="map-wrap"><div id="result-map" class="map" tabindex="-1"></div></div>
+<img id="overlay-img" class="overlay-img" alt="Peta NDVI sintetis hasil analisis" hidden>
+<p id="overlay-note" class="help" hidden>Foto tidak punya koordinat, jadi peta ditampilkan tanpa latar satelit.</p>
+<h3 id="bar-h">Indeks Rentang NDVI (sintetis)</h3>
+<div id="threshold-bar">
+<ol class="th-bar" id="th-segs" aria-labelledby="bar-h"></ol>
+<form id="th-form" class="only-pro" novalidate>
+<div id="th-inputs" class="th-inputs"></div>
+<div class="row-actions">
+<button type="submit" class="btn" id="th-apply">Terapkan batas</button>
+<button type="button" class="btn sec" id="th-reset">Kembalikan bawaan</button>
+</div>
+</form>
+<div id="th-msg" class="alert d" tabindex="-1" hidden></div>
+</div>
+</section>
+<section class="card" aria-labelledby="readout-h">
+<h2 id="readout-h">Hasil perhitungan</h2>
+<div id="readout"></div>
+<div class="table-wrap only-pro">
+<table class="data" id="class-table">
+<caption class="visually-hidden">Luas per kelas kesehatan</caption>
+<thead><tr><th scope="col">Kelas</th><th scope="col">Persen</th><th scope="col">Luas (ha)</th><th scope="col">Piksel</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<div id="stats" class="only-pro"></div>
+</section>
+<section class="card" id="fallback" aria-labelledby="fallback-h" hidden>
+<h2 id="fallback-h">Luas dalam hektare</h2>
+<div id="fallback-warn" class="alert w"></div>
+<form id="fb-field-form" class="fld">
+<label for="fb-field">Lahan</label>
+<select id="fb-field"></select>
+<button type="submit" class="btn">Pilih lahan</button>
+</form>
+<form id="fb-manual-form" class="fld">
+<label for="manual_area_ha">Luas lahan (ha)</label>
+<input id="manual_area_ha" name="manual_area_ha" type="number" min="0.0001" step="0.0001" inputmode="decimal">
+<button type="submit" class="btn">Isi luas manual</button>
+</form>
+<div id="fb-msg" class="alert d" tabindex="-1" hidden></div>
+</section>
+<section class="card only-pro" id="hotspots" aria-labelledby="hot-h" hidden>
+<h2 id="hot-h">Titik rawan</h2>
+<ul id="hot-list" class="alerts"></ul>
+</section>
+<section class="card only-pro" id="meta" aria-labelledby="meta-h">
+<h2 id="meta-h">Rincian teknis</h2>
+<div id="meta-body"></div>
+<div class="row-actions"><button type="button" class="btn sec" id="cyclegan-btn" hidden>Buat pembanding CycleGAN</button></div>
+<div id="cyclegan-msg" class="alert d" tabindex="-1" hidden></div>
+</section>
+</div>
+</div>
+</main>
 </div>
 </body>
 </html>

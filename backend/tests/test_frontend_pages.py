@@ -718,3 +718,26 @@ def test_batch_markup():
     assert "hidden" in start["attrs"]
     assert by_id["batch-live"]["attrs"]["role"] == "status"
     assert "/js/pages/batch.js" in text
+
+
+def test_analisis_detail_markup():
+    p = parse("app/analisis-detail.html")
+    text = (APP_ROOT / "analisis-detail.html").read_text(encoding="utf-8")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    for i in ("stages", "result-map", "overlay-img", "threshold-bar", "readout", "class-table", "fallback", "meta", "stats", "hotspots"):
+        assert i in by_id, i
+    assert by_id["overlay-img"]["tag"] == "img" and "alt" in by_id["overlay-img"]["attrs"]
+    assert "hidden" in by_id["fallback"]["attrs"]
+    for i in ("meta", "stats", "hotspots"):
+        assert "only-pro" in by_id[i]["attrs"].get("class", "") or any("only-pro" in a["attrs"].get("class", "") for a in by_id[i]["anc"]), i
+    for phrase in ("Indeks Rentang NDVI (sintetis)", "Pilih lahan", "Isi luas manual", "Luas lahan (ha)"):
+        assert phrase in text, phrase
+    manual = by_id["manual_area_ha"]["attrs"]
+    assert (manual["type"], manual["min"], manual["step"]) == ("number", "0.0001", "0.0001")
+    buttons = {t["text"].strip(): t for t in p.find("button")}
+    for name in ("Terapkan batas", "Kembalikan bawaan", "Coba lagi", "Buat pembanding CycleGAN"):
+        assert name in buttons, name
+    for name in ("Terapkan batas", "Kembalikan bawaan", "Buat pembanding CycleGAN"):
+        b = buttons[name]
+        assert "only-pro" in b["attrs"].get("class", "") or any("only-pro" in a["attrs"].get("class", "") for a in b["anc"]), name
+    assert "/js/pages/analisis-detail.js" in text

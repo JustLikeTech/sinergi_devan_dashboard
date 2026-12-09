@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareRows, isDone, driftRows, hotspotItems } from '../public/js/lib/analysis-flow.js';
+import { compareRows, isDone, driftRows, hotspotItems, readout, stageFor } from '../public/js/lib/analysis-flow.js';
 
 const res = { a: {}, b: {}, diff: { ndvi_mean: 0.05, damaged_pct: -2, damaged_ha: null, classes: [
   { label: 'Sehat', pct_a: 40, pct_b: 44.2, delta: 4.2 }, { label: 'Non Vegetasi', pct_a: null, pct_b: 3, delta: null }] } };
@@ -40,4 +40,29 @@ test('hotspotItems: null bounds listed but not drawable', () => {
   assert.equal(a.label, 'Memburuk -0,20');
   assert.equal(b.bounds, null);
   assert.match(b.text, /tidak ditandai di peta/);
+});
+
+const done = { status: 'completed', class_breakdown: [{ class: 'sangat_sehat', pct: 50, ha: 0.5 }, { class: 'sehat', pct: 30, ha: 0.3 },
+  { class: 'rusak', pct: 10, ha: 0.1 }], damaged_pct: 11.1, damaged_ha: 0.1, total_area_ha: 1.0, area_source: 'exif_estimated' };
+
+test('readout: healthy classes summed, hectares kept', () => {
+  assert.deepEqual(readout(done), { sehatPct: 80, sehatHa: 0.8, damagedPct: 11.1, damagedHa: 0.1, totalHa: 1.0,
+    areaSource: 'exif_estimated', pctOnly: false });
+});
+
+test('readout pct-only: no hectares, never 0', () => {
+  const r = readout({ status: 'completed_pct_only', class_breakdown: done.class_breakdown.map((c) => ({ ...c, ha: null })),
+    damaged_pct: 11.1, damaged_ha: null, total_area_ha: null, area_source: 'none' });
+  assert.equal(r.sehatPct, 80);
+  assert.equal(r.sehatHa, null);
+  assert.equal(r.totalHa, null);
+  assert.equal(r.damagedHa, null);
+  assert.equal(r.pctOnly, true);
+});
+
+test('stageFor: queued and running at inference, done past the last stage', () => {
+  assert.equal(stageFor('queued'), 2);
+  assert.equal(stageFor('running'), 2);
+  assert.equal(stageFor('completed'), 5);
+  assert.equal(stageFor('completed_pct_only'), 5);
 });

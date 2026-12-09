@@ -1,5 +1,6 @@
 // Pure view models for analysis screens (M5b.11 adds readout and stageFor).
 import { formatDecimal, formatPct } from './format.js';
+import { HEALTHY } from './labels.js';
 
 export const isDone = (status) => status === 'completed' || status === 'completed_pct_only';
 
@@ -33,3 +34,15 @@ export const hotspotItems = (hotspots) => hotspots.map((hs, i) => {
   return { bounds: hs.bounds ?? null, label: `Memburuk ${change}`,
     text: `Titik ${i + 1}: Memburuk ${change} · ${hs.pixels} piksel${hs.bounds ? '' : ' (tidak ditandai di peta, foto belum bergeoreferensi)'}` };
 });
+
+// Healthy share from the HEALTHY rows; hectares stay null when any row has none (pct-only), never 0.
+export function readout(a) {
+  const rows = (a.class_breakdown ?? []).filter((r) => HEALTHY.includes(r.class));
+  const sum = (key) => (rows.length && rows.every((r) => Number.isFinite(r[key])) ? rows.reduce((t, r) => t + r[key], 0) : null);
+  const round = (x) => (x === null ? null : Math.round(x * 1e6) / 1e6);
+  return { sehatPct: round(sum('pct')), sehatHa: round(sum('ha')), damagedPct: a.damaged_pct ?? null, damagedHa: a.damaged_ha ?? null,
+    totalHa: a.total_area_ha ?? null, areaSource: a.area_source, pctOnly: a.status === 'completed_pct_only' };
+}
+
+// Index into STAGES; upload and metadata checks are already done once an analysis exists.
+export const stageFor = (status) => (status === 'completed' || status === 'completed_pct_only' ? 5 : 2);

@@ -163,3 +163,11 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 @container (min-width: 50rem) {
   .up-grid { grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
 }
+.overlay-img { display: block; max-width: 100%; height: auto; border: 1px solid var(--c-line); border-radius: var(--r); }
+.th-bar { display: flex; margin: 0 0 var(--sp-3); padding: 0; list-style: none; gap: 2px; }
+.th-bar li { min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.th-fill { height: 1.5rem; border: 1px solid var(--c-control); border-radius: 2px; }
+.th-bar .th-num { display: block; color: var(--c-muted); }
+.th-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-3); }
+#fallback .fld { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; justify-items: start; }
+#readout p, #stats p, #meta-body p { margin: 0 0 var(--sp-2); }
