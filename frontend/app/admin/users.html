@@ -18,6 +18,23 @@
 <div class="app-col">
 <header id="shell-top"></header>
 <main id="main" tabindex="-1">
+<h1>Pengguna</h1>
+<form id="user-filter" class="filter-bar">
+<div class="fld"><label class="f" for="uf-q">Cari nama, nama pengguna, atau email</label><div class="inp"><input id="uf-q" name="q" type="search" autocomplete="off"></div></div>
+<div class="fld"><label class="f" for="uf-status">Status</label><div class="inp"><select id="uf-status" name="status"><option value="">Semua status</option><option value="pending">Menunggu verifikasi</option><option value="active">Aktif</option><option value="suspended">Ditangguhkan</option></select></div></div>
+<div class="fld"><label class="f" for="uf-type">Peran</label><div class="inp"><select id="uf-type" name="user_type"><option value="">Semua peran</option><option value="petani">Petani</option><option value="kelompok_tani">Kelompok Tani</option><option value="mitra_industri">Mitra Industri</option></select></div></div>
+<div class="fld"><label class="f" for="uf-role">Akses</label><div class="inp"><select id="uf-role" name="role"><option value="">Semua akses</option><option value="user">Pengguna</option><option value="admin">Admin</option></select></div></div>
+<div class="fld"><button type="submit" class="btn">Cari</button></div>
+</form>
+<p class="help" id="users-live" role="status"></p>
+<div id="users-state"></div>
+<div class="table-wrap">
+<table class="cards data" id="users-table">
+<thead><tr><th>Nama</th><th>Nama pengguna</th><th>Peran</th><th>Akses</th><th>Status</th><th>Kontak</th><th>Terakhir masuk</th><th>Aksi</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<div id="users-pager"></div>
 </main>
 </div>
 </body>

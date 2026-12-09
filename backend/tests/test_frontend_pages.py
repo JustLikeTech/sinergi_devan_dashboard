@@ -946,3 +946,40 @@ def test_setting_forms_match_rules():
 def test_icons_have_admin_symbols():
     svg = (WEB_ROOT / "img/icons.svg").read_text(encoding="utf-8")
     assert 'id="shield"' in svg and 'id="chart"' in svg
+
+
+def _options(p, sel_id):
+    sel = next(t for t in p.find("select") if t["attrs"].get("id") == sel_id)
+    return [o["text"].strip() for o in p.find("option") if sel in o["anc"]]
+
+
+def test_admin_users_markup():
+    p = parse("app/admin/users.html")
+    form = next(t for t in p.find("form") if t["attrs"].get("id") == "user-filter")
+    q = next(t for t in p.find("input") if t["attrs"].get("id") == "uf-q")
+    assert q["attrs"]["type"] == "search" and form in q["anc"]
+    labels = {t["attrs"].get("for"): t["text"].strip() for t in p.find("label")}
+    assert labels["uf-q"] == "Cari nama, nama pengguna, atau email"
+    assert _options(p, "uf-status") == ["Semua status", "Menunggu verifikasi", "Aktif", "Ditangguhkan"]
+    assert _options(p, "uf-type") == ["Semua peran", "Petani", "Kelompok Tani", "Mitra Industri"]
+    assert _options(p, "uf-role") == ["Semua akses", "Pengguna", "Admin"]
+    assert any(form in b["anc"] and b["attrs"].get("type") == "submit" and b["text"].strip() == "Cari" for b in p.find("button"))
+    table = next(t for t in p.find("table") if t["attrs"].get("id") == "users-table")
+    assert "cards" in table["attrs"]["class"].split()
+    src = (JS / "lib/admin-flow.js").read_text(encoding="utf-8")
+    cols = re.search(r"USER_COLUMNS = \[(.*?)\]", src).group(1)
+    assert [t["text"].strip() for t in p.find("th") if table in t["anc"]] == re.findall(r"'([^']+)'", cols)
+    ids = {t["attrs"].get("id"): t for t in p.tags}
+    assert ids["users-live"]["attrs"]["role"] == "status" and "users-state" in ids and "users-pager" in ids
+    assert any(s["attrs"].get("src") == "/js/pages/admin-users.js" for s in p.find("script"))
+
+
+def test_reset_code_not_logged():
+    src = (JS / "components/user-actions.js").read_text(encoding="utf-8")
+    for bad in ("console.", "sessionStorage", "localStorage", "history."):
+        assert bad not in src, bad
+    assert src.count(".code") == 1
+    start = src.index("function codeDialog(")  # codeDialog is the last function in the file
+    tail = src[start + 1:]
+    assert src.index(".code") > start and "function " not in tail
+    assert not [ln for ln in src.splitlines() if "toast(" in ln and "code" in ln]
