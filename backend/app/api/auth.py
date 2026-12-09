@@ -13,6 +13,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import secrets
@@ -26,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.errors import ApiError
+from app.errors import ApiError, SendError
 from app.models import AppSetting, AuditLog, AuthCode, Consent, User
 from app.schemas.user import (
     CodeIn,
@@ -59,6 +60,7 @@ from app.services.sessions import (
     set_session_cookie,
 )
 
+log = logging.getLogger("sawahku.auth")
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 
 # ---- Endpoints ----
@@ -383,9 +385,12 @@ def forgot_password(request: Request, body: ForgotIn, db: Session = Depends(get_
         # shortcut: send runs inline (timing differs); move to a background task when a real WhatsApp provider is set
         try:
             send()
-        except ApiError as e:  # within the cooldown the earlier message stays valid
-            if e.code != "code_cooldown":
+        except ApiError as e:  # cooldown or send caps: an error here would reveal that the account exists
+            if e.code not in ("code_cooldown", "code_limit"):
                 raise
+        except SendError as e:
+            db.rollback()  # drop the unsent code
+            log.warning("pengiriman kode atur ulang gagal (%s)", type(e.__cause__).__name__)
     db.commit()
     return {"sent": "maybe", "detail": FORGOT_DETAIL}
 

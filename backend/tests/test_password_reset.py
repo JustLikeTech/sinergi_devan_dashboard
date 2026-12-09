@@ -244,3 +244,28 @@ def test_unverified_phone_gets_generic_answer(client, db, sender):
     _user(db, username="rina", phone=PHONE)
     r = _forgot(client, "rina")
     assert r.json() == UNIFORM and sender.sent == []
+
+
+def _boom(*a, **k):
+    raise RuntimeError("provider down")
+
+
+def _age_codes(db):
+    db.execute(update(AuthCode).values(created_at=datetime.now(UTC) - timedelta(minutes=30)))
+    db.commit()
+
+
+@pytest.mark.parametrize("case", ["cooldown", "code_limit", "send_failure"])
+def test_forgot_identical_for_unknown_and_error_paths(client, db, sender, mitra, monkeypatch, case):
+    unknown = _forgot(client, "tidakada")
+    assert _forgot(client, "ops").status_code == 200  # first send leaves a code behind
+    if case != "cooldown":
+        _age_codes(db)  # out of the resend window
+    if case == "code_limit":
+        monkeypatch.setattr(codes, "get_setting", lambda *a: {"max_sends_per_hour": 0})
+    if case == "send_failure":
+        monkeypatch.setattr(sender, "send", _boom)
+    before = len(sender.sent)
+    r = _forgot(client, "ops")
+    assert (r.status_code, r.json()) == (unknown.status_code, unknown.json()) == (200, UNIFORM)
+    assert len(sender.sent) == before  # the error path really ran: nothing new was sent

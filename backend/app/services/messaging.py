@@ -46,7 +46,7 @@ class SmtpEmailSender:
         msg.set_content(text)
         port = s.smtp_port or 25
         client = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
-        with client(s.smtp_host, port) as smtp:
+        with client(s.smtp_host, port, timeout=15) as smtp:
             if port == 587:
                 smtp.starttls()
             if s.smtp_user:

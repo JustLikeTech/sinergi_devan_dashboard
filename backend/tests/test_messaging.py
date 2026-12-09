@@ -9,7 +9,8 @@ from app.services import messaging
 class FakeSmtp:
     calls: list[str] = []
 
-    def __init__(self, host, port):
+    def __init__(self, host, port, timeout=None):
+        assert timeout == 15
         self.calls.append(f"{type(self).__name__}:{port}")
 
     def __enter__(self):
