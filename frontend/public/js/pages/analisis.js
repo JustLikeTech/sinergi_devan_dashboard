@@ -3,8 +3,8 @@ import { ready, setBreadcrumb } from '../shell.js';
 import { api, apiPage } from '../lib/api.js';
 import { h, toast, stateCard, setBusy, apiErrorText } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
-import { STATUS_LABEL, SOURCE_LABEL } from '../lib/labels.js';
-import { formatDateWib, formatPct, formatHa } from '../lib/format.js';
+import { formatDateWib, formatPct } from '../lib/format.js';
+import { areaText, statusText, sourceText, badgeClass, listQuery } from '../lib/riwayat-flow.js';
 
 const $ = (id) => document.getElementById(id);
 const LIMIT = 20;
@@ -13,25 +13,26 @@ let names = new Map();
 let page = 1;
 let hasMore = false;
 let seq = 0; // stale-response guard: only the latest load may write
+let loading = false;
+let applied = { field_id: '', status: '' }; // filters of the list on screen; load-more pages with these
 
 const fieldName = (a) => (a.field_id == null ? 'Belum ditautkan' : names.get(a.field_id) ?? `Lahan #${a.field_id}`);
 const when = (a) => formatDateWib(a.finished_at || a.queued_at);
-const area = (a) => (Number.isFinite(a.total_area_ha) ? formatHa(a.total_area_ha) : 'Hanya %');
 const detail = (a) => `/app/analisis/${a.id}`;
 
 function card(a) {
   return h('article', { class: 'card', 'data-id': a.id },
     h('h2', {}, when(a)),
     h('p', {}, fieldName(a)),
-    h('p', {}, h('span', { class: a.status === 'failed' ? 'badge no' : 'badge ok' }, STATUS_LABEL[a.status] ?? a.status)),
+    h('p', {}, h('span', { class: badgeClass(a.status) }, statusText(a.status))),
     h('div', { class: 'row-actions' }, h('a', { class: 'btn sec', href: detail(a) }, 'Lihat hasil')));
 }
 
 function row(a) {
   const td = (label, ...c) => h('td', { 'data-label': label }, ...c);
   return h('tr', { 'data-id': a.id },
-    td('Tanggal', when(a)), td('Lahan', fieldName(a)), td('Sumber', SOURCE_LABEL[a.ndvi_source] ?? a.ndvi_source),
-    td('Status', STATUS_LABEL[a.status] ?? a.status), td('Rusak', formatPct(a.damaged_pct, 1, '–')), td('Luas', area(a)),
+    td('Tanggal', when(a)), td('Lahan', fieldName(a)), td('Sumber', sourceText(a.ndvi_source)),
+    td('Status', statusText(a.status)), td('Rusak', formatPct(a.damaged_pct, 1, '–')), td('Luas', areaText(a)),
     td('Aksi', h('a', { href: detail(a) }, 'Lihat'),
       a.status === 'failed' && h('button', { type: 'button', class: 'btn sec', onclick: (e) => retry(e, a.id) }, 'Coba lagi')));
 }
@@ -58,22 +59,35 @@ async function retry(e, id) {
   }
 }
 
+const emptyState = () => (applied.field_id || applied.status
+  ? stateCard({ kind: 'empty', title: 'Tidak ada analisis yang cocok dengan filter.', action: { label: 'Hapus filter', onClick: clearFilters } })
+  : stateCard({
+    kind: 'empty', title: 'Belum ada analisis', body: 'Hasil analisis foto drone akan tampil di sini.',
+    action: { label: 'Unggah Foto Drone', href: '/app/unggah' },
+  }));
+
+function clearFilters() {
+  $('field_id').value = '';
+  $('status').value = '';
+  load(false).then(() => $('field_id').focus());
+}
+
 async function load(append) {
   const mine = ++seq;
+  loading = true;
   const next = append ? page + 1 : 1;
-  const q = new URLSearchParams({ page: next, limit: LIMIT });
-  for (const k of ['field_id', 'status']) if ($(k).value) q.set(k, $(k).value);
+  if (!append) {
+    applied = { field_id: $('field_id').value, status: $('status').value };
+    $('riwayat-live').textContent = 'Memuat…';
+  }
   try {
-    const rows = await api(`/api/analyses?${q}`);
+    const rows = await api(`/api/analyses${listQuery(applied, next, LIMIT)}`);
     if (mine !== seq) return;
     const before = items.length;
     items = append ? [...items, ...rows] : rows;
     page = next;
     hasMore = rows.length === LIMIT;
-    $('riwayat-state').replaceChildren(...(items.length ? [] : [stateCard({
-      kind: 'empty', title: 'Belum ada analisis', body: 'Hasil analisis foto drone akan tampil di sini.',
-      action: { label: 'Unggah Foto Drone', href: '/app/unggah' },
-    })]));
+    $('riwayat-state').replaceChildren(...(items.length ? [] : [emptyState()]));
     render();
     $('riwayat-live').textContent = `${items.length} analisis ditampilkan.`;
     if (append && rows.length) { // keep keyboard position: first newly loaded row
@@ -90,7 +104,11 @@ async function load(append) {
       $('riwayat-state').replaceChildren(stateCard(stateForError(err)));
     }
   } finally {
-    if (mine === seq) setBusy($('more'), false);
+    if (mine === seq) {
+      loading = false;
+      $('more').removeAttribute('aria-disabled');
+      $('more').textContent = 'Muat lebih banyak';
+    }
   }
 }
 
@@ -104,7 +122,13 @@ async function main() {
     $('field_id').append(...fields.map((f) => h('option', { value: f.id }, f.name)));
   } catch { /* rows fall back to "Lahan #id"; the list itself still loads */ }
   for (const id of ['field_id', 'status']) $(id).addEventListener('change', () => load(false));
-  $('more').addEventListener('click', (e) => { setBusy(e.currentTarget, true); load(true); });
+  $('more').addEventListener('click', (e) => {
+    const btn = e.currentTarget;
+    if (loading) return; // aria-disabled keeps focus; ignore clicks while any load is in flight
+    btn.setAttribute('aria-disabled', 'true');
+    btn.textContent = 'Memuat…';
+    load(true).then(() => { if (!document.activeElement || document.activeElement === document.body) $('main').focus(); });
+  });
   await load(false);
 }
 
