@@ -835,3 +835,6 @@ def test_phone_layout_rules():
     shell = (WEB_ROOT / "css/shell.css").read_text(encoding="utf-8")
     m = re.search(r"@media \(max-width: 47\.99em\)\s*\{\s*\.top\s*\{([^}]*)\}", shell)
     assert m and "display: grid" in m[1] and "grid-template-rows: auto auto" in m[1]
+    assert ".top .mode { grid-column: 1 / 3; grid-row: 2;" in shell  # mode spans the fr track so the menu column stays narrow
+    dash = (APP_ROOT / "dasbor.html").read_text(encoding="utf-8")
+    assert re.search(r'<div class="table-wrap">\s*<table id="petak-table"', dash)

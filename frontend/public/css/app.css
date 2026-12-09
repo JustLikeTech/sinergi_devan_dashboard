@@ -90,7 +90,7 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 .filter-bar, .import-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--sp-3); }
 .action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; }
 .action-bar span { font-weight: 600; }
-.table-wrap { overflow-x: auto; }
+.table-wrap { position: relative; overflow-x: auto; } /* relative: keeps absolutely placed .visually-hidden text inside the scroller */
 #plot-table td a { font-weight: 600; }
 #plot-table input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-color: var(--c-primary); }
 #bulk-skipped ul { margin: 0; padding-left: var(--sp-5); }
