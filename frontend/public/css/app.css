@@ -70,3 +70,21 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 @media (min-width: 768px) {
   .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* Lahan & Petak */
+.map-col { display: grid; gap: var(--sp-3); align-content: start; }
+#panel { min-width: 0; display: grid; gap: var(--sp-4); align-content: start; }
+.cards-grid { display: grid; gap: var(--sp-3); }
+.field-card h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-2); }
+.field-card p { margin: 0 0 var(--sp-2); }
+.facts { display: grid; gap: var(--sp-1); margin: 0; }
+.facts > div { display: flex; justify-content: space-between; gap: var(--sp-3); }
+.facts dt { color: var(--c-muted); }
+.facts dd { margin: 0; font-weight: 600; text-align: right; }
+.filter-bar, .import-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--sp-3); }
+.action-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; }
+.action-bar span { font-weight: 600; }
+.table-wrap { overflow-x: auto; }
+#plot-table td a { font-weight: 600; }
+#plot-table input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-color: var(--c-primary); }
+#bulk-skipped ul { margin: 0; padding-left: var(--sp-5); }

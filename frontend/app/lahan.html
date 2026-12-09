@@ -12,14 +12,59 @@
 <link rel="stylesheet" href="/css/app.css">
 <script src="/js/boot.js"></script>
 <script defer src="/vendor/leaflet/leaflet.js"></script>
-<script type="module" src="/js/shell.js"></script>
+<script type="module" src="/js/pages/lahan.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Langsung ke konten utama</a>
 <div id="shell-nav"></div>
 <div class="app-col">
 <header id="shell-top"></header>
-<main id="main" tabindex="-1"></main>
+<main id="main" tabindex="-1">
+<p class="only-pro help">Sistem koordinat: WGS 84 (EPSG:4326)</p>
+<div class="map-split">
+<div class="map-col">
+<div id="peta" class="map"></div>
+<div id="tools" class="dash-actions">
+<button type="button" class="btn" id="add-lahan">Tambah Lahan</button>
+<button type="button" class="btn sec only-pro" id="add-petak">+ Petak Baru</button>
+</div>
+</div>
+<div id="panel">
+<div id="lahan-state"></div>
+<section id="detail" aria-label="Detail lahan" hidden></section>
+<div id="field-cards" class="only-amatir cards-grid"></div>
+<div id="pro-panel" class="only-pro">
+<div class="filter-bar">
+<div class="fld"><label class="f" for="f-q">Cari</label><div class="inp"><input id="f-q" type="search" maxlength="100"></div></div>
+<div class="fld"><label class="f" for="f-parent">Lahan</label><div class="inp"><select id="f-parent"><option value="">Semua lahan</option></select></div></div>
+<div class="fld"><label class="f" for="f-health">Kelas NDVI</label><div class="inp"><select id="f-health"><option value="">Semua kelas</option></select></div></div>
+<div class="fld"><label class="f" for="f-phase">Fase</label><div class="inp"><select id="f-phase"><option value="">Semua fase</option></select></div></div>
+</div>
+<div class="action-bar">
+<span id="sel-count" role="status">0 dipilih</span>
+<button type="button" class="btn sec" id="bulk-reanalyze" aria-describedby="bulk-hint">Analisis ulang</button>
+<button type="button" class="btn sec" id="bulk-compare" aria-describedby="bulk-hint">Bandingkan tren</button>
+<button type="button" class="btn sec" id="export-csv">Ekspor CSV</button>
+<button type="button" class="btn sec" id="export-geojson">Ekspor GeoJSON</button>
+</div>
+<p class="help" id="bulk-hint" role="status"></p>
+<div id="bulk-skipped" class="alert w" hidden></div>
+<div class="import-bar">
+<div class="fld"><label class="f" for="import-file">Impor batas lahan</label><input id="import-file" type="file" accept=".geojson,.json,.kml,.zip"></div>
+<div class="fld"><label class="f" for="import-parent">Masukkan ke lahan</label><div class="inp"><select id="import-parent"><option value="">Tanpa lahan induk</option></select></div></div>
+</div>
+<div id="plot-state"></div>
+<div class="table-wrap">
+<table id="plot-table" class="cards data only-pro">
+<thead><tr><th scope="col"><input type="checkbox" id="select-all" aria-label="Pilih semua"></th><th scope="col">ID</th><th scope="col">Petak</th><th scope="col">Luas (ha)</th><th scope="col">Varietas</th><th scope="col">Tanam</th><th scope="col">Fase · HST</th><th scope="col">NDVI rata-rata</th><th scope="col">Simpangan baku</th><th scope="col">% Sehat</th><th scope="col">Kelas dominan</th><th scope="col">Analisis terakhir</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<div id="plot-pager"></div>
+</div>
+</div>
+</div>
+</main>
 </div>
 </body>
 </html>

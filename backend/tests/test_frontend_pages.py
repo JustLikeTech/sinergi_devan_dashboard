@@ -398,7 +398,7 @@ def test_app_pages_have_shell_slots(file):
 
 
 def test_segera_routes():
-    for path in ("/app/lahan", "/app/unggah", "/app/analisis", "/app/kelompok"):
+    for path in ("/app/unggah", "/app/analisis", "/app/kelompok"):
         assert APP_PAGES[path] == "segera.html", path
 
 
@@ -542,3 +542,40 @@ def test_dasbor_markup():
         assert term in text, term
     hrefs = {t["attrs"].get("href") for t in p.find("a")}
     assert {"/app/unggah", "/app/lahan"} <= hrefs
+
+
+def test_lahan_markup():
+    assert APP_PAGES["/app/lahan"] == "lahan.html"
+    p = parse("app/lahan.html")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    for i in ("peta", "panel", "tools", "detail", "field-cards", "plot-table"):
+        assert i in by_id, i
+
+    def mode(t, cls):
+        return cls in (t["attrs"].get("class") or "").split() or any(cls in (a["attrs"].get("class") or "").split() for a in t["anc"])
+
+    assert mode(by_id["field-cards"], "only-amatir")
+    table = by_id["plot-table"]
+    assert table["tag"] == "table" and "cards" in table["attrs"]["class"].split() and mode(table, "only-pro")
+    ths = []
+    for t in p.find("th"):
+        if any(a is table or a["attrs"].get("id") == "plot-table" for a in t["anc"]):
+            ths.append(t)
+    assert [t["text"].strip() for t in ths[1:]] == [
+        "ID", "Petak", "Luas (ha)", "Varietas", "Tanam", "Fase · HST", "NDVI rata-rata",
+        "Simpangan baku", "% Sehat", "Kelas dominan", "Analisis terakhir"]
+    assert ths[0]["text"].strip() == ""
+    boxes = [t for t in p.find("input") if t["attrs"].get("aria-label") == "Pilih semua"]
+    assert len(boxes) == 1 and boxes[0]["attrs"]["type"] == "checkbox"
+    pro_text = [t["text"].strip() for t in p.tags if "only-pro" in (t["attrs"].get("class") or "").split()]
+    assert "Sistem koordinat: WGS 84 (EPSG:4326)" in pro_text
+    labels = {t["text"].strip() for t in p.find("label")}
+    assert {"Cari", "Lahan", "Kelas NDVI", "Fase", "Impor batas lahan"} <= labels
+    files = [t for t in p.find("input") if t["attrs"].get("type") == "file"]
+    assert [t["attrs"].get("accept") for t in files] == [".geojson,.json,.kml,.zip"]
+    buttons = {t["text"].strip(): t for t in p.find("button")}
+    for name in ("Tambah Lahan", "+ Petak Baru", "Analisis ulang", "Bandingkan tren", "Ekspor CSV", "Ekspor GeoJSON"):
+        assert name in buttons, name
+    for name in ("Tambah Lahan", "+ Petak Baru"):
+        assert any(a["attrs"].get("id") == "tools" for a in buttons[name]["anc"]), name
+    assert mode(buttons["+ Petak Baru"], "only-pro") and not mode(buttons["Tambah Lahan"], "only-pro")
