@@ -98,7 +98,7 @@ def test_worker_has_own_healthcheck():
 
 def test_db_init_keeps_passwords_off_argv():
     init = read("db-init.sh")
-    assert "\getenv owner_pw SAWAHKU_OWNER_PASSWORD" in init
+    assert r"\getenv owner_pw SAWAHKU_OWNER_PASSWORD" in init
     assert not re.search(r"-v\s+\w*pw=", init)
 
 
