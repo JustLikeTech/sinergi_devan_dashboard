@@ -14,6 +14,8 @@ Run every command in a PowerShell terminal, for example the VS Code terminal ope
 
 Passwords and connection strings live in `backend/.env`. Never commit that file or paste its contents anywhere.
 
+`ALLOWED_ORIGINS` is `[]` (same origin only). Open the site at the backend address, not through VS Code Live Server on another port: a request from another origin is refused with `bad_origin`. Only a cross-origin client needs to list its origin there.
+
 ## 1. Start everything (after a PC restart)
 
 1. Start PostgreSQL. This is safe to run when it is already running.
