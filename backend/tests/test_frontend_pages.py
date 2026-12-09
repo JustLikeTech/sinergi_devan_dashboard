@@ -704,3 +704,17 @@ def test_unggah_markup():
     assert heads == ["File", "Format", "Ukuran", "Kamera", "Waktu ambil", "Lintang", "Bujur",
                      "Ketinggian (m)", "Pitch gimbal", "GSD (cm/px)", "Status"]
     assert "Tips foto" in text and "Perkiraan waktu proses" in text
+
+
+def test_batch_markup():
+    assert APP_DYNAMIC["/app/unggah/batch/{item_id:int}"] == "batch.html"
+    p = parse("app/batch.html")
+    text = (APP_ROOT / "batch.html").read_text(encoding="utf-8")
+    assert "Foto disimpan utuh tanpa kompresi." in text
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    assert by_id["stages"]["tag"] == "ol"
+    assert "batch-summary" in by_id and "batch-files" in by_id
+    start = next(t for t in p.find("button") if t["text"].strip() == "Mulai Pemrosesan")
+    assert "hidden" in start["attrs"]
+    assert by_id["batch-live"]["attrs"]["role"] == "status"
+    assert "/js/pages/batch.js" in text

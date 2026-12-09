@@ -10,14 +10,47 @@
 <link rel="stylesheet" href="/css/shell.css">
 <link rel="stylesheet" href="/css/app.css">
 <script src="/js/boot.js"></script>
-<script type="module" src="/js/shell.js"></script>
+<script type="module" src="/js/pages/batch.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Langsung ke konten utama</a>
 <div id="shell-nav"></div>
 <div class="app-col">
 <header id="shell-top"></header>
-<main id="main" tabindex="-1"></main>
+<main id="main" tabindex="-1">
+<h1>Batch Unggah <span id="batch-code" class="only-pro"></span></h1>
+<div id="batch-state"></div>
+<div id="batch-body" hidden>
+<p id="batch-live" class="visually-hidden" role="status"></p>
+<section class="card" aria-labelledby="batch-h">
+<h2 id="batch-h" tabindex="-1">Kemajuan pemrosesan</h2>
+<div class="only-amatir"><p id="batch-progress-text"></p><progress id="batch-progress" max="1" value="0" aria-labelledby="batch-progress-text"></progress></div>
+<div class="only-pro">
+<ol class="stages" id="stages" aria-label="Tahap pemrosesan"></ol>
+<p id="batch-summary" class="help"></p>
+</div>
+<p class="help">Foto disimpan utuh tanpa kompresi.</p>
+<div id="batch-result"></div>
+<div id="batch-start" hidden>
+<p class="help" id="batch-start-note">Unggahan batch ini belum dimulai.</p>
+<button type="button" class="btn" id="start-btn" aria-describedby="batch-start-note" hidden>Mulai Pemrosesan</button>
+</div>
+<div id="batch-msg" class="alert d" tabindex="-1" hidden></div>
+</section>
+<section class="card" aria-labelledby="files-h">
+<h2 id="files-h">Foto dalam batch</h2>
+<div id="batch-files">
+<ul id="batch-cards" class="uploads only-amatir"></ul>
+<div class="table-wrap only-pro">
+<table class="cards data" id="batch-table">
+<thead><tr><th scope="col">File</th><th scope="col">Format</th><th scope="col">Ukuran</th><th scope="col">Kamera</th><th scope="col">Waktu ambil</th><th scope="col">Lintang</th><th scope="col">Bujur</th><th scope="col">Ketinggian (m)</th><th scope="col">Pitch gimbal</th><th scope="col">GSD (cm/px)</th><th scope="col">Status</th><th scope="col">Analisis</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+</section>
+</div>
+</main>
 </div>
 </body>
 </html>
