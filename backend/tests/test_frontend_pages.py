@@ -777,3 +777,18 @@ def test_kelompok_markup():
     assert "groups" in by_id
     assert "Lahan Anda dibagikan ke kelompok lewat Lahan &amp; Petak, tombol Ubah data." in text
     assert "/js/pages/kelompok.js" in text
+
+
+def test_prefs_form_posts():
+    forms = {t["attrs"].get("id"): t for t in parse("app/profil.html").find("form")}
+    assert forms["prefs-form"]["attrs"].get("method") == "post"
+
+
+def test_public_skip_link_wording():
+    files = [f for f in WEB_ROOT.rglob("*.html") if not {"lama", "vendor"} & set(f.relative_to(WEB_ROOT).parts)]
+    assert files
+    for f in files:
+        p = Page()
+        p.feed(f.read_text(encoding="utf-8"))
+        skips = [t for t in p.find("a") if t["attrs"].get("href") == "#main"]
+        assert [t["text"].strip() for t in skips] == ["Langsung ke konten utama"], f.name
