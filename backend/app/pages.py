@@ -144,11 +144,10 @@ def _app_fallback(path: str, request: Request, db: Session = Depends(get_db)):
     """Anything else under /app/ (file paths such as /app/x.html) obeys the same session rule."""
     if get_optional_user(request, db) is None:
         return RedirectResponse("/auth/login?next=" + quote(request.url.path, safe=""), status_code=303)
-    if Path(path).parts[:1] == ("admin",):  # admin files are served only through /admin/... (R93)
-        return FileResponse(WEB_ROOT / "404.html", status_code=404, media_type="text/html")
     app_dir = APP_ROOT.resolve()
     target = (app_dir / path).resolve()
-    if target.is_file() and target.is_relative_to(app_dir):
+    # admin files are served only through /admin/... (R93); the resolved path catches ../ and case variants
+    if target.is_file() and target.is_relative_to(app_dir) and not target.is_relative_to(app_dir / "admin"):
         return FileResponse(target, headers={"Cache-Control": "no-store"})
     return FileResponse(WEB_ROOT / "404.html", status_code=404, media_type="text/html")
 
