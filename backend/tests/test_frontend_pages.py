@@ -1012,6 +1012,36 @@ def test_admin_content_markup():
     assert any(s["attrs"].get("src") == "/js/pages/admin-content.js" for s in p.find("script"))
 
 
+def test_admin_reports_markup():
+    p = parse("app/admin/reports.html")
+    ids = {t["attrs"].get("id"): t for t in p.tags}
+    assert ids["report"]["tag"] == "div"
+    assert any(b["text"].strip() == "Muat ulang" for b in p.find("button"))
+    assert any("Angka gabungan, tanpa data pribadi." in t["text"] for t in p.tags)
+    assert ids["report-live"]["attrs"]["role"] == "status"
+    assert any(s["attrs"].get("src") == "/js/pages/admin-reports.js" for s in p.find("script"))
+
+
+def test_admin_audit_markup():
+    p = parse("app/admin/audit-log.html")
+    ids = {t["attrs"].get("id"): t for t in p.tags}
+    form = ids["audit-filter"]
+    assert form["tag"] == "form"
+    assert _options(p, "af-action") == ["Semua aksi"]
+    actor = ids["af-actor"]
+    assert actor["attrs"]["inputmode"] == "numeric" and form in actor["anc"]
+    labels = {t["attrs"].get("for"): t["text"].strip() for t in p.find("label")}
+    assert labels["af-actor"] == "ID pelaku"
+    assert any(form in b["anc"] and b["attrs"].get("type") == "submit" and b["text"].strip() == "Terapkan" for b in p.find("button"))
+    table = ids["audit-table"]
+    assert "cards" in table["attrs"]["class"].split()
+    src = (JS / "lib/admin-flow.js").read_text(encoding="utf-8")
+    cols = re.search(r"AUDIT_COLUMNS = \[(.*?)\]", src).group(1)
+    assert [t["text"].strip() for t in p.find("th") if table in t["anc"]] == re.findall(r"'([^']+)'", cols)
+    assert ids["audit-pager"]["tag"] == "div" and ids["audit-live"]["attrs"]["role"] == "status"
+    assert any(s["attrs"].get("src") == "/js/pages/admin-audit-log.js" for s in p.find("script"))
+
+
 def test_reset_code_not_logged():
     src = (JS / "components/user-actions.js").read_text(encoding="utf-8")
     for bad in ("console.", "sessionStorage", "localStorage", "history."):

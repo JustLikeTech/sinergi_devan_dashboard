@@ -85,3 +85,13 @@ test('adminState', () => {
   assert.deepEqual(adminState(new ApiError(403, 'forbidden', 'x')), ADMIN_FORBIDDEN);
   assert.equal(adminState(new ApiError(404, 'not_found', 'x')).kind, 'missing');
 });
+
+test('audit rincian never shows contact data or codes', () => {
+  const base = { id: 1, actor_id: 2, entity: 'user', entity_id: 3, ip: '::1', created_at: '2026-12-09T02:00:00Z' };
+  for (const action of ['contact_change', 'admin_password_reset', 'register', 'password_reset', 'login_failed']) {
+    const a = { ...base, action, details: { email: 'a@b.id', phone: '+628123456789', code: '123456', token: 'tok' } };
+    const cell = auditRow(a).cells[4];
+    assert.equal(cell, '–');
+    assert.doesNotMatch(cell, /@|\+62|123456|tok/);
+  }
+});
