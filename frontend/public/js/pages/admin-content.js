@@ -48,9 +48,16 @@ function activate(scheme) {
   });
 }
 
+// style property, not a style attribute: an attribute string is blocked by a strict style-src CSP
+function swatch(color) {
+  const el = h('span', { class: 'swatch' });
+  el.style.backgroundColor = color;
+  return el;
+}
+
 function schemeCard(s) {
   const rows = s.classes.map((c) => h('tr', {},
-    h('td', { 'data-label': 'Kelas' }, h('span', { class: 'swatch', style: `background:${c.color_hex}` }), ' ', c.label_id),
+    h('td', { 'data-label': 'Kelas' }, swatch(c.color_hex), ' ', c.label_id),
     h('td', { 'data-label': 'Rentang NDVI' }, ndviText(c)),
     h('td', { 'data-label': 'Rusak?' }, c.is_damaged ? 'Ya' : 'Tidak')));
   return h('div', { class: 'card' },
