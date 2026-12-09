@@ -398,7 +398,7 @@ def test_app_pages_have_shell_slots(file):
 
 
 def test_segera_routes():
-    for path in ("/app/dasbor", "/app/lahan", "/app/unggah", "/app/analisis", "/app/kelompok"):
+    for path in ("/app/lahan", "/app/unggah", "/app/analisis", "/app/kelompok"):
         assert APP_PAGES[path] == "segera.html", path
 
 
@@ -517,3 +517,20 @@ def test_no_manual_focus_trap():
     assert "key !== 'Tab'" not in (js / "consent.js").read_text(encoding="utf-8")
     ui = (js / "ui.js").read_text(encoding="utf-8")
     assert "showModal(" in ui and "'cancel'" in ui
+
+
+def test_dasbor_markup():
+    assert APP_PAGES["/app/dasbor"] == "dasbor.html"
+    p = parse("app/dasbor.html")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    for i in ("greeting", "stat-cards", "peta", "legend", "alerts", "feed", "class-table", "layer-switch"):
+        assert i in by_id, i
+    assert "only-pro" in by_id["layer-switch"]["attrs"]["class"].split()
+    assert any("only-pro" in (a["attrs"].get("class") or "").split() for a in by_id["class-table"]["anc"])
+    radios = [t for t in p.find("input") if t["attrs"].get("name") == "layer"]
+    assert sorted(t["attrs"]["value"] for t in radios) == ["health", "ndvi", "real"]
+    text = (APP_ROOT / "dasbor.html").read_text(encoding="utf-8")
+    for term in ("Peta Kesehatan Sawah", "Warna selalu disertai nama kelas. Ketuk petak di peta untuk melihat rinciannya."):
+        assert term in text, term
+    hrefs = {t["attrs"].get("href") for t in p.find("a")}
+    assert {"/app/unggah", "/app/lahan"} <= hrefs

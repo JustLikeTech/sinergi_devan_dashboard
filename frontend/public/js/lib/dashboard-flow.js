@@ -37,3 +37,15 @@ export function overviewCards(ov, damaged, now = Date.now()) {
     },
   ];
 }
+
+// GeoJSON [lng, lat] at any nesting depth -> Leaflet [lat, lng].
+export const toLatLng = (c) => (typeof c[0] === 'number' ? [c[1], c[0]] : c.map(toLatLng));
+
+// Legend range text from a health class; the open ends of the scale read as "≥" and "<".
+export function rangeText(c) {
+  const lo = c.ndvi_min == null ? null : Number(c.ndvi_min);
+  const hi = c.ndvi_max == null ? null : Number(c.ndvi_max);
+  if (hi == null || hi >= 1) return `≥ ${formatDecimal(lo)}`;
+  if (lo == null || lo <= -1) return `< ${formatDecimal(hi)}`;
+  return `${formatDecimal(lo)}–${formatDecimal(hi)}`;
+}

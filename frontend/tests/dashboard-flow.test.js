@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { greeting, overviewCards, classPct } from '../public/js/lib/dashboard-flow.js';
+import { greeting, overviewCards, classPct, toLatLng, rangeText } from '../public/js/lib/dashboard-flow.js';
 
 test('greeting follows the WIB hour', () => {
   assert.equal(greeting(new Date('2026-12-09T00:30:00Z')), 'Selamat pagi');
@@ -41,4 +41,14 @@ test('dashboard-flow holds no class-code literal', () => {
   const src = fs.readFileSync(new URL('../public/js/lib/dashboard-flow.js', import.meta.url), 'utf8')
     .replace(/key: '\w+'/g, ''); // card keys are not class codes
   assert.doesNotMatch(src, /sangat_sehat|kurang_sehat|non_vegetasi|['"](sehat|rusak)['"]/);
+});
+
+test('toLatLng swaps at any depth', () => {
+  assert.deepEqual(toLatLng([[[113.7, -8.1], [113.8, -8.2]]]), [[[-8.1, 113.7], [-8.2, 113.8]]]);
+});
+
+test('rangeText', () => {
+  assert.equal(rangeText({ ndvi_min: 0.6, ndvi_max: 1 }), '≥ 0,60');
+  assert.equal(rangeText({ ndvi_min: 0.4, ndvi_max: 0.6 }), '0,40–0,60');
+  assert.equal(rangeText({ ndvi_min: -1, ndvi_max: 0.2 }), '< 0,20');
 });

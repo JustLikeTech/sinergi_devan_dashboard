@@ -49,3 +49,24 @@ html[data-cursor=large] .leaflet-container.leaflet-grab { cursor: url("/img/curs
 html[data-cursor=large] .leaflet-container .leaflet-interactive { cursor: url("/img/cursor-large.svg") 2 2, pointer; }
 html[data-cursor=xlarge] .leaflet-container.leaflet-grab { cursor: url("/img/cursor-xlarge.svg") 3 3, grab; }
 html[data-cursor=xlarge] .leaflet-container .leaflet-interactive { cursor: url("/img/cursor-xlarge.svg") 3 3, pointer; }
+
+/* Dasbor */
+.greeting { margin: 0 0 var(--sp-3); font-size: 1.25rem; font-weight: 700; }
+.dash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.dash-actions .help { margin: 0; }
+#dash-body { display: grid; gap: var(--sp-4); }
+#dash-body[hidden] { display: none; }
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.stat { display: grid; gap: var(--sp-1); padding: var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r-lg); background: var(--c-surface); }
+.stat span { color: var(--c-muted); }
+.stat b { font-size: 1.5rem; line-height: 1.2; }
+.stat small { color: var(--c-muted); font-size: .875rem; }
+.alerts, .feed { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); }
+.alerts li, .feed li { padding: var(--sp-2) 0; border-bottom: 1px solid var(--c-line); }
+.layer-switch { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-3); padding: 0; border: 0; }
+.layer-switch legend { padding: 0; font-weight: 600; }
+table.data { width: 100%; border-collapse: collapse; }
+table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid var(--c-line); text-align: left; }
+@media (min-width: 768px) {
+  .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

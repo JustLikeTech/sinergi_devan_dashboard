@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dasbor · Sawahku</title>
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/shell.css">
+<link rel="stylesheet" href="/css/app.css">
+<script src="/js/boot.js"></script>
+<script defer src="/vendor/leaflet/leaflet.js"></script>
+<script type="module" src="/js/pages/dasbor.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Langsung ke konten utama</a>
+<div id="shell-nav"></div>
+<div class="app-col">
+<header id="shell-top"></header>
+<main id="main" tabindex="-1">
+<p id="greeting" class="greeting"></p>
+<div class="dash-actions">
+<a class="btn" href="/app/unggah">Unggah Foto Drone</a>
+<a class="btn sec" href="/app/lahan">Lihat Semua Lahan</a>
+<button type="button" class="btn sec" id="reload">Muat ulang</button>
+<span class="help" id="updated" role="status"></span>
+</div>
+<div id="dash-state"></div>
+<div id="dash-body" hidden>
+<div id="stat-cards" class="stats"></div>
+<section class="card" aria-labelledby="alerts-h">
+<h2 id="alerts-h">Perlu Dicek</h2>
+<ul id="alerts" class="alerts"></ul>
+</section>
+<section class="card" aria-labelledby="peta-h">
+<h2 id="peta-h">Peta Kesehatan Sawah</h2>
+<fieldset id="layer-switch" class="only-pro layer-switch">
+<legend>Lapisan peta</legend>
+<label class="chk"><input type="radio" name="layer" value="health" checked> Warna kesehatan</label>
+<label class="chk"><input type="radio" name="layer" value="ndvi"> NDVI sintetis</label>
+<label class="chk"><input type="radio" name="layer" value="real"> NDVI asli <span id="real-note"></span></label>
+</fieldset>
+<div id="peta" class="map"></div>
+<h3>Keterangan warna</h3>
+<ul id="legend" class="legend"></ul>
+<p class="help">Warna selalu disertai nama kelas. Ketuk petak di peta untuk melihat rinciannya.</p>
+</section>
+<div class="only-pro">
+<section class="card" aria-labelledby="kelas-h">
+<h2 id="kelas-h">Rincian Kelas</h2>
+<table id="class-table" class="data">
+<thead><tr><th scope="col">Kelas</th><th scope="col">Persen</th><th scope="col">Luas</th></tr></thead>
+<tbody></tbody>
+</table>
+<p id="pro-notes" class="help"></p>
+</section>
+</div>
+<section class="card" aria-labelledby="feed-h">
+<h2 id="feed-h">Unggahan terbaru</h2>
+<ul id="feed" class="feed"></ul>
+</section>
+</div>
+</main>
+</div>
+</body>
+</html>
