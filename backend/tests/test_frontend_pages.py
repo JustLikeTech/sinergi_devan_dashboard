@@ -974,6 +974,28 @@ def test_admin_users_markup():
     assert any(s["attrs"].get("src") == "/js/pages/admin-users.js" for s in p.find("script"))
 
 
+def test_admin_user_markup():
+    p = parse("app/admin/user.html")
+    ids = {t["attrs"].get("id"): t for t in p.tags}
+
+    def heading(sec):
+        return [t["text"].strip() for t in p.find("h2") if ids[sec] in t["anc"]]
+
+    def ths(tid):
+        return [t["text"].strip() for t in p.find("th") if ids[tid] in t["anc"]]
+    assert heading("account") == ["Akun"] and heading("user-fields") == ["Lahan"] and heading("user-analyses") == ["Riwayat analisis"]
+    assert all(ids[s]["tag"] == "section" for s in ("account", "user-fields", "user-analyses"))
+    assert "cards" in ids["fields-table"]["attrs"]["class"].split() and ids["user-fields"] in ids["fields-table"]["anc"]
+    assert ths("fields-table") == ["Nama lahan", "Fase", "Lokasi", "Luas", "Dibuat", "Aksi"]
+    assert "cards" in ids["analyses-table"]["attrs"]["class"].split() and ids["user-analyses"] in ids["analyses-table"]["anc"]
+    assert ths("analyses-table") == ["Tanggal", "Lahan", "Sumber", "Status", "Rusak", "Luas", "Aksi"]
+    assert ids["user-analyses"] in ids["analyses-pager"]["anc"] and ids["analyses-pager"]["tag"] == "div"
+    assert any("Tampilan ini dicatat di log audit." in t["text"] for t in p.tags)
+    assert not p.find("form") and not p.find("input")
+    assert not {b["text"].strip() for b in p.find("button")} & {"Hapus", "Ubah", "Simpan", "Unggah"}
+    assert any(s["attrs"].get("src") == "/js/pages/admin-user.js" for s in p.find("script"))
+
+
 def test_reset_code_not_logged():
     src = (JS / "components/user-actions.js").read_text(encoding="utf-8")
     for bad in ("console.", "sessionStorage", "localStorage", "history."):
