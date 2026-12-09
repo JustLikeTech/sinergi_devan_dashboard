@@ -33,7 +33,6 @@ dialog.drawer::backdrop { background: rgb(18 51 31 / .6); }
 .drawer-close { justify-content: flex-start; }
 .drawer-body .nav-out { margin-top: auto; }
 
-.segera { max-width: 40rem; }
 
 @media (min-width: 48em) { .av-name { display: inline; } }
 @media (min-width: 64em) {

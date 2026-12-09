@@ -6,7 +6,6 @@ Jalankan dari folder backend/:
 
 Lalu buka:
     http://localhost:8000/              → Beranda (frontend/public, same origin)
-    http://localhost:8000/lama/         → frontend lama
     http://localhost:8000/api/health    → cek status server + database
     http://localhost:8000/docs          → dokumentasi API (Swagger UI)
 

@@ -4,7 +4,7 @@ app/api/orthomosaic.py: orthomosaic GeoTIFFs (PostgreSQL/PostGIS)
     POST   /api/orthomosaic/upload            store the GeoTIFF unchanged, describe it, write a preview PNG
     POST   /api/orthomosaic/upload-plot       RGB (+ NDVI) mosaic -> new field from its bounds, analysis queued
     GET    /api/orthomosaic/                  own mosaics (+ georeferenced NDVI layers of own analyses)
-    GET    /api/orthomosaic/file/{filename}   legacy preview serving (until M5)
+    GET    /api/orthomosaic/{id}/preview      the preview PNG (owner, or admin with an audit row)
     GET    /api/orthomosaic/{id}/file         the GeoTIFF (owner, or admin with an audit row)
     POST   /api/orthomosaic/{id}/clip/{field_id}  queue an analysis of the mosaic masked to a field -> 202
     DELETE /api/orthomosaic/{id}              soft delete
@@ -20,7 +20,6 @@ import json
 import logging
 import math
 import os
-import re
 import uuid
 from pathlib import Path
 
@@ -37,7 +36,6 @@ from sqlalchemy.orm import Session
 
 from app.api.fields import (bounds_to_geom, coords_to_geom, field_to_out, geom_to_bounds,
                             get_owned_field)
-from app.api.images import stored_file
 from app.config import get_settings, upload_dir
 from app.db import get_db
 from app.errors import ApiError
@@ -114,8 +112,6 @@ def reverse_geocode(lat: float, lng: float) -> dict:
 KIND = {"rgb": "rgb", "ndvi": "ndvi_real"}           # old mosaic_type -> orthomosaics.kind
 MOSAIC_TYPE = {v: k for k, v in KIND.items()}
 KIND_FORM = {"rgb": "rgb", "ndvi_real": "ndvi_real", "ndvi": "ndvi_real"}  # accepted `kind` values
-# Names written into upload_dir("ortho") by the old code and by previews: ortho_<uuid>_preview.png.
-ORTHO_FILE_RE = re.compile(r"ortho_[0-9a-f]{32}(_preview\.png|\.[A-Za-z0-9]{1,5})")
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -142,15 +138,15 @@ class PlotOut(FieldOut):
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
-def _preview_url(path: str | None) -> str | None:
-    return f"/api/orthomosaic/file/{os.path.basename(path)}" if path else None
+def _preview_url(m: OrthoMosaic) -> str | None:
+    return f"/api/orthomosaic/{m.id}/preview" if m.preview_path else None
 
 
 def _to_out(m: OrthoMosaic) -> OrthoMosaicOut:
     nodata = None if m.nodata_value is None or math.isnan(m.nodata_value) else m.nodata_value
     return OrthoMosaicOut(
         id=m.id, field_id=m.field_id, name=m.original_filename, mosaic_type=MOSAIC_TYPE[m.kind], kind=m.kind,
-        preview_url=_preview_url(m.preview_path), bounds=geom_to_bounds(m.bounds), width=m.width_px,
+        preview_url=_preview_url(m), bounds=geom_to_bounds(m.bounds), width=m.width_px,
         height=m.height_px, crs_epsg=m.crs_epsg, pixel_size_m=None if m.pixel_size_m is None else float(m.pixel_size_m),
         nodata_value=nodata, created_at=m.created_at.isoformat())
 
@@ -160,8 +156,7 @@ def _analysis_to_out(a: NdviAnalysis) -> OrthoMosaicOut:
     Its id is the analysis id (the old frontend only keys layers by field_id + type)."""
     return OrthoMosaicOut(
         id=a.id, field_id=a.field_id, name=f"Analisis NDVI #{a.id}", mosaic_type="ndvi",
-        preview_url=(f"/api/analyses/{a.id}/overlay" if a.overlay_png_path.startswith("analyses/")
-                     else _preview_url(a.overlay_png_path)),
+        preview_url=f"/api/analyses/{a.id}/overlay",
         bounds=geom_to_bounds(a.overlay_bounds), width=None, height=None, created_at=a.created_at.isoformat(),
     )
 
@@ -389,20 +384,22 @@ async def upload_plot(
         raise
 
 
-@router.get("/file/{filename}")
-def serve_file(
-    filename: str,
-    current_user: User = Depends(get_current_user),
-):
-    return FileResponse(stored_file(upload_dir("ortho"), filename, ORTHO_FILE_RE))
-
-
 @router.get("/{mosaic_id}/file")
 def get_mosaic_file(mosaic_id: int, request: Request, current_user: User = Depends(get_current_user),
                     db: Session = Depends(get_db)):
     """Berkas GeoTIFF asli."""
     m = _mosaic_for(db, mosaic_id, current_user, request)
     return FileResponse(storage.resolve(m.storage_path), media_type="image/tiff", filename=m.original_filename)
+
+
+@router.get("/{mosaic_id}/preview")
+def get_mosaic_preview(mosaic_id: int, request: Request, current_user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """Pratinjau PNG ortomosaik."""
+    m = _mosaic_for(db, mosaic_id, current_user, request)
+    if not m.preview_path:
+        raise ApiError(404, "Pratinjau tidak ditemukan", "not_found")
+    return FileResponse(storage.resolve(m.preview_path), media_type="image/png")
 
 
 @router.post("/{mosaic_id}/clip/{field_id}", status_code=status.HTTP_202_ACCEPTED)

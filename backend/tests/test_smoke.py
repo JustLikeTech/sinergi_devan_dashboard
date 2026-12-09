@@ -92,19 +92,21 @@ def test_field_owner_only(client, auth, db):
 
 # ---- Fix round 1: file endpoints and admin writes ----
 
-BAD_NAMES = ["D:foo", "C:%5CWindows%5Cwin.ini", "..%2F..%2Fx", "%2e%2e", "D:download_kaggle_output.sh"]
-
-
-def test_file_endpoint_rejects_drive_relative_name(client, auth):
-    for name in BAD_NAMES:
-        assert client.get(f"/api/images/file/{name}").status_code == 404, name
-        assert client.get(f"/api/orthomosaic/file/{name}", headers=auth).status_code == 404, name
-
-
-def test_legacy_image_file_endpoint_serves_stored_files(client, tmp_path):
+def test_legacy_file_routes_removed(client, auth, db, tmp_path):
     name = "0123456789abcdef0123456789abcdef.jpg"  # pre-M3 rows keep bare filenames at the upload root
     (tmp_path / name).write_bytes(b"\xff\xd8\xff")
-    assert client.get(f"/api/images/file/{name}").status_code == 200
+    assert client.get(f"/api/images/file/{name}").status_code == 404
+    ortho = "ortho_0123456789abcdef0123456789abcdef_preview.png"
+    assert client.get(f"/api/orthomosaic/file/{ortho}", headers=auth).status_code == 404
+    from app.api.images import image_to_out
+    from app.models import Image, User
+
+    uid = db.scalar(select(User.id).where(User.username == "petani1"))
+    img = Image(uploader_id=uid, original_filename="a.jpg", storage_path=name, mime_type="image/jpeg", sha256="0" * 64, size_bytes=3, metadata_status="stripped")
+    db.add(img)
+    db.commit()
+    assert image_to_out(img, db).image_url == f"/api/images/{img.id}/file"
+    assert client.get(f"/api/images/{img.id}/file", headers=auth).status_code == 200
 
 
 @pytest.fixture

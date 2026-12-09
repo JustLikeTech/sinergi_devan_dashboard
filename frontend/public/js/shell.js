@@ -152,7 +152,6 @@ function buildTop(active) {
   top.append(toggle, h('h1', {}, title), modeGroup(),
     h('a', { id: 'shell-avatar', class: 'av', href: '/app/profil', 'aria-label': 'Profil & Pengaturan' }, icon('user')));
   if (title) document.title = `${title} · Sawahku`;
-  for (const el of document.querySelectorAll('[data-segera-label]')) el.textContent = label || 'ini';
   buildDrawer(active, toggle);
 }
 

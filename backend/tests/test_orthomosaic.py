@@ -182,6 +182,18 @@ def test_list_and_preview_served(client, auth, other, tmp_path):
     assert client.get("/api/orthomosaic/", headers=other).json() == []
 
 
+def test_preview_owner_only(client, auth, other, admin, db, tmp_path):
+    m = upload(client, auth, make_tif(tmp_path)).json()
+    url = f"/api/orthomosaic/{m['id']}/preview"
+    assert m["preview_url"] == url
+    r = client.get(url, headers=auth)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert client.get(url, headers=other).status_code == 403
+    assert client.get(url, headers=admin).status_code == 200
+    assert db.scalar(select(func.count()).select_from(AuditLog).where(
+        AuditLog.action == "admin_view", AuditLog.entity == "orthomosaic", AuditLog.entity_id == m["id"])) == 1
+
+
 def test_preview_is_decimated(client, auth, tmp_path, monkeypatch):
     from app.api import orthomosaic
 

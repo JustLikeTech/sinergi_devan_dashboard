@@ -15,7 +15,7 @@ const noDomHtml = {
 };
 
 export default [
-  { ignores: ['public/vendor/**', 'public/lama/**', 'node_modules/**'] },
+  { ignores: ['public/vendor/**', 'node_modules/**'] },
   {
     files: ['**/*.js'],
     rules: {

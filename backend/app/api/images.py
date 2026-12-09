@@ -7,7 +7,6 @@ app/api/images.py: upload and manage drone JPEGs (PostgreSQL/PostGIS)
     GET    /api/images/{id}/file     the original JPEG (owner, or admin with an audit row)
     PATCH  /api/images/{id}          link to an own field or unlink
     DELETE /api/images/{id}          soft delete
-    GET    /api/images/file/{name}   legacy file serving (until M5)
 
 Upload never runs inference and never creates a field; analyses start only from /api/analyses.
 The same file from the same user (sha256) returns the existing image with 200.
@@ -17,7 +16,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
@@ -29,7 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.fields import _num, get_owned_field
-from app.config import get_settings, upload_dir
+from app.config import get_settings
 from app.db import get_db
 from app.errors import ApiError
 from app.models import Field, Image, UploadBatch, User
@@ -69,8 +67,7 @@ def image_to_out(img: Image, db: Session) -> ImageOut:
     stored_filename = os.path.basename(img.storage_path)
     field = db.get(Field, img.field_id) if img.field_id else None
     gps = to_shape(img.gps_point) if img.gps_point is not None else None
-    # Rows from before M3 are bare filenames served by the legacy route.
-    url = f"/api/images/file/{stored_filename}" if "/" not in img.storage_path else f"/api/images/{img.id}/file"
+    url = f"/api/images/{img.id}/file"
     return ImageOut(
         id=img.id, user_id=img.uploader_id, field_id=img.field_id,
         original_filename=img.original_filename, stored_filename=stored_filename, file_size=img.size_bytes,
@@ -188,35 +185,6 @@ def list_images(
     if field_id is not None:
         q = q.where(Image.field_id == field_id)
     return [image_to_out(img, db) for img in db.scalars(q)]
-
-
-# Names this code writes into upload_dir(): <uuid>.jpg, <uuid>_ndvi.png, <uuid>_ndvi_stats.json,
-# <uuid>_cyclegan_ndvi(.png|_stats.json), <uuid>_synthetic_ndvi.png.
-IMAGE_FILE_RE = re.compile(r"[0-9a-f]{32}(\.jpe?g|(_synthetic|_cyclegan)?_ndvi(\.png|_stats\.json))")
-
-
-def stored_file(base, filename: str, pattern: re.Pattern) -> str:
-    """Path of a file this app generated directly inside `base`, else 404.
-    Allow-list plus resolve(): blocks '..', separators and Windows drive-relative names (D:foo)."""
-    base = base.resolve()
-    path = (base / filename).resolve()
-    if not pattern.fullmatch(filename) or path.parent != base or not path.is_file():
-        raise ApiError(404, "File tidak ditemukan", "not_found")
-    return str(path)
-
-
-@router.get("/file/{filename}")
-def serve_image(filename: str):
-    """
-    Serve image file langsung dari folder upload.
-    Header CORS eksplisit diperlukan agar canvas.toDataURL() tidak diblokir
-    (canvas menjadi 'tainted' jika gambar dimuat cross-origin tanpa CORS).
-    """
-    file_path = stored_file(upload_dir(), filename, IMAGE_FILE_RE)
-    return FileResponse(file_path, headers={
-        "Access-Control-Allow-Origin": "*",
-        "Cross-Origin-Resource-Policy": "cross-origin",
-    })
 
 
 @router.get("/{image_id}", response_model=ImageOut)

@@ -83,15 +83,15 @@ def test_app_page_with_session(client, db, user):
 
 
 def test_app_file_paths_need_session(client, user):
-    for path in ("/app/segera.html", "/app/", "/app/x/y", "/app/%2e%2e/index.html"):
+    for path in ("/app/dasbor.html", "/app/", "/app/x/y", "/app/%2e%2e/index.html"):
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?next="), path
     # variants that reach the static mount instead of the guarded route must not find the page
-    for path in ("/APP/segera.html", "/app%5csegera.html", r"/app\segera.html", "/lama/%2e%2e/app/segera.html"):
+    for path in ("/APP/dasbor.html", "/app%5cdasbor.html", r"/app\dasbor.html", "/css/%2e%2e/app/dasbor.html"):
         r = client.get(path, follow_redirects=False)
         assert r.status_code in (303, 404) and '<main id="main"></main>' not in r.text, path
     client.cookies.set(SESSION_COOKIE, create_session_token(user))
-    r = client.get("/app/segera.html")
+    r = client.get("/app/dasbor.html")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert client.get("/app/nada.html").status_code == 404
     assert client.get("/app/%2e%2e/index.html").status_code == 404
@@ -119,10 +119,10 @@ def test_native_post_goes_back_to_page(client, user):
     assert r.status_code == 303 and r.headers["location"] == "/auth/login"
     r = client.post("/app/profil", data={"full_name": "x"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=%2Fapp%2Fprofil"
-    r = client.post("/app/segera.html", follow_redirects=False)
+    r = client.post("/app/dasbor.html", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/auth/login?next=")
     client.cookies.set(SESSION_COOKIE, create_session_token(user))
-    for path in ("/app/profil", "/app/dasbor", "/app/segera.html"):
+    for path in ("/app/profil", "/app/dasbor", "/app/dasbor.html"):
         r = client.post(path, data={"a": "b"}, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == path, path
 
@@ -138,10 +138,9 @@ def test_unknown_path_404_page(client):
     assert r.status_code == 404 and "Halaman tidak ditemukan" in r.text
 
 
-def test_legacy_frontend_moved(client):
-    r = client.get("/lama/")
-    assert r.status_code == 200 and "app.js" in r.text
-    assert client.get("/lama/app.js").status_code == 200
+def test_legacy_frontend_removed(client):
+    assert client.get("/lama/").status_code == 404
+    assert client.get("/lama/app.js").status_code == 404
 
 
 def test_tooling_not_served(client):
@@ -175,7 +174,7 @@ def test_local_assets_exist(file):
 
 @pytest.mark.parametrize("file", ALL_FILES)
 def test_page_links_resolve(file):
-    known = set(PAGES) | set(APP_PAGES) | set(REDIRECTS) | {"/lama/", "/api/me/export"}
+    known = set(PAGES) | set(APP_PAGES) | set(REDIRECTS) | {"/api/me/export"}
     for t in parse(file).tags:
         ref = t["attrs"].get("href") or ""
         if not ref.startswith("/") or ref.startswith("//"):
@@ -397,13 +396,9 @@ def test_app_pages_have_shell_slots(file):
     assert any(t["attrs"].get("href") == "/css/shell.css" for t in p.find("link"))
 
 
-def test_segera_routes():
+def test_no_segera_page():
+    assert not (APP_ROOT / "segera.html").exists()
     assert "segera.html" not in APP_PAGES.values()
-
-
-def test_segera_links_lama():
-    text = (APP_ROOT / "segera.html").read_text(encoding="utf-8")
-    assert 'href="/lama/"' in text and "sedang dibangun" in text
 
 
 def test_profil_route():
@@ -495,7 +490,7 @@ def test_map_pages_load_leaflet(file):
     assert leaflet < first_module
 
 
-@pytest.mark.parametrize("file", [f for f in APP_FILES if f not in ("app/profil.html", "app/segera.html")])
+@pytest.mark.parametrize("file", [f for f in APP_FILES if f != "app/profil.html"])
 def test_app_css_linked(file):
     hrefs = [t["attrs"].get("href") for t in parse(file).find("link")]
     assert "/css/app.css" in hrefs and hrefs.index("/css/app.css") > hrefs.index("/css/shell.css")

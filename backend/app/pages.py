@@ -2,7 +2,7 @@
 
 Each row is one URL -> one file. `/app/*` pages need a valid session cookie; without one the
 browser is sent (303) to the login page with `next` set. Anything else falls through to the
-StaticFiles mount in main.py (assets, /lama/, 404.html).
+StaticFiles mount in main.py (assets, 404.html).
 """
 
 from pathlib import Path
@@ -117,7 +117,7 @@ for _path, _target in REDIRECTS.items():
 
 
 def _app_fallback(path: str, request: Request, db: Session = Depends(get_db)):
-    """Anything else under /app/ (file paths such as /app/segera.html) obeys the same session rule."""
+    """Anything else under /app/ (file paths such as /app/x.html) obeys the same session rule."""
     if get_optional_user(request, db) is None:
         return RedirectResponse("/auth/login?next=" + quote(request.url.path, safe=""), status_code=303)
     app_dir = APP_ROOT.resolve()
