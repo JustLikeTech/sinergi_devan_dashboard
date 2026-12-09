@@ -3,10 +3,12 @@ import { api } from '../lib/api.js';
 import { h, toast, stateCard, openDialog, setBusy, apiErrorText } from '../lib/ui.js';
 import { stateForError, canEdit } from '../lib/view-state.js';
 import { setBreadcrumb } from '../shell.js';
-import { cssVar, overlay } from '../components/map.js';
+import { cssVar, overlay, hotspotRect } from '../components/map.js';
 import { lineChart } from '../components/chart.js';
 import { ringProblem, approxAreaHa } from '../lib/geo.js';
-import { formatDecimal } from '../lib/format.js';
+import { formatDecimal, formatDateWib } from '../lib/format.js';
+import { SOURCE_LABEL, damagedCodes } from '../lib/labels.js';
+import { compareRows, driftRows, isDone } from '../lib/analysis-flow.js';
 import { infoRows, latestModel, classRows, zoneText, trendModel } from '../lib/detail-flow.js';
 import { openFieldDialog } from './lahan-edit.js';
 
@@ -16,7 +18,7 @@ const isPro = () => document.documentElement.dataset.mode === 'professional';
 const LIST_TITLE = 'Lahan & Petak · Sawahku';
 
 // id: the open field; zoneDraw: the active drawing while the zone form is open.
-const cur = { id: null, seq: 0, ctx: null, field: null, zones: null, points: null, layer: null, zoneLayer: null, zoneDraw: null, zoneActive: false, bound: false };
+const cur = { id: null, seq: 0, ctx: null, field: null, zones: null, points: null, layer: null, zoneLayer: null, zoneDraw: null, zoneActive: false, bound: false, runs: null, damagedColor: null, driftLayer: null };
 
 const swatch = (color) => {
   const el = h('span', { class: 'swatch', 'aria-hidden': 'true' });
@@ -230,6 +232,112 @@ async function saveZone(e) {
   focusZones();
 }
 
+// ---- compare and drift (Profesional) ----
+
+const dateOf = (a) => formatDateWib(a.finished_at ?? a.queued_at);
+const optText = (a) => `${dateOf(a)} · ${SOURCE_LABEL[a.ndvi_source] ?? a.ndvi_source}`;
+
+const table = (head, rows) => h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
+  h('thead', {}, h('tr', {}, head.map((c) => h('th', { scope: 'col' }, c)))),
+  h('tbody', {}, rows.map((r) => h('tr', {}, h('th', { scope: 'row' }, r.label), h('td', {}, r.a), h('td', {}, r.b), h('td', {}, r.delta))))));
+
+const pick = (id, label, runs, value) => h('div', { class: 'fld' }, h('label', { class: 'f', for: id }, label),
+  h('div', { class: 'inp' }, h('select', { id }, runs.map((a) => h('option', { value: a.id, selected: a.id === value }, optText(a))))));
+
+// Both sections share one run list: done analyses, newest first.
+function renderPickers() {
+  const runs = cur.runs;
+  const compare = body('detail-compare');
+  const drift = body('detail-drift');
+  if (!runs) return;
+  if (runs.length < 2) {
+    const msg = note('Butuh minimal dua analisis selesai untuk membandingkan.');
+    compare.replaceChildren(msg);
+    drift.replaceChildren(note('Butuh minimal dua analisis selesai untuk melihat perubahan.'));
+    return;
+  }
+  const form = (kind, la, lb, btn, run) => h('form', { class: 'pick-form', novalidate: true, onsubmit: run },
+    pick(`${kind}-a`, la, runs, runs[1].id), pick(`${kind}-b`, lb, runs, runs[0].id),
+    h('button', { type: 'submit', class: 'btn sec' }, btn), h('div', { 'data-out': true, 'aria-live': 'polite' }));
+  compare.replaceChildren(form('cmp', 'Analisis A', 'Analisis B', 'Bandingkan', runCompare));
+  drift.replaceChildren(form('drf', 'Dari', 'Ke', 'Hitung perubahan', runDrift));
+}
+
+async function loadRuns(id, seq) {
+  try {
+    const r = await api(`/api/fields/${id}/analyses?limit=100`);
+    if (seq !== cur.seq) return;
+    cur.runs = r.items.filter((a) => isDone(a.status) && a.status !== 'failed');
+    renderPickers();
+  } catch (err) {
+    if (seq !== cur.seq) return;
+    for (const s of ['detail-compare', 'detail-drift']) body(s).replaceChildren(note(apiErrorText(err), true));
+  }
+}
+
+const alertBox = (kind, text) => h('div', { class: `alert ${kind}`, role: kind === 'd' ? 'alert' : 'status' }, h('p', {}, text));
+
+// Runs one request for a form and renders into its [data-out]; stale if the field changed meanwhile.
+async function runPick(e, path, render, infoCodes = []) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const btn = form.querySelector('[type=submit]');
+  const out = form.querySelector('[data-out]');
+  const [a, b] = [...form.querySelectorAll('select')].map((s) => s.value);
+  const { id, seq } = cur;
+  if (a === b) { out.replaceChildren(alertBox('i', 'Pilih dua analisis yang berbeda.')); return; }
+  setBusy(btn, true);
+  out.replaceChildren(note('Memuat…'));
+  let res;
+  try {
+    res = await api(`/api/fields/${id}/${path(a, b)}`);
+  } catch (err) {
+    setBusy(btn, false);
+    if (seq !== cur.seq) return;
+    out.replaceChildren(alertBox(infoCodes.includes(err.code) ? 'i' : 'd', apiErrorText(err)));
+    return;
+  }
+  setBusy(btn, false);
+  if (seq !== cur.seq) return;
+  out.replaceChildren(...(await render(res)).filter(Boolean));
+  out.querySelector('[data-result]')?.focus();
+}
+
+const runCompare = (e) => runPick(e, (a, b) => `compare?a=${a}&b=${b}`, (res) => [
+  res.schemes_differ && alertBox('i', 'Kedua analisis memakai skema kelas berbeda; kelas yang tidak ada di salah satunya ditandai –.'),
+  h('div', { 'data-result': true, tabindex: '-1' }, table(['Kelas', 'A', 'B', 'Selisih (poin)'], compareRows(res)))]);
+
+async function damagedColor() {
+  if (cur.damagedColor == null) {
+    const { classes } = await api('/api/health-classes');
+    const code = damagedCodes({ classes })[0];
+    cur.damagedColor = classes.find((c) => c.code === code)?.color_hex ?? '';
+  }
+  return cur.damagedColor;
+}
+
+function clearDrift() {
+  cur.driftLayer?.remove();
+  cur.driftLayer = null;
+}
+
+const hotspotText = (hs, i) => `Titik ${i + 1}: Memburuk ${formatDecimal(hs.avg_change, 2)} · ${hs.pixels} piksel${hs.bounds ? '' : ' (tidak ditandai di peta, foto belum bergeoreferensi)'}`;
+
+const runDrift = (e) => runPick(e, (a, b) => `drift?from=${a}&to=${b}`, async (d) => {
+  clearDrift();
+  let color = '';
+  try { color = await damagedColor(); } catch { /* hotspots are still listed */ }
+  if (cur.layer && color) {
+    cur.driftLayer = L.featureGroup(d.hotspots.filter((hs) => hs.bounds).map((hs) => hotspotRect(hs.bounds, { color, label: `Memburuk ${formatDecimal(hs.avg_change, 2)}` }))).addTo(cur.layer);
+  }
+  return [
+    d.warning && alertBox('w', d.warning),
+    h('div', { 'data-result': true, tabindex: '-1' }, h('p', {}, d.summary),
+      h('p', {}, `Memburuk ${formatDecimal(d.degraded_pct, 1)}% · Membaik ${formatDecimal(d.improved_pct, 1)}%`)),
+    table(['Kelas', 'Dari', 'Ke', 'Selisih (poin)'], driftRows(d)),
+    d.hotspots.length ? h('ul', { class: 'zone-rows' }, d.hotspots.map((hs, i) => h('li', {}, hotspotText(hs, i)))) : note('Tidak ada titik perubahan yang menonjol.')];
+}, ['drift_needs_two']);
+
 // ---- trend ----
 
 async function loadTrend(id, seq) {
@@ -264,6 +372,7 @@ function bindOnce() {
 function clearMap() {
   cur.layer?.remove();
   cur.layer = null;
+  cur.driftLayer = null;
   cur.zoneLayer = null;
 }
 
@@ -275,6 +384,9 @@ export async function openDetail(id, ctx, { focus = true } = {}) {
   if (cur.id !== id) {
     cur.zones = null;
     cur.points = null;
+    cur.runs = null;
+    body('detail-compare').replaceChildren(note('Memuat analisis…'));
+    body('detail-drift').replaceChildren(note('Memuat analisis…'));
     body('detail-zones').replaceChildren(note('Memuat zona…'));
     body('detail-trend').replaceChildren(note('Memuat tren…'));
   }
@@ -314,7 +426,7 @@ export async function openDetail(id, ctx, { focus = true } = {}) {
   outline(f);
   drawZones();
   if (focus) $('detail-title').focus();
-  await Promise.all([loadOverlay(f, seq), loadZones(id, seq), loadTrend(id, seq)]);
+  await Promise.all([loadOverlay(f, seq), loadZones(id, seq), loadTrend(id, seq), loadRuns(id, seq)]);
 }
 
 // Re-render after the field lists were reloaded (an edit, a new petak, a delete).

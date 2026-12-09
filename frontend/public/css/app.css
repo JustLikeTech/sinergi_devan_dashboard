@@ -127,3 +127,7 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 .check-row { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0; }
 .check-row input { width: 1.5rem; height: 1.5rem; accent-color: var(--c-primary); }
 #zone-form { margin-top: var(--sp-3); }
+
+.pick-form { display: grid; gap: var(--sp-2); }
+.pick-form [data-out] { display: grid; gap: var(--sp-2); }
+.pick-form [data-result]:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
