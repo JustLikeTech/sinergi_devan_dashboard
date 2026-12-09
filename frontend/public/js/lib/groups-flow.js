@@ -9,7 +9,9 @@ export function groupActions(group, meId) {
 }
 
 // Client-side duplicate check; the server stays authoritative (it answers already_member).
+// Usernames are stored lowercase and the server matches exactly, so input is normalised before use.
+export const normalizeUsername = (s) => s.trim().toLowerCase();
 export const isMember = (group, username) => {
-  const u = username.trim().toLowerCase();
-  return group.members.some((m) => m.username.toLowerCase() === u);
+  const u = normalizeUsername(username);
+  return group.members.some((m) => m.username === u);
 };

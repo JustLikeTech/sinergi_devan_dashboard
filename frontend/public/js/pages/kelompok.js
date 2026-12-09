@@ -5,7 +5,7 @@ import { h, toast, stateCard, openDialog, showApiError, showFieldErrors, clearFi
 import { stateForError } from '../lib/view-state.js';
 import { GROUP_ROLE_LABEL } from '../lib/labels.js';
 import { formatDateOnly, formatDateWib, formatHa, formatPct } from '../lib/format.js';
-import { groupActions, isMember } from '../lib/groups-flow.js';
+import { groupActions, isMember, normalizeUsername } from '../lib/groups-flow.js';
 
 const $ = (id) => document.getElementById(id);
 const NONE = '–';
@@ -98,20 +98,21 @@ async function load() {
   try {
     const [groups, hc] = await Promise.all([api('/api/groups/mine'), api('/api/health-classes')]);
     const sums = await Promise.allSettled(groups.map((g) => api(`/api/dashboard/group/${g.id}`)));
-    if (mine !== seq) return;
+    if (mine !== seq) return false;
     classes = hc.classes;
     $('groups-state').replaceChildren(...(groups.length ? [] : [stateCard({
       kind: 'empty', title: 'Anda belum bergabung dengan kelompok tani',
       body: `Buat kelompok baru, atau minta ketua kelompok menambahkan nama pengguna Anda: ${me.username}.`,
     })]));
     $('groups').replaceChildren(...groups.map((g, i) => groupSection(g, sums[i].status === 'fulfilled' ? sums[i].value : { error: sums[i].reason })));
-    $('create-group').closest('section').hidden = readOnly();
     loaded = true;
     $('groups-live').textContent = `${groups.length} kelompok ditampilkan.`;
+    return true;
   } catch (err) {
-    if (mine !== seq) return;
+    if (mine !== seq) return false;
     if (loaded) toast(apiErrorText(err), 'd');
     else $('groups-state').replaceChildren(stateCard(stateForError(err)));
+    return false;
   }
 }
 
@@ -123,7 +124,7 @@ async function addMember(e, g) {
   e.preventDefault();
   const form = e.currentTarget;
   const input = form.elements.username;
-  const username = input.value.trim();
+  const username = normalizeUsername(input.value);
   const fail = (detail) => showFieldErrors(form, [{ field: 'username', detail }]);
   if (busy.has(form)) return;
   if (!username) return fail('Isi nama pengguna.');
@@ -134,9 +135,9 @@ async function addMember(e, g) {
   btn.setAttribute('aria-disabled', 'true');
   try {
     await api(`/api/groups/${g.id}/members`, { method: 'POST', json: { username, group_role: form.elements.group_role.value } });
+    const ok = await load();
     busy.delete(form);
-    await load();
-    toast('Anggota ditambahkan.');
+    if (ok) toast('Anggota ditambahkan.');
     document.querySelector(`[data-group="${g.id}"] input[name=username]`)?.focus();
   } catch (err) {
     busy.delete(form);
@@ -200,9 +201,9 @@ async function createGroup(e) {
     const body = { name, regency: form.elements.regency.value.trim() || null, village: form.elements.village.value.trim() || null };
     const g = await api('/api/groups', { method: 'POST', json: body });
     form.reset();
+    const ok = await load();
     busy.delete(form);
-    await load();
-    toast('Kelompok dibuat. Anda menjadi ketua.');
+    if (ok) toast('Kelompok dibuat. Anda menjadi ketua.');
     focusGroup(g.id);
   } catch (err) {
     busy.delete(form);
@@ -215,6 +216,7 @@ async function createGroup(e) {
 async function main() {
   setBreadcrumb([{ label: 'Dasbor', href: '/app/dasbor' }, { label: 'Kelompok Tani' }]);
   me = await ready;
+  $('create-group').closest('section').hidden = readOnly();
   $('create-group').addEventListener('submit', createGroup);
   await load();
 }

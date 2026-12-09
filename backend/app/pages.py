@@ -30,7 +30,7 @@ PAGES: dict[str, str] = {
     "/auth/forgot-password": "auth/forgot-password.html",
     "/auth/reset-password": "auth/reset-password.html",
 }
-APP_PAGES: dict[str, str] = {  # relative to APP_ROOT; M5b screens share the "Segera hadir" page (R37)
+APP_PAGES: dict[str, str] = {  # relative to APP_ROOT
     "/app/dasbor": "dasbor.html",
     "/app/lahan": "lahan.html",
     "/app/unggah": "unggah.html",
