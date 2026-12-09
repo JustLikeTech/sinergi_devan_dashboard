@@ -137,6 +137,7 @@ async function addMember(e, g) {
     await api(`/api/groups/${g.id}/members`, { method: 'POST', json: { username, group_role: form.elements.group_role.value } });
     const ok = await load();
     busy.delete(form);
+    btn.removeAttribute('aria-disabled'); // load() failed: the old form stays on screen
     if (ok) toast('Anggota ditambahkan.');
     document.querySelector(`[data-group="${g.id}"] input[name=username]`)?.focus();
   } catch (err) {

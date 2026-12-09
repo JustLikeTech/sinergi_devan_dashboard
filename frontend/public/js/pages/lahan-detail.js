@@ -1,7 +1,7 @@
 // Lahan detail panel (inside #detail): info, latest result, children, zones and trend.
 import { api } from '../lib/api.js';
 import { h, toast, stateCard, openDialog, setBusy, isBusy, apiErrorText } from '../lib/ui.js';
-import { stateForError, canEdit } from '../lib/view-state.js';
+import { stateForError, canEdit, failText } from '../lib/view-state.js';
 import { setBreadcrumb } from '../shell.js';
 import { cssVar, overlay, hotspotRect } from '../components/map.js';
 import { lineChart } from '../components/chart.js';
@@ -18,7 +18,7 @@ const isPro = () => document.documentElement.dataset.mode === 'professional';
 const LIST_TITLE = 'Lahan & Petak · Sawahku';
 
 // id: the open field; zoneDraw: the active drawing while the zone form is open.
-const cur = { id: null, seq: 0, ctx: null, field: null, zones: null, points: null, layer: null, zoneLayer: null, zoneDraw: null, zoneActive: false, bound: false, runs: null, damagedColor: null, driftLayer: null };
+const cur = { id: null, seq: 0, ctx: null, field: null, zones: null, points: null, layer: null, zoneLayer: null, zoneDraw: null, zoneActive: false, bound: false, runs: null, runsSeq: null, damagedColor: null, driftLayer: null };
 
 const swatch = (color) => {
   const el = h('span', { class: 'swatch', 'aria-hidden': 'true' });
@@ -134,7 +134,7 @@ async function loadZones(id, seq) {
     renderZones();
     drawZones();
   } catch (err) {
-    if (seq === cur.seq) body('detail-zones').replaceChildren(note(apiErrorText(err), true));
+    if (seq === cur.seq) body('detail-zones').replaceChildren(note(failText(err), true));
   }
 }
 
@@ -265,7 +265,8 @@ function renderPickers() {
 }
 
 async function loadRuns(id, seq) {
-  if (!isPro()) return;
+  if (!isPro() || cur.runsSeq === seq) return; // a load for this open is already in flight (mode toggles call again)
+  cur.runsSeq = seq;
   try {
     const r = await api(`/api/fields/${id}/analyses?limit=100`);
     if (seq !== cur.seq) return;
@@ -273,7 +274,9 @@ async function loadRuns(id, seq) {
     renderPickers();
   } catch (err) {
     if (seq !== cur.seq) return;
-    for (const s of ['detail-compare', 'detail-drift']) body(s).replaceChildren(note(apiErrorText(err), true));
+    for (const s of ['detail-compare', 'detail-drift']) body(s).replaceChildren(note(failText(err), true));
+  } finally {
+    if (cur.runsSeq === seq) cur.runsSeq = null;
   }
 }
 
@@ -311,7 +314,7 @@ async function runPick(e, path, render, infoCodes = []) {
     nodes = seq === cur.seq ? await render(res, seq) : null;
   } catch (err) {
     done();
-    if (seq === cur.seq) show(alertBox(infoCodes.includes(err.code) ? 'i' : 'd', apiErrorText(err)));
+    if (seq === cur.seq) show(alertBox(infoCodes.includes(err.code) ? 'i' : 'd', failText(err)));
     return;
   }
   done();
@@ -362,7 +365,7 @@ async function loadTrend(id, seq) {
     cur.points = r.points;
     renderTrend();
   } catch (err) {
-    if (seq === cur.seq) body('detail-trend').replaceChildren(note(apiErrorText(err), true));
+    if (seq === cur.seq) body('detail-trend').replaceChildren(note(failText(err), true));
   }
 }
 

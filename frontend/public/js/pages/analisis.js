@@ -103,6 +103,7 @@ async function load(append) {
       hasMore = false;
       render();
       $('riwayat-state').replaceChildren(stateCard(stateForError(err)));
+      $('riwayat-live').textContent = 'Gagal memuat analisis.'; // not "Memuat…" forever
     }
   } finally {
     if (mine === seq) {

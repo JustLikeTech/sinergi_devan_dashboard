@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyFiles, canStart, stageIndex, estimateText, settingsPayload } from '../public/js/lib/upload-flow.js';
+import { failNote, classifyFiles, canStart, stageIndex, estimateText, settingsPayload } from '../public/js/lib/upload-flow.js';
 
 const MB = 1048576;
 const jpg = (name = 'a.jpg', size = 5e6, type = 'image/jpeg') => ({ name, size, type });
@@ -67,4 +67,11 @@ test('settingsPayload: numbers, and thresholds only when changed on the active s
     user_thresholds: { sangat_sehat: 0.6, sehat: 0.45, kurang_sehat: 0.2, rusak: 0 } });
   assert.equal(settingsPayload(vals('0.45'), false, D).user_thresholds, null);
   assert.equal(settingsPayload(vals('0.4'), true, D).user_thresholds, null);
+});
+
+test('failNote names the first failed row and clears when none is left', () => {
+  const rows = [{ state: 'done', file: { name: 'a.jpg' } }, { state: 'failed', file: { name: 'b.jpg' }, detail: 'Terlalu besar' }];
+  assert.equal(failNote(rows), 'Gagal mengunggah b.jpg: Terlalu besar');
+  assert.equal(failNote(rows.slice(0, 1)), '');
+  assert.equal(failNote([]), '');
 });

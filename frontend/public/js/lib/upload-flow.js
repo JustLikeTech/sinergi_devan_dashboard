@@ -5,6 +5,12 @@ export const MAX_FILES = 50;
 const SECONDS_PER_FILE = 40; // mirrors backend batches.SECONDS_PER_FILE
 const STAGE_INDEX = { unggah: 0, validasi: 1, inferensi: 2, klasifikasi: 3, selesai: 5 };
 
+// The failure note while any row is still failed (the first one); '' once none is.
+export function failNote(rows) {
+  const r = rows.find((x) => x.state === 'failed');
+  return r ? `Gagal mengunggah ${r.file.name}: ${r.detail}` : '';
+}
+
 const kindOf = (name) => {
   const ext = /\.([^.]+)$/.exec(name || '')?.[1].toLowerCase();
   return ext === 'jpg' || ext === 'jpeg' ? 'jpeg' : ext === 'tif' || ext === 'tiff' ? 'tiff' : null;

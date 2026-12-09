@@ -5,7 +5,7 @@ import { uploadFile } from '../lib/upload.js';
 import { h, stateCard, showAlert, confirmLeave, apiErrorText } from '../lib/ui.js';
 import { stateForError } from '../lib/view-state.js';
 import { formatBytes } from '../lib/format.js';
-import { classifyFiles, canStart, stageIndex, estimateText, estimateSeconds, settingsPayload } from '../lib/upload-flow.js';
+import { failNote, classifyFiles, canStart, stageIndex, estimateText, estimateSeconds, settingsPayload } from '../lib/upload-flow.js';
 import { checkBounds, thresholdInputs } from '../lib/thresholds.js';
 import { renderCheckRow } from '../components/check-table.js';
 import { renderStages } from '../components/stages.js';
@@ -208,6 +208,7 @@ async function removeRow(row) {
   const i = rows.indexOf(row);
   if (i < 0) return;
   rows.splice(i, 1);
+  S.note = failNote(rows); // a removed failed row takes its note along; another failed row keeps its own
   row.li.remove();
   row.tr?.remove();
   S.estimate = null;
@@ -218,8 +219,8 @@ async function removeRow(row) {
 }
 
 function retryRow(row) {
-  S.note = '';
   row.state = 'waiting';
+  S.note = failNote(S.rows);
   updateRow(row);
   row.status.focus();
   refresh();
@@ -265,7 +266,7 @@ async function uploadRow(row) {
     const out = await row.up.promise;
     if (row.removed) { api(`/api/batches/${batch.id}/files/${out.id}`, { method: 'DELETE' }).catch(() => {}); return false; }
     row.state = 'done';
-    S.note = '';
+    S.note = failNote(S.rows);
     row.imageId = out.id;
     row.tr = renderCheckRow(out);
     $('check-table').tBodies[0].append(row.tr);
@@ -365,6 +366,7 @@ async function startTiff() {
       row.up = uploadFile('/api/orthomosaic/upload', form, { onProgress: (f) => progress(row, f) });
       const out = await row.up.promise;
       Object.assign(row, { orthoId: out.id, orthoKind: kind, state: 'done' });
+      S.note = failNote(S.rows);
     } catch (err) {
       if (row.removed) return;
       Object.assign(row, { state: 'failed', detail: apiErrorText(err) });

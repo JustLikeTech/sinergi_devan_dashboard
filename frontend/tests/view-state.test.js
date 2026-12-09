@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, OFFLINE_MSG } from '../public/js/lib/api.js';
-import { stateForError, canEdit } from '../public/js/lib/view-state.js';
+import { stateForError, canEdit, failText, RENDER_MSG } from '../public/js/lib/view-state.js';
 
 test('stateForError', () => {
   assert.deepEqual(stateForError(new ApiError(403, 'forbidden', 'Akses ditolak')),
@@ -20,4 +20,10 @@ test('canEdit', () => {
   assert.equal(canEdit({ user_id: 5 }, { id: 5 }), true);
   assert.equal(canEdit({ owner_id: 5 }, { id: 6 }), false);
   assert.equal(canEdit({ requested_by: 6 }, { id: 6 }), true);
+});
+
+test('failText separates API errors from render bugs', (t) => {
+  t.mock.method(console, 'error', () => {});
+  assert.equal(failText(new ApiError(500, 'server_error', 'Server sibuk')), 'Server sibuk');
+  assert.equal(failText(new TypeError('x is undefined')), RENDER_MSG);
 });
