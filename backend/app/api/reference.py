@@ -4,10 +4,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.cli import SETTINGS
 from app.db import get_db
 from app.models import AppSetting, CameraProfile, HealthClassScheme, ModelVersion, User
-from app.services.appsettings import get_setting
+from app.services.appsettings import DEFAULTS, get_setting
 from app.services.sessions import get_current_user
 
 router = APIRouter(prefix="/api", tags=["Reference"])
@@ -45,7 +44,7 @@ def health_classes(db: Session = Depends(get_db)):
 
 @router.get("/map-tiles")
 def map_tiles(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    return get_setting(db, "map_tile_url", SETTINGS["map_tile_url"])
+    return get_setting(db, "map_tile_url", DEFAULTS["map_tile_url"])
 
 
 @router.get("/model-versions")

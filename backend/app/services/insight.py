@@ -32,15 +32,17 @@ def list_breakdown(db: Session, breakdown):
     """Inline analyses store {code: {pct, ha}}; the pipeline stores rows with label and color."""
     if not isinstance(breakdown, dict):
         return breakdown
-    look = {
-        c.code: c
-        for c in db.scalars(
-            select(HealthClass)
-            .join(HealthClassScheme)
-            .where(HealthClassScheme.is_active)
-            .order_by(HealthClass.sort_order)
-        )
-    }
+    look = db.info.get("active_classes")
+    if look is None:
+        look = db.info["active_classes"] = {
+            c.code: c
+            for c in db.scalars(
+                select(HealthClass)
+                .join(HealthClassScheme)
+                .where(HealthClassScheme.is_active)
+                .order_by(HealthClass.sort_order)
+            )
+        }
     return [
         {
             "class": k,

@@ -117,3 +117,25 @@ def test_aggregate_skips_unknown_class(db, user, scheme):
     _leaf(db, user, scheme, "P1", [row("sehat", 50, 1.0), row("alien", 50, 1.0)], lahan)
     out = aggregate(latest_rows(db, owner_id=user.id), CLASSES)
     assert {c["class"]: c["pct"] for c in out["classes"]}["sehat"] == 100.0
+
+
+def test_list_breakdown_queries_once_per_session(client, db):
+    from sqlalchemy import event
+
+    from app.services.insight import list_breakdown
+
+    seen = []
+
+    def count(conn, cursor, statement, *a):
+        if "health_classes" in statement:
+            seen.append(statement)
+
+    bind = db.get_bind()
+    event.listen(bind, "before_cursor_execute", count)
+    try:
+        for _ in range(5):
+            out = list_breakdown(db, {"sehat": {"pct": 100}})
+    finally:
+        event.remove(bind, "before_cursor_execute", count)
+    assert out[0]["label"] == "Sehat"
+    assert len(seen) == 1

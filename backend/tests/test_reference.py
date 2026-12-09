@@ -50,3 +50,26 @@ def test_map_tiles_from_settings(client, user):
     body = r.json()
     assert body["default"]["url"].startswith("https://server.arcgisonline.com/")
     assert body["osm"]["attribution"] == "© OpenStreetMap contributors"
+
+
+def test_api_never_imports_cli():
+    from pathlib import Path
+
+    api = Path(__file__).parent.parent / "app" / "api"
+    starts = ("from app.cli", "import app.cli")
+    bad = [
+        p.name
+        for p in api.glob("*.py")
+        if any(ln.strip().startswith(starts) for ln in p.read_text(encoding="utf-8").splitlines())
+    ]
+    assert bad == []
+
+
+def test_map_tiles_default_from_appsettings(client, db, user):
+    from app.models import AppSetting
+    from app.services.appsettings import DEFAULTS
+    from app.services.sessions import create_session_token
+
+    db.execute(AppSetting.__table__.delete().where(AppSetting.key == "map_tile_url"))
+    r = client.get("/api/map-tiles", headers={"Authorization": "Bearer " + create_session_token(user)})
+    assert r.status_code == 200 and r.json() == DEFAULTS["map_tile_url"]
