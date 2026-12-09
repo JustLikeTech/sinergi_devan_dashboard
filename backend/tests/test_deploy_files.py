@@ -90,3 +90,26 @@ def test_dockerignore_excludes_env():
     lines = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert "**/.env" in lines
     assert "backend/checkpoints" in lines
+
+
+def test_worker_has_own_healthcheck():
+    assert compose()["services"]["worker"]["healthcheck"] == {"disable": True}
+
+
+def test_db_init_keeps_passwords_off_argv():
+    init = read("db-init.sh")
+    assert "\getenv owner_pw SAWAHKU_OWNER_PASSWORD" in init
+    assert not re.search(r"-v\s+\w*pw=", init)
+
+
+def test_first_deploy_backup_skips_without_db():
+    assert "backup skipped" in read("backup.sh")
+    assert "bash deploy/backup.sh" in read("deploy.sh")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not available")
+def test_scripts_are_executable_in_git():
+    out = subprocess.run(["git", "ls-files", "-s", "deploy"], cwd=ROOT, capture_output=True, text=True).stdout
+    modes = {line.split("	")[1]: line.split()[0] for line in out.splitlines()}
+    for script in ("deploy/deploy.sh", "deploy/backup.sh", "deploy/db-init.sh"):
+        assert modes[script] == "100755", script

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Creates roles, databases and extensions. Run by the db container on first start and by CI.
+# The body is a subshell so strict mode cannot leak if the entrypoint sources this file.
+(
 set -euo pipefail
 
 PSQL_USER="${POSTGRES_USER:-postgres}"
@@ -8,9 +10,10 @@ PSQL_USER="${POSTGRES_USER:-postgres}"
 
 psql_run() { psql -v ON_ERROR_STOP=1 -U "$PSQL_USER" "$@"; }
 
-# Passwords go in as psql variables read from stdin, so they never appear in argv or output.
-psql_run -d postgres \
-  -v owner_pw="$SAWAHKU_OWNER_PASSWORD" -v app_pw="$SAWAHKU_APP_PASSWORD" <<'SQL'
+# psql reads the passwords from its environment (\getenv), so they never appear in argv or output.
+psql_run -d postgres <<'SQL'
+\getenv owner_pw SAWAHKU_OWNER_PASSWORD
+\getenv app_pw SAWAHKU_APP_PASSWORD
 SELECT 'CREATE ROLE sawahku_owner LOGIN NOSUPERUSER NOCREATEDB PASSWORD ' || quote_literal(:'owner_pw')
  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'sawahku_owner')
 \gexec
@@ -33,3 +36,4 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS citext;
 SQL
 done
+)

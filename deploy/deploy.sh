@@ -6,7 +6,7 @@ set -a; . deploy/.env; set +a
 COMPOSE="docker compose -f deploy/docker-compose.yml"
 
 git pull --ff-only
-./deploy/backup.sh
+bash deploy/backup.sh
 $COMPOSE build
 $COMPOSE run --rm app alembic upgrade head
 $COMPOSE up -d
