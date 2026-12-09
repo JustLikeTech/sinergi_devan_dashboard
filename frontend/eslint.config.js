@@ -15,7 +15,7 @@ const noDomHtml = {
 };
 
 export default [
-  { ignores: ['public/lama/**', 'node_modules/**'] },
+  { ignores: ['public/vendor/**', 'public/lama/**', 'node_modules/**'] },
   {
     files: ['**/*.js'],
     rules: {
@@ -28,7 +28,7 @@ export default [
   },
   {
     files: ['public/js/**/*.js'],
-    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.browser } },
+    languageOptions: { ecmaVersion: 2022, sourceType: 'module', globals: { ...globals.browser, L: 'readonly' } },
   },
   {
     files: ['public/js/boot.js'],

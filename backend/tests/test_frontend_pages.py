@@ -468,3 +468,45 @@ def test_404_page_loads_public_module():
 def test_login_uses_shared_password_toggle():
     assert "aria-pressed" not in (WEB_ROOT / "auth/login.html").read_text(encoding="utf-8")
     assert "enhancePasswordField" in (WEB_ROOT / "js/pages/login.js").read_text(encoding="utf-8")
+
+
+def test_leaflet_vendored():
+    base = WEB_ROOT / "vendor/leaflet"
+    assert "1.9.4" in (base / "leaflet.js").read_text(encoding="utf-8")
+    assert (base / "LICENSE").is_file() and (base / "leaflet.css").is_file()
+    for img in ("layers", "layers-2x", "marker-icon", "marker-icon-2x", "marker-shadow"):
+        assert (base / "images" / f"{img}.png").is_file()
+
+
+MAP_FILES = ["app/dasbor.html", "app/lahan.html", "app/analisis-detail.html"]
+
+
+@pytest.mark.parametrize("file", MAP_FILES)
+def test_map_pages_load_leaflet(file):
+    if not (APP_ROOT / file.removeprefix("app/")).is_file():
+        pytest.skip("page not created yet")
+    p = parse(file)
+    assert any(t["attrs"].get("href") == "/vendor/leaflet/leaflet.css" for t in p.find("link"))
+    scripts = p.head_scripts
+    srcs = [s.get("src") for s in scripts]
+    assert srcs[0] == "/js/boot.js"
+    leaflet = srcs.index("/vendor/leaflet/leaflet.js")
+    assert "defer" in scripts[leaflet]
+    first_module = next(i for i, s in enumerate(scripts) if s.get("type") == "module")
+    assert leaflet < first_module
+
+
+@pytest.mark.parametrize("file", [f for f in APP_FILES if f not in ("app/profil.html", "app/segera.html")])
+def test_app_css_linked(file):
+    hrefs = [t["attrs"].get("href") for t in parse(file).find("link")]
+    assert "/css/app.css" in hrefs and hrefs.index("/css/app.css") > hrefs.index("/css/shell.css")
+
+
+def test_large_cursor_exemptions():
+    base = (WEB_ROOT / "css/base.css").read_text(encoding="utf-8")
+    for size in ("large", "xlarge"):
+        assert re.search(rf"html\[data-cursor={size}\][^{{}}]*:disabled[^{{}}]*\[aria-disabled=true\][^{{}}]*\{{\s*cursor:[^}}]*not-allowed", base)
+    app = (WEB_ROOT / "css/app.css").read_text(encoding="utf-8")
+    for size in ("large", "xlarge"):
+        for cls, fallback in ((".leaflet-grab", "grab"), (".leaflet-interactive", "pointer")):
+            assert re.search(rf"html\[data-cursor={size}\] \.leaflet-container ?{re.escape(cls)}[^{{}}]*\{{\s*cursor:\s*url\([^)]*cursor-{size}\.svg\x22?\)[^}}]*,\s*{fallback}", app), (size, cls)

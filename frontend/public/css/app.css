@@ -1,0 +1,19 @@
+/* App screens: map layout, legend, mode switches. */
+.map { height: 55vh; min-height: 20rem; border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-bg); }
+.map-split { display: grid; grid-template-columns: 1fr; gap: var(--sp-4); }
+.map-note { margin: var(--sp-2) 0 0; color: var(--c-muted); font-size: .875rem; }
+.legend { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0; padding: 0; list-style: none; }
+.legend li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.swatch { display: inline-block; width: 1rem; height: 1rem; border: 1px solid var(--c-control); border-radius: 2px; flex: none; }
+html[data-mode=amateur] .only-pro, html[data-mode=professional] .only-amatir { display: none !important; }
+
+@media (min-width: 1024px) {
+  .map { height: calc(100vh - 9rem); }
+  .map-split { grid-template-columns: minmax(0, 3fr) minmax(20rem, 2fr); }
+}
+
+/* Large cursor preference: keep Leaflet's own grab/pointer cursors, with the large image first. */
+html[data-cursor=large] .leaflet-container.leaflet-grab { cursor: url("/img/cursor-large.svg") 2 2, grab; }
+html[data-cursor=large] .leaflet-container .leaflet-interactive { cursor: url("/img/cursor-large.svg") 2 2, pointer; }
+html[data-cursor=xlarge] .leaflet-container.leaflet-grab { cursor: url("/img/cursor-xlarge.svg") 3 3, grab; }
+html[data-cursor=xlarge] .leaflet-container .leaflet-interactive { cursor: url("/img/cursor-xlarge.svg") 3 3, pointer; }

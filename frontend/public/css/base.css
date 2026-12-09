@@ -102,7 +102,8 @@ html[data-cursor=large] :is(a, button, label, select, summary, [role=tab], input
 html[data-cursor=xlarge] :is(a, button, label, select, summary, [role=tab], input[type=checkbox], input[type=radio], .btn, .switch) { cursor: url("/img/cursor-xlarge.svg") 3 3, pointer; }
 html[data-cursor=large] :is(input:not([type=checkbox], [type=radio]), textarea) { cursor: url("/img/cursor-large.svg") 2 2, text; }
 html[data-cursor=xlarge] :is(input:not([type=checkbox], [type=radio]), textarea) { cursor: url("/img/cursor-xlarge.svg") 3 3, text; }
-html[data-cursor][data-cursor] :is(:disabled, [aria-disabled=true]) { cursor: not-allowed; }
+html[data-cursor=large] :is(:disabled, [aria-disabled=true]) { cursor: not-allowed; }
+html[data-cursor=xlarge] :is(:disabled, [aria-disabled=true]) { cursor: not-allowed; }
 html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
