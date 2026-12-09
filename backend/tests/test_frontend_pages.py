@@ -1,16 +1,17 @@
 """Served HTML pages (route table in app/pages.py) and static checks of every page file."""
 import re
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 import pytest
 
 from app import pages
 from app.cli import SETTINGS
-from app.pages import APP_PAGES, APP_ROOT, PAGES, REDIRECTS, WEB_ROOT
+from app.pages import APP_DYNAMIC, APP_PAGES, APP_ROOT, PAGES, REDIRECTS, WEB_ROOT
 from app.services import codes
 from app.services.sessions import SESSION_COOKIE, create_session_token
 
-ALL_FILES = sorted(set(PAGES.values()) | {f"app/{f}" for f in APP_PAGES.values()})  # "app/" = APP_ROOT
+ALL_FILES = sorted(set(PAGES.values()) | {f"app/{f}" for f in (*APP_PAGES.values(), *APP_DYNAMIC.values())})  # "app/" = APP_ROOT
 VOID = {"meta", "link", "input", "img", "br", "hr", "source"}
 
 
@@ -95,6 +96,22 @@ def test_app_file_paths_need_session(client, user):
     assert client.get("/app/nada.html").status_code == 404
     assert client.get("/app/%2e%2e/index.html").status_code == 404
     assert client.get("/css/x.css").status_code == 404  # static mount still reachable, no redirect
+
+
+def test_dynamic_app_routes(client, user):
+    for path, file in (("/app/lahan/12", "lahan.html"), ("/app/analisis/7", "analisis-detail.html"),
+                       ("/app/unggah/batch/3", "batch.html")):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=" + quote(path, safe=""), path
+    r = client.get("/app/lahan/12?tab=zona", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/auth/login?next=%2Fapp%2Flahan%2F12%3Ftab%3Dzona"
+    client.cookies.set(SESSION_COOKIE, create_session_token(user))
+    for path, file in (("/app/lahan/12", "lahan.html"), ("/app/analisis/7", "analisis-detail.html"),
+                       ("/app/unggah/batch/3", "batch.html")):
+        r = client.get(path, follow_redirects=False)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-store", path
+        assert r.text == (APP_ROOT / file).read_text(encoding="utf-8"), path
+    assert client.get("/app/lahan/abc").status_code == 404
 
 
 def test_native_post_goes_back_to_page(client, user):
@@ -366,7 +383,7 @@ def test_cookie_banner_loaded(path):
     assert "consent.js" in js, f"{path}: {src.group(1)} does not load consent.js"
 
 
-APP_FILES = sorted({f"app/{f}" for f in APP_PAGES.values()})
+APP_FILES = sorted({f"app/{f}" for f in (*APP_PAGES.values(), *APP_DYNAMIC.values())})
 
 
 @pytest.mark.parametrize("file", APP_FILES)

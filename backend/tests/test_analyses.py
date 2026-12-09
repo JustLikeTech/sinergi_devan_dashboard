@@ -342,3 +342,8 @@ def test_thresholds_after_snapshots_cleared(client, db, user, me, tmp_path, fake
     db.commit()
     r = client.patch(f"/api/analyses/{a.id}/thresholds", headers=me, json={"lower_bounds": None})
     assert (r.status_code, r.json()["code"]) == (409, "raster_missing")
+
+
+def test_analysis_body_has_requested_by(client, db, user, me, tmp_path, fake_generator):
+    a = completed(client, db, user, me, tmp_path)
+    assert client.get(f"/api/analyses/{a.id}", headers=me).json()["requested_by"] == user.id

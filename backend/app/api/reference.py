@@ -4,8 +4,11 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.cli import SETTINGS
 from app.db import get_db
-from app.models import AppSetting, CameraProfile, HealthClassScheme, ModelVersion
+from app.models import AppSetting, CameraProfile, HealthClassScheme, ModelVersion, User
+from app.services.appsettings import get_setting
+from app.services.sessions import get_current_user
 
 router = APIRouter(prefix="/api", tags=["Reference"])
 
@@ -19,10 +22,15 @@ def legal_versions(db: Session = Depends(get_db)):
 def health_classes(db: Session = Depends(get_db)):
     scheme = db.scalar(select(HealthClassScheme).where(HealthClassScheme.is_active)
                        .options(selectinload(HealthClassScheme.classes)))
-    return {"code": scheme.code, "name": scheme.name, "classes": [
+    return {"scheme_id": scheme.id, "code": scheme.code, "name": scheme.name, "classes": [
         {"code": c.code, "label_id": c.label_id, "ndvi_min": c.ndvi_min, "ndvi_max": c.ndvi_max,
          "color_hex": c.color_hex, "is_damaged": c.is_damaged, "sort_order": c.sort_order}
         for c in scheme.classes]}
+
+
+@router.get("/map-tiles")
+def map_tiles(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return get_setting(db, "map_tile_url", SETTINGS["map_tile_url"])
 
 
 @router.get("/model-versions")

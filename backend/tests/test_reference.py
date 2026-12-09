@@ -27,3 +27,23 @@ def test_model_versions_selectable(client):
 def test_camera_profiles(client):
     r = client.get("/api/camera-profiles")
     assert r.status_code == 200 and len(r.json()) == 2 and r.json()[0]["model"]
+
+
+def test_health_classes_has_scheme_id(client, db):
+    from sqlalchemy import select
+
+    from app.models import HealthClassScheme
+
+    active = db.scalar(select(HealthClassScheme).where(HealthClassScheme.is_active))
+    assert client.get("/api/health-classes").json()["scheme_id"] == active.id
+
+
+def test_map_tiles_from_settings(client, user):
+    from app.services.sessions import create_session_token
+
+    assert client.get("/api/map-tiles").status_code == 401
+    r = client.get("/api/map-tiles", headers={"Authorization": "Bearer " + create_session_token(user)})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["default"]["url"].startswith("https://server.arcgisonline.com/")
+    assert body["osm"]["attribution"] == "© OpenStreetMap contributors"

@@ -12,6 +12,10 @@ class BatchCreate(BaseModel):
     settings: dict | None = None  # validated by hand: unknown keys give invalid_settings, not a generic 422
 
 
+class BatchSettingsPatch(BaseModel):
+    settings: dict
+
+
 class BatchCreated(BaseModel):
     id: int
     code: str

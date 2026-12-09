@@ -310,3 +310,24 @@ def test_start_falls_back_when_image_field_deleted(client, auth, db):
     r = client.post(f"/api/batches/{b['id']}/start", headers=auth)
     assert r.status_code == 202, r.text
     assert db.scalar(select(NdviAnalysis.field_id).where(NdviAnalysis.batch_id == b["id"])) == f_batch
+
+
+def test_patch_batch_settings(client, auth, other, db):
+    b = _batch(client, auth)
+    url = f"/api/batches/{b['id']}"
+    r = client.patch(url, headers=auth, json={"settings": {"tile_size_px": 256, "skip_without_gps": True}})
+    assert r.status_code == 200, r.text
+    default = db.scalar(select(ModelVersion).where(ModelVersion.family == "pix2pix", ModelVersion.is_default))
+    assert r.json()["settings"]["skip_without_gps"] is True
+    assert r.json()["settings"]["model_version_id"] == default.id
+    assert db.get(UploadBatch, b["id"]).settings["skip_without_gps"] is True
+    r = client.patch(url, headers=auth, json={"settings": {"bogus": 1}})
+    assert r.status_code == 422 and r.json()["code"] == "invalid_settings"
+    r = client.patch(url, headers=auth, json={"settings": {"mosaic": True}})
+    assert r.status_code == 422 and r.json()["code"] == "mosaic_unavailable"
+    assert client.patch(url, headers=other, json={"settings": {}}).status_code == 403
+    assert client.patch(url, headers=auth, json={"settings": {}}).json()["settings"]["skip_without_gps"] is False
+    assert _add(client, auth, b["id"]).status_code == 201
+    assert client.post(f"{url}/start", headers=auth).status_code == 202
+    r = client.patch(url, headers=auth, json={"settings": {}})
+    assert r.status_code == 409 and r.json()["code"] == "batch_started"

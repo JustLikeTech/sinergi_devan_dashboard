@@ -83,7 +83,7 @@ def analysis_out(db: Session, a: NdviAnalysis, user: User) -> dict:
         "overlay": ({"url": f"/api/analyses/{a.id}/overlay?v={a.overlay_png_path.rpartition('/')[2].rpartition('.')[0].rpartition('-')[2]}",
                     "bounds": bounds} if a.overlay_png_path else None),
         "hotspots": a.hotspots, "error_message": a.error_message,
-        "can_retry": a.status == "failed" and a.requested_by == user.id,
+        "can_retry": a.status == "failed" and a.requested_by == user.id, "requested_by": a.requested_by,
     }
 
 

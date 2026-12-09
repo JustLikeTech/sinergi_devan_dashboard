@@ -2,6 +2,7 @@
 app/api/batches.py: upload batches; files are collected first, analyses start only on /start
 
     POST   /api/batches                        create (counts as one upload for the rate limit)
+    PATCH  /api/batches/{id}                   replace the settings (only while `uploading`)
     POST   /api/batches/{id}/files             add one JPEG (only while `uploading`)
     GET    /api/batches/{id}                   batch, per-file rows, stage and summary
     POST   /api/batches/{id}/start             queue one analysis per file -> 202
@@ -26,7 +27,7 @@ from app.db import get_db
 from app.errors import ApiError
 from app.models import CameraProfile, Field, Image, NdviAnalysis, UploadBatch, User
 from app.processing.metadata import gsd_from_numbers
-from app.schemas.batch import BatchCreate, BatchCreated, BatchFileOut, BatchOut, BatchStarted, BatchSummary
+from app.schemas.batch import BatchCreate, BatchCreated, BatchFileOut, BatchOut, BatchSettingsPatch, BatchStarted, BatchSummary
 from app.services import storage
 from app.services.analyses import _model, check_tile_and_thresholds, queue_analysis
 from app.services.appsettings import get_setting
@@ -149,6 +150,18 @@ def create_batch(request: Request, response: Response, body: BatchCreate,
     batch = UploadBatch(owner_id=current_user.id, field_id=body.field_id, settings=settings,
                         code=f"Batch #{midnight:%Y-%m-%d}-{today + 1:02d}", status="uploading")
     db.add(batch)
+    db.commit()
+    return batch
+
+
+@router.patch("/{batch_id}", response_model=BatchCreated)
+def patch_batch(batch_id: int, body: BatchSettingsPatch, request: Request,
+                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ganti pengaturan batch selagi masih mengunggah; kunci yang tak dikirim kembali ke bawaan."""
+    batch = _batch_for(db, batch_id, current_user, request, write=True, lock=True)
+    if batch.status != "uploading":
+        raise STARTED
+    batch.settings = _settings(db, body.settings)
     db.commit()
     return batch
 

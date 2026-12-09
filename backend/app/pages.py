@@ -34,6 +34,11 @@ APP_PAGES: dict[str, str] = {  # relative to APP_ROOT; M5b screens share the "Se
     **{f"/app/{key}": "segera.html" for key in ("dasbor", "lahan", "unggah", "analisis", "kelompok")},
     "/app/profil": "profil.html",
 }
+APP_DYNAMIC: dict[str, str] = {  # int path parameter; same session rule (R62)
+    "/app/lahan/{item_id:int}": "lahan.html",
+    "/app/analisis/{item_id:int}": "analisis-detail.html",
+    "/app/unggah/batch/{item_id:int}": "batch.html",
+}
 REDIRECTS: dict[str, str] = {
     "/app": "/app/dasbor",
     "/tentang": "/#tentang",
@@ -65,6 +70,15 @@ def _protected(path: str, file: str):
     return endpoint
 
 
+def _protected_dynamic(file: str):
+    def endpoint(request: Request, db: Session = Depends(get_db)):
+        if get_optional_user(request, db) is None:
+            query = "?" + request.url.query if request.url.query else ""
+            return RedirectResponse("/auth/login?next=" + quote(request.url.path + query, safe=""), status_code=303)
+        return _html(file, APP_ROOT)
+    return endpoint
+
+
 def _post_back(path: str):
     """Native form POST (JS not loaded yet): body is never read or logged; send the browser back to the page."""
     def endpoint():
@@ -92,6 +106,8 @@ for _path, _file in PAGES.items():
 for _path, _file in APP_PAGES.items():
     router.add_api_route(_path, _protected(_path, _file), methods=["GET", "HEAD"])
     router.add_api_route(_path, _protected_post(_path), methods=["POST"])
+for _path, _file in APP_DYNAMIC.items():
+    router.add_api_route(_path, _protected_dynamic(_file), methods=["GET", "HEAD"])
 for _path, _target in REDIRECTS.items():
     router.add_api_route(_path, _redirect(_target), methods=["GET", "HEAD"])
 
