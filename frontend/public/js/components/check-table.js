@@ -12,7 +12,7 @@ export function renderCheckRow(file, { withAnalysis = false } = {}) {
   const cells = [file.file, file.format, formatBytes(file.size), dash(file.camera), dash(formatDateWib(file.captured_at)),
     num(file.lat, 6), num(file.lng, 6), num(file.altitude_rel_m, 1), num(file.gimbal_pitch_deg, 1), num(file.gsd_cm, 2)];
   const status = h('td', { 'data-label': 'Status' },
-    h('span', { class: 'badge ok' }, METADATA_LABEL[file.metadata_status] ?? file.metadata_status),
+    h('span', { class: file.metadata_status === 'complete' ? 'badge ok' : 'badge no' }, METADATA_LABEL[file.metadata_status] ?? '–'),
     ...file.flags.map((f) => h('span', { class: 'badge no' }, FLAG_LABEL[f] ?? f)));
   const tr = h('tr', { class: file.flags.length ? 'flag' : false },
     ...cells.map((c, i) => h('td', { 'data-label': COLUMNS[i] }, c)), status);

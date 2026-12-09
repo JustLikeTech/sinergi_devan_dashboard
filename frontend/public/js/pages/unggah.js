@@ -17,7 +17,7 @@ const STATE_TEXT = { waiting: () => 'Menunggu', uploading: (r) => `Mengunggah ${
 
 const S = {
   health: null, models: [], defaults: {}, rows: [], kind: null, batch: null, batchP: null, started: false, busy: false,
-  pumping: null, patchTimer: null, patchSeq: 0, estimate: null, estSeq: 0, nextId: 1,
+  note: '', pumping: null, patchTimer: null, patchSeq: 0, estimate: null, estSeq: 0, nextId: 1,
 };
 
 const fieldValue = () => ($('field_id').value ? Number($('field_id').value) : null);
@@ -76,6 +76,7 @@ function onModel() {
   tile.value = sizes.includes(prev) ? prev : sizes.includes('256') ? '256' : sizes[0];
   const own = !schemeActive();
   $('thresholds').hidden = own;
+  $('th-h').hidden = own;
   $('th-reset').hidden = own;
   $('th-note').hidden = !own;
 }
@@ -103,6 +104,11 @@ function onSettingsChange(e) {
 
 // ---- rows ----
 
+function say(note) {
+  S.note = note;
+  refresh();
+}
+
 function updateRow(row) {
   row.prog.value = row.state === 'done' ? 1 : row.pct;
   row.status.textContent = STATE_TEXT[row.state](row);
@@ -128,7 +134,9 @@ function refresh() {
   const n = S.rows.length;
   const done = S.rows.filter((r) => r.state === 'done').length;
   $('uploads-empty').hidden = n > 0;
-  $('up-summary').textContent = n ? `${done} dari ${n} ${S.kind === 'tiff' ? 'file' : 'foto'} terunggah.` : '';
+  // The one polite live region: summary plus the latest failure or coarse progress note (not one region per row).
+  const summary = n ? `${done} dari ${n} ${S.kind === 'tiff' ? 'file' : 'foto'} terunggah.` : '';
+  $('up-summary').textContent = S.note ? `${summary} ${S.note}` : summary;
   $('estimate').hidden = n === 0;
   $('estimate-t').textContent = estimateText(S.estimate ?? estimateSeconds(n));
   [...$('steps').children].forEach((li, i) => (i === (n ? 1 : 0) ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current')));
@@ -152,13 +160,20 @@ function showFileErrors(errors) {
 function addFiles(picked) {
   if (S.started) return;
   $('files-error').hidden = true;
+  $('file-errors').hidden = true; // a new selection starts clean
+  if (S.busy) {
+    showFileErrors([{ name: 'Unggahan', message: 'Tunggu proses mulai selesai sebelum menambah foto.' }]);
+    return;
+  }
   if (S.kind === 'tiff') {
     showFileErrors([{ name: picked[0]?.name ?? 'File', message: 'Pilih satu GeoTIFF setiap kali unggah. Hapus GeoTIFF yang lama untuk memilih yang lain.' }]);
     $('file-errors').focus();
     return;
   }
   const existing = S.rows.map((r) => r.file);
-  const res = classifyFiles([...existing, ...picked.filter((f) => !existing.some((e) => sameFile(e, f)))]);
+  const dupes = picked.filter((f) => existing.some((e) => sameFile(e, f)));
+  const res = classifyFiles([...existing, ...picked.filter((f) => !dupes.includes(f))]);
+  res.errors.push(...dupes.map((f) => ({ name: f.name, message: 'Foto ini sudah dipilih.' })));
   const fresh = res.files.filter((f) => !existing.includes(f));
   showFileErrors(res.errors);
   if (!fresh.length) {
@@ -203,6 +218,7 @@ async function removeRow(row) {
 }
 
 function retryRow(row) {
+  S.note = '';
   row.state = 'waiting';
   updateRow(row);
   row.status.focus();
@@ -225,6 +241,17 @@ function ensureBatch() {
   return S.batchP;
 }
 
+// Announced at 25% steps only; the bar itself updates on every event.
+function progress(row, f) {
+  row.pct = f;
+  updateRow(row);
+  const q = Math.floor(f * 4);
+  if (q !== row.quarter) {
+    row.quarter = q;
+    if (q > 0 && q < 4) say(`Mengunggah ${row.file.name}: ${q * 25}%`);
+  }
+}
+
 async function uploadRow(row) {
   row.state = 'uploading';
   row.pct = 0;
@@ -234,10 +261,11 @@ async function uploadRow(row) {
     const batch = await ensureBatch();
     const form = new FormData();
     form.append('file', row.file); // the original File, never re-encoded
-    row.up = uploadFile(`/api/batches/${batch.id}/files`, form, { onProgress: (f) => { row.pct = f; updateRow(row); } });
+    row.up = uploadFile(`/api/batches/${batch.id}/files`, form, { onProgress: (f) => progress(row, f) });
     const out = await row.up.promise;
     if (row.removed) { api(`/api/batches/${batch.id}/files/${out.id}`, { method: 'DELETE' }).catch(() => {}); return false; }
     row.state = 'done';
+    S.note = '';
     row.imageId = out.id;
     row.tr = renderCheckRow(out);
     $('check-table').tBodies[0].append(row.tr);
@@ -245,6 +273,7 @@ async function uploadRow(row) {
     if (row.removed) return false;
     row.state = 'failed';
     row.detail = apiErrorText(err);
+    S.note = `Gagal mengunggah ${row.file.name}: ${row.detail}`;
     if (err.status === 401) { updateRow(row); return true; } // the shell is already redirecting: stop the loop
   }
   updateRow(row);
@@ -333,13 +362,14 @@ async function startTiff() {
     form.append('kind', kind);
     if (body.field_id != null) form.append('field_id', String(body.field_id));
     try {
-      row.up = uploadFile('/api/orthomosaic/upload', form, { onProgress: (f) => { row.pct = f; updateRow(row); } });
+      row.up = uploadFile('/api/orthomosaic/upload', form, { onProgress: (f) => progress(row, f) });
       const out = await row.up.promise;
       Object.assign(row, { orthoId: out.id, orthoKind: kind, state: 'done' });
     } catch (err) {
       if (row.removed) return;
       Object.assign(row, { state: 'failed', detail: apiErrorText(err) });
       updateRow(row);
+      say(`Gagal mengunggah ${row.file.name}: ${row.detail}`);
       row.status.focus(); // e.g. an invalid_crs detail on the card
       return;
     }

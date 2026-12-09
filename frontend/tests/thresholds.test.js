@@ -36,3 +36,9 @@ test('thresholdInputs: one spec per editable class', () => {
   assert.equal(r.length, 4);
   assert.deepEqual(r[0], { name: 'th_sangat_sehat', label: 'Sangat Sehat', value: '0.6', step: '0.01', min: '-1', max: '1' });
 });
+
+test('barSegments also reads class_breakdown rows (label/color)', () => {
+  const s = barSegments(D, Object.keys(D).map((code) => ({ code, label: `L ${code}`, color: '#123456' })));
+  assert.equal(s[0].label, 'L sangat_sehat');
+  assert.equal(s[0].color, '#123456');
+});
