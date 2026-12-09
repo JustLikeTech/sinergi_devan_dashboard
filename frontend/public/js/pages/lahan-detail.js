@@ -184,7 +184,7 @@ function focusZones() {
 function startZone() {
   const ctx = cur.ctx;
   ctx.zoneTool.draw({
-    kind: 'polygon', done: 'Selesai', onEnd: zoneEnded,
+    kind: 'polygon', done: 'Selesai', onEnd: zoneEnded, onStart: () => { cur.zoneActive = true; }, // set after the old session ended
     hint: (n, area) => `Ketuk peta untuk menaruh titik zona. Titik: ${n} · ± ${formatDecimal(area, 2)} ha`,
     onDone(d) {
       const problem = ringProblem(d.points());
