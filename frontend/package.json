@@ -10,6 +10,7 @@
     "lint:fix": "eslint . --fix"
   },
   "devDependencies": {
+    "axe-core": "4.14.1",
     "eslint": "^9.13.0",
     "globals": "^15.11.0"
   }
