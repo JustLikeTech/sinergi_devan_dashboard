@@ -57,3 +57,5 @@ Thumbs.db
 backend/.env
 
 backend/.pytest-tmp/
+
+deploy/.env

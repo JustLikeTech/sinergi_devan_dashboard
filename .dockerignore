@@ -1,0 +1,13 @@
+.git
+**/venv
+**/node_modules
+**/.env
+backend/storage
+backend/uploads
+backend/checkpoints
+backend/data.db
+citra_database
+.superpowers
+.claude
+**/__pycache__
+backend/.pytest-tmp
