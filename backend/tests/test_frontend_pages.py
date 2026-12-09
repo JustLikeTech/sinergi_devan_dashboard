@@ -510,3 +510,10 @@ def test_large_cursor_exemptions():
     for size in ("large", "xlarge"):
         for cls, fallback in ((".leaflet-grab", "grab"), (".leaflet-interactive", "pointer")):
             assert re.search(rf"html\[data-cursor={size}\] \.leaflet-container ?{re.escape(cls)}[^{{}}]*\{{\s*cursor:\s*url\([^)]*cursor-{size}\.svg\x22?\)[^}}]*,\s*{fallback}", app), (size, cls)
+
+
+def test_no_manual_focus_trap():
+    js = WEB_ROOT / "js/lib"
+    assert "key !== 'Tab'" not in (js / "consent.js").read_text(encoding="utf-8")
+    ui = (js / "ui.js").read_text(encoding="utf-8")
+    assert "showModal(" in ui and "'cancel'" in ui

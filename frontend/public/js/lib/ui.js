@@ -123,15 +123,68 @@ export function setBusy(button, busy) {
   button.setAttribute('aria-busy', String(busy));
 }
 
+let guardsSuspended = false;
 export function confirmLeave(isDirty) {
   const handler = (e) => {
-    if (isDirty()) {
+    if (!guardsSuspended && isDirty()) {
       e.preventDefault();
       e.returnValue = '';
     }
   };
   window.addEventListener('beforeunload', handler);
   return () => window.removeEventListener('beforeunload', handler);
+}
+
+// Called before a redirect the user did not ask for (session expiry), so no "Leave site?" prompt blocks it.
+export function suspendLeaveGuards() {
+  guardsSuspended = true;
+}
+
+export function stateCard({ kind, title, body = '', action = null }) {
+  const act = action && (action.href
+    ? h('a', { class: 'btn', href: action.href }, action.label)
+    : h('button', { type: 'button', class: 'btn', onclick: action.onClick }, action.label));
+  return h('section', { class: `state state-${kind}`, role: 'status' },
+    icon(['forbidden', 'error', 'offline'].includes(kind) ? 'alert' : 'info'),
+    h('h2', {}, title), body && h('p', {}, body), act);
+}
+
+// The one dialog pattern: native showModal() (focus trap and Esc by the browser), focus back to the opener on close.
+export function openDialog({ title, body, actions, onClose }) {
+  const opener = document.activeElement;
+  const id = `dlg-${Math.random().toString(36).slice(2, 8)}`;
+  const err = h('div', { class: 'modal-err', hidden: true });
+  const buttons = actions.map((a) => h('button', {
+    type: 'button', class: `btn ${a.kind || ''}`.trim(), autofocus: a.autofocus,
+    onclick: (e) => { active = e.currentTarget; a.onClick(ctx); },
+  }, a.label));
+  const dialog = h('dialog', { class: 'modal', 'aria-labelledby': `${id}-t` },
+    h('h2', { id: `${id}-t` }, title), body, err, h('div', { class: 'row-actions' }, buttons));
+  let busy = false;
+  let active = null;
+  const ctx = {
+    dialog,
+    close: () => dialog.close(),
+    setError(e) {
+      if (!e) { err.hidden = true; return; }
+      err.replaceChildren(h('p', { role: 'alert' }, typeof e === 'string' ? e : apiErrorText(e)));
+      err.hidden = false;
+    },
+    setBusy(b) {
+      busy = b;
+      for (const btn of buttons) btn.disabled = b;
+      if (active) setBusy(active, b);
+    },
+  };
+  dialog.addEventListener('cancel', (e) => { if (busy) e.preventDefault(); });
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (opener?.isConnected) opener.focus();
+    onClose?.();
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  return ctx;
 }
 
 if (typeof document !== 'undefined') {

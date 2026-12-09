@@ -4,7 +4,7 @@ import { api, setUnauthorizedHandler } from './lib/api.js';
 import { applyMode, loadPrefs, mergePrefs, savePrefs } from './lib/prefs.js';
 import { clearPreauth } from './lib/preauth.js';
 import { RESET_KEY, RESET_MASK_KEY } from './lib/reset-flow.js';
-import { apiErrorText, h, icon, toast } from './lib/ui.js';
+import { apiErrorText, h, icon, suspendLeaveGuards, toast } from './lib/ui.js';
 
 export const NAV_ITEMS = [
   { key: 'dasbor', href: '/app/dasbor', label: 'Dasbor', icon: 'home' },
@@ -63,6 +63,21 @@ async function logout(button) {
   sessionStorage.removeItem(RESET_KEY);
   sessionStorage.removeItem(RESET_MASK_KEY);
   location.assign('/auth/login');
+}
+
+const HOME_CRUMB = { label: 'Dasbor', href: '/app/dasbor' };
+export const crumbItems = (items) => (items[0]?.label === HOME_CRUMB.label ? items : [HOME_CRUMB, ...items]);
+
+// First child of #main; pages render into their own containers and never replace #main's children.
+export function setBreadcrumb(items) {
+  const all = crumbItems(items);
+  const last = all.length - 1;
+  const nav = h('nav', { class: 'crumbs', 'aria-label': 'Lokasi halaman' }, h('ol', {}, all.map((it, i) =>
+    h('li', {}, i === last || !it.href ? h('span', { 'aria-current': i === last ? 'page' : false }, it.label)
+      : h('a', { href: it.href }, it.label)))));
+  const main = document.getElementById('main');
+  main.querySelector(':scope > nav.crumbs')?.remove();
+  main.prepend(nav);
 }
 
 const navList = (active) => h('ul', { class: 'nav-list' }, NAV_ITEMS.map((i) =>
@@ -153,8 +168,10 @@ async function load() {
 
 function init() {
   const active = activeItem(location.pathname);
-  setUnauthorizedHandler(() => location.assign(
-    `/auth/login?next=${encodeURIComponent(location.pathname + location.hash)}&sesi=habis`));
+  setUnauthorizedHandler(() => {
+    suspendLeaveGuards();
+    location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}&sesi=habis`);
+  });
   buildNav(active);
   buildTop(active);
   const me = load();

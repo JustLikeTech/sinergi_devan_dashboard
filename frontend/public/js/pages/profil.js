@@ -88,17 +88,20 @@ async function main() {
     form.querySelector('[data-form-alert]').hidden = true;
     clearFieldErrors(form);
     setBusy(save, true);
+    let saved = false;
     try {
       profile = await api('/api/me', { method: 'PATCH', json: diff });
       updateProfileUi(profile);
       fill();
       toast('Profil disimpan.');
+      saved = true;
     } catch (err) {
       if (err instanceof ApiError && err.code === 'mitra_needs_contact') showAlert(roleAlert, 'd', err.detail);
       else if (err instanceof ApiError && err.code === 'username_taken') showFieldErrors(form, [{ field: 'username', detail: err.detail }]);
       else showApiError(form, err);
     } finally {
       setBusy(save, false);
+      if (saved) save.focus(); // the disabled button dropped focus to the page body (D2)
     }
   });
 
@@ -134,6 +137,7 @@ async function main() {
     } finally {
       input.disabled = false;
       input.value = '';
+      input.focus();
     }
   });
   $('avatar-remove').addEventListener('click', async (e) => {

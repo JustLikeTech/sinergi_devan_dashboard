@@ -28,3 +28,10 @@ test('initials never throws', () => {
   assert.equal(initials(null), '?');
   assert.equal(initials(' sari'), 'S');
 });
+
+test('crumbItems puts Dasbor first once', async () => {
+  const { crumbItems } = await import('../public/js/shell.js');
+  assert.deepEqual(crumbItems([{ label: 'Lahan & Petak' }]).map((i) => i.label), ['Dasbor', 'Lahan & Petak']);
+  assert.deepEqual(crumbItems([{ label: 'Dasbor' }]).map((i) => i.label), ['Dasbor']);
+  assert.equal(crumbItems([])[0].href, '/app/dasbor');
+});

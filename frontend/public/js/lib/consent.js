@@ -99,12 +99,6 @@ export function openConsentModal() {
       h('button', { type: 'button', class: 'btn sec', onclick: save('accept_all', () => ({})) }, 'Terima Semua'),
       h('button', { type: 'button', class: 'btn sec', onclick: close }, 'Batal')));
   dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
-  dlg.addEventListener('keydown', (e) => {
-    if (e.key !== 'Tab') return;
-    const f = [...dlg.querySelectorAll('input:not(:disabled), button')];
-    const edge = e.shiftKey ? f[0] : f[f.length - 1];
-    if (document.activeElement === edge) { e.preventDefault(); (e.shiftKey ? f[f.length - 1] : f[0]).focus(); }
-  });
   document.body.append(dlg);
   dlg.showModal();
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, ApiError, setUnauthorizedHandler, OFFLINE_MSG, SERVER_MSG } from '../public/js/lib/api.js';
+import { api, apiPage, responseError, ApiError, setUnauthorizedHandler, OFFLINE_MSG, SERVER_MSG } from '../public/js/lib/api.js';
 
 const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
@@ -90,4 +90,23 @@ test('api 2xx non-json body becomes a clear ApiError', async () => {
   const e = await fail(api('/api/x'));
   assert.equal(e.code, 'server_error');
   assert.equal(e.detail, SERVER_MSG);
+});
+
+test('apiPage returns items and total', async () => {
+  stub(async () => json([{ id: 1 }, { id: 2 }], 200, { 'X-Total-Count': '37' }));
+  assert.deepEqual(await apiPage('/api/fields'), { items: [{ id: 1 }, { id: 2 }], total: 37 });
+  stub(async () => json([{ id: 1 }]));
+  assert.equal((await apiPage('/api/fields')).total, 1);
+});
+
+test('responseError calls the handler for session_expired unless a token is given', () => {
+  const seen = [];
+  setUnauthorizedHandler((e) => seen.push(e));
+  const body = { detail: 'Sesi berakhir', code: 'session_expired' };
+  const e = responseError(401, body, null);
+  assert.equal(e.code, 'session_expired');
+  assert.equal(seen.length, 1);
+  responseError(401, body, null, { token: 'x' });
+  assert.equal(seen.length, 1);
+  setUnauthorizedHandler(null);
 });

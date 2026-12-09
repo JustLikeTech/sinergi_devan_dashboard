@@ -24,3 +24,24 @@ test('invalid input gives an empty string, never NaN or throws', () => {
   assert.equal(formatCountdown(NaN), '00:00');
   assert.equal(formatCountdown(null), '00:00');
 });
+
+test('formatHa, formatDateOnly, formatBytes, relativeDays', async () => {
+  const f = await import('../public/js/lib/format.js');
+  assert.equal(f.formatHa(1.25), '1,25 ha');
+  assert.equal(f.formatHa(null), '–');
+  assert.equal(f.formatHa(NaN), '–');
+  assert.equal(f.formatDateOnly('2025-01-10'), '10 Jan 2025');
+  assert.equal(f.formatDateOnly('2026-12-31T17:30:00Z'), '01 Jan 2027');
+  assert.equal(f.formatBytes(12.3 * 1048576), '12,3 MB');
+  assert.equal(f.formatBytes(870400), '850 KB');
+  const now = Date.parse('2026-12-09T02:00:00Z');
+  assert.equal(f.relativeDays('2026-12-08T23:00:00Z', now), 'hari ini');
+  assert.equal(f.relativeDays('2026-12-08T10:00:00Z', now), 'kemarin');
+  assert.equal(f.relativeDays('2026-12-05T10:00:00Z', now), '4 hari lalu');
+});
+
+test('formatPct empty parameter', () => {
+  assert.equal(formatPct(null), '');
+  assert.equal(formatPct(null, 1, '–'), '–');
+  assert.equal(formatPct(7.5, 1, '–'), '7,5%');
+});
