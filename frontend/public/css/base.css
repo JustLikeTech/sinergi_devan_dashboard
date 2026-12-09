@@ -24,7 +24,9 @@ img, svg { max-width: 100%; }
 .btn:hover:not(:disabled):not([aria-disabled=true]) { background: var(--c-primary-deep); border-color: var(--c-primary-deep); color: #fff; }
 .btn.danger:hover:not(:disabled) { background: var(--c-danger-deep); border-color: var(--c-danger-deep); }
 .btn.sec:hover:not(:disabled) { background: var(--c-primary-tint); color: var(--c-primary-deep); border-color: var(--c-primary); }
-.btn:disabled, .btn[aria-disabled=true] { background: var(--c-line); border-color: var(--c-line); color: var(--c-muted); cursor: not-allowed; }
+/* muted text on --c-bg keeps 4.5:1 (on --c-line it was 4.3:1); the dashed border is the second cue; hover must not look live */
+.btn:disabled, .btn[aria-disabled=true] { background: var(--c-bg); border: 2px dashed var(--c-muted); color: var(--c-muted); cursor: not-allowed; }
+.btn[aria-disabled=true]:hover, .btn:is(.sec, .danger)[aria-disabled=true]:hover { background: var(--c-bg); border-color: var(--c-muted); color: var(--c-muted); }
 
 html.hc .btn:disabled, html.hc .btn[aria-disabled=true] { background: var(--c-bg); border: 2px dashed var(--c-ink); color: var(--c-ink); }
 

@@ -100,7 +100,8 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 .draw-bar[hidden] { display: none; }
 .draw-bar p { margin: 0; font-weight: 600; }
 .add-panel h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-2); }
-.steps { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: 0 0 var(--sp-4); padding-left: var(--sp-5); color: var(--c-muted); }
+.steps { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: 0 0 var(--sp-4); padding: 0; list-style: none; color: var(--c-muted); }
+.steps li { list-style-position: inside; }
 .steps li[aria-current=step] { color: var(--c-ink); font-weight: 700; }
 .add-panel [data-step][hidden], #add-text[hidden] { display: none; }
 .add-panel .row-actions { margin-top: var(--sp-3); }

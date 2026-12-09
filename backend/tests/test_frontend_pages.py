@@ -615,6 +615,16 @@ def test_lahan_tools_markup():
     assert opts[0] == "Tidak dibagikan"
 
 
+def test_disabled_button_style_and_step_spacing():
+    base = (WEB_ROOT / "css" / "base.css").read_text(encoding="utf-8")
+    assert re.search(r"\.btn:disabled, \.btn\[aria-disabled=true\]\s*\{[^}]*dashed[^}]*cursor:\s*not-allowed", base)
+    assert re.search(r"\.btn\[aria-disabled=true\]:hover[^{]*\{[^}]*background:\s*var\(--c-bg\)", base)
+    for size in ("large", "xlarge"):  # the custom cursors keep not-allowed on disabled controls
+        assert re.search(r"html\[data-cursor=%s\] :is\(:disabled, \[aria-disabled=true\]\)\s*\{[^}]*not-allowed" % size, base)
+    app = (WEB_ROOT / "css" / "app.css").read_text(encoding="utf-8")
+    assert re.search(r"\.steps li\s*\{[^}]*list-style-position:\s*inside", app)
+
+
 def test_app_layout_follows_available_width():
     """The map split and tables size by #main's width (container query), not the viewport: sidebar and text size shrink it."""
     css = (WEB_ROOT / "css" / "app.css").read_text(encoding="utf-8")
