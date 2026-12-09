@@ -26,15 +26,16 @@
 <div id="peta" class="map"></div>
 <div id="tools" class="dash-actions">
 <button type="button" class="btn" id="add-lahan">Tambah Lahan</button>
-<button type="button" class="btn sec only-pro" id="add-petak">+ Petak Baru</button>
+<button type="button" class="btn sec only-pro" id="add-petak" aria-describedby="tools-hint">+ Petak Baru</button>
 <span class="only-pro tool-group">
-<button type="button" class="btn sec" id="tool-draw">Gambar batas</button>
-<button type="button" class="btn sec" id="tool-edit">Ubah titik</button>
-<button type="button" class="btn sec" id="tool-split">Belah petak</button>
+<button type="button" class="btn sec" id="tool-draw" aria-describedby="tools-hint">Gambar batas</button>
+<button type="button" class="btn sec" id="tool-edit" aria-describedby="tools-hint">Ubah titik</button>
+<button type="button" class="btn sec" id="tool-split" aria-describedby="tools-hint">Belah petak</button>
 <button type="button" class="btn sec" id="tool-measure">Ukur jarak</button>
-<button type="button" class="btn sec" id="tool-delete">Hapus</button>
+<button type="button" class="btn sec" id="tool-delete" aria-describedby="tools-hint">Hapus</button>
 </span>
 </div>
+<p id="tools-hint" class="help only-pro" hidden>Pilih lahan di peta atau di daftar untuk memakai alat ini.</p>
 <div id="draw-bar" class="draw-bar" hidden>
 <p id="draw-hint" role="status"></p>
 <div id="draw-actions" class="row-actions"></div>
@@ -43,7 +44,11 @@
 <div id="panel">
 <section id="tambah" class="card add-panel" aria-label="Tambah Lahan" hidden>
 <h2>Tambah Lahan</h2>
-<ol class="steps"><li>Beri nama</li><li>Tentukan batas</li><li>Simpan</li></ol>
+<ol class="steps">
+<li>Beri nama</li>
+<li>Tentukan batas</li>
+<li>Simpan</li>
+</ol>
 <div id="tambah-alert" class="alert d" hidden></div>
 <div data-step="1">
 <div class="fld"><label class="f" for="add-name">Nama lahan</label><div class="inp"><input id="add-name" type="text" maxlength="100" autocomplete="off"></div></div>

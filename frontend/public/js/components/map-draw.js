@@ -58,6 +58,7 @@ export function startEdit(map, coords, { onChange }) {
       sel = i;
       markers.forEach((o, j) => {
         o.getElement()?.classList.toggle('sel', j === i);
+        o.getElement()?.setAttribute('role', 'button');
         o.getElement()?.setAttribute('aria-pressed', String(j === i));
       });
     });

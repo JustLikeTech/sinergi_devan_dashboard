@@ -110,7 +110,7 @@ def test_dynamic_app_routes(client, user):
                        ("/app/unggah/batch/3", "batch.html")):
         r = client.get(path, follow_redirects=False)
         assert r.status_code == 200 and r.headers["cache-control"] == "no-store", path
-        assert r.text == (APP_ROOT / file).read_text(encoding="utf-8"), path
+        assert r.content == (APP_ROOT / file).read_bytes(), path
     assert client.get("/app/lahan/abc").status_code == 404
 
 

@@ -53,7 +53,11 @@ const closeButton = { label: 'Tutup', onClick: () => endSession() };
 async function reloadThen(c, id) {
   try {
     await c.reload();
-    if (id != null) c.select(id);
+    if (id != null) {
+      c.select(id);
+      const el = [...document.querySelectorAll(`[data-field-id="${id}"]`)].find((e) => e.offsetParent !== null);
+      el?.querySelector('a')?.focus();
+    }
   } catch {
     toast('Data tersimpan, tetapi daftar belum bisa dimuat ulang. Muat ulang halaman.', 'd');
   }
@@ -79,6 +83,25 @@ function needField(c) {
   if (!f) showBar(PICK, [closeButton]);
   return f;
 }
+
+function confirmDialog({ title, body, yes, onYes }) {
+  openDialog({
+    title, body: h('p', {}, body),
+    actions: [
+      { label: yes, kind: 'danger', onClick: (d) => { d.close(); onYes(); } },
+      { label: 'Kembali', kind: 'sec', onClick: (d) => d.close() },
+    ],
+  });
+}
+
+// Starting a tool throws away the drawing in progress: ask first when there are unsaved points.
+const guarded = (fn) => (...args) => {
+  if (!session?.dirty()) { fn(...args); return; }
+  confirmDialog({
+    title: 'Buang gambar yang belum disimpan?', body: 'Titik yang sudah Anda taruh akan hilang.', yes: 'Ya, buang',
+    onYes: () => { endSession(); fn(...args); },
+  });
+};
 
 // ---- field dialog (also used by M5b.7 for "Ubah data") ----
 
@@ -142,6 +165,8 @@ function setAddStep(n) {
     if (i + 1 === n) li.setAttribute('aria-current', 'step');
     else li.removeAttribute('aria-current');
   });
+  // keyboard and screen-reader users land on the step's first control instead of <body>
+  $({ 1: 'add-name', 2: 'add-by-draw', 3: 'add-save' }[n]).focus();
 }
 
 function stopWatch() {
@@ -167,11 +192,10 @@ function startAdd() {
   endSession();
   add.name = '';
   $('add-name').value = '';
-  setAddStep(1);
   $('tambah').hidden = false;
+  setAddStep(1);
   session = { stop: closeAdd, dirty: () => add.coords != null || (add.draw?.points().length ?? 0) > 0 };
   $('tambah').scrollIntoView({ block: 'nearest' });
-  $('add-name').focus();
 }
 
 // Every path (draw, walk, typed) ends here: validate in the browser before step 3.
@@ -257,7 +281,6 @@ function startPetak(c) {
       const pts = d.points();
       const problem = ringProblem(pts);
       if (problem) { setHint(problem); return; }
-      d.finish();
       openFieldDialog(c, { parentId: parent.id, coords: pts, onSaved: endSession });
     },
   });
@@ -285,7 +308,16 @@ function drawBoundary(c) {
   if (!f) return;
   drawTool(c, {
     kind: 'polygon', hint: polyHint, done: 'Simpan bentuk',
-    onDone: (d, btn) => saveShape(c, f.id, d.points(), btn),
+    onDone(d, btn) {
+      const pts = d.points();
+      const problem = ringProblem(pts);
+      if (problem) { setHint(problem); return; }
+      if (!f.coords || f.coords.length < 3) { saveShape(c, f.id, pts, btn); return; }
+      confirmDialog({
+        title: `Ganti batas ${f.name}?`, body: 'Batas lahan yang ada akan diganti dengan gambar baru.', yes: 'Ya, ganti',
+        onYes: () => saveShape(c, f.id, pts, btn),
+      });
+    },
   });
 }
 
@@ -387,23 +419,30 @@ function remove(c) {
 function sync(c) {
   const f = c.fields.get(selectedId());
   const hide = Boolean(f) && !canEdit(f, c.me);
-  for (const id of SELECTED_TOOLS) $(id).hidden = hide;
+  for (const id of SELECTED_TOOLS) {
+    $(id).hidden = hide;
+    $(id).setAttribute('aria-disabled', String(!f)); // clicks still answer with the hint
+  }
+  $('tools-hint').hidden = Boolean(f);
 }
 
 export function init(c) {
-  c.startAdd = startAdd;
-  c.startPetak = () => startPetak(c);
+  c.startAdd = guarded(startAdd);
+  c.startPetak = guarded(() => startPetak(c));
   c.onSelect = () => sync(c);
-  $('tool-draw').addEventListener('click', () => drawBoundary(c));
-  $('tool-edit').addEventListener('click', () => editPoints(c));
-  $('tool-split').addEventListener('click', () => splitPlot(c));
-  $('tool-measure').addEventListener('click', () => measure(c));
-  $('tool-delete').addEventListener('click', () => remove(c));
+  $('tool-draw').addEventListener('click', guarded(() => drawBoundary(c)));
+  $('tool-edit').addEventListener('click', guarded(() => editPoints(c)));
+  $('tool-split').addEventListener('click', guarded(() => splitPlot(c)));
+  $('tool-measure').addEventListener('click', guarded(() => measure(c)));
+  $('tool-delete').addEventListener('click', guarded(() => remove(c)));
   $('add-next').addEventListener('click', () => {
     const name = $('add-name').value.trim();
     if (!name) { addFail('Nama lahan wajib diisi.'); $('add-name').focus(); return; }
     add.name = name;
     setAddStep(2);
+  });
+  $('add-name').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); $('add-next').click(); }
   });
   $('add-by-draw').addEventListener('click', () => chooseDraw(c));
   $('add-by-gps').addEventListener('click', () => chooseGps(c));
