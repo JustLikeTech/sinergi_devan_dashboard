@@ -179,8 +179,7 @@ def test_register_non_sender_error_is_not_503(client, db, monkeypatch):
         raise RuntimeError("bug")
 
     monkeypatch.setattr(auth, "audit", boom)
-    with pytest.raises(RuntimeError):
-        client.post("/api/auth/register", json=farmer())
+    assert client.post("/api/auth/register", json=farmer()).status_code == 500
     assert db.scalar(select(User).where(User.username == "budi_01")) is None
 
 

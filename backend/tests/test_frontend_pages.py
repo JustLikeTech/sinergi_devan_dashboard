@@ -1044,8 +1044,8 @@ def test_static_assets_revalidate(client, path):
     assert r.status_code == 304 and r.headers["cache-control"] == "no-cache"
 
 
-def test_other_static_not_forced_no_cache(client):
-    assert "cache-control" not in client.get("/img/icons.svg").headers
+def test_other_static_gets_no_cache_from_middleware(client):
+    assert client.get("/img/icons.svg").headers["cache-control"] == "no-cache"
 
 
 def test_dialogs_are_size_containers():

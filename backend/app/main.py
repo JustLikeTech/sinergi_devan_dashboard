@@ -45,7 +45,13 @@ from app.config import get_settings
 from app.db import get_db
 from app.errors import install_error_handlers
 from app.logmask import TokenMaskFilter
-from app.middleware import RequestIdMiddleware
+from app.middleware import (
+    BodySizeLimitMiddleware,
+    OriginCheckMiddleware,
+    RequestIdMiddleware,
+    SecurityHeadersMiddleware,
+    body_limits,
+)
 from app.services.appsettings import get_setting
 from app.services.ratelimit import limiter
 
@@ -60,20 +66,22 @@ app = FastAPI(
 )
 
 settings = get_settings()
-origins = list(settings.allowed_origins)
-if settings.env == "dev":
-    # Old frontend opened from Live Server (:5500).
-    origins += ["http://localhost:5500", "http://127.0.0.1:5500"]
 app.state.limiter = limiter
 install_error_handlers(app)
+# Added innermost first; RequestIdMiddleware last so it is outermost and 413/403/500 carry X-Request-ID.
+json_limit, multipart_limit = body_limits()
+app.add_middleware(BodySizeLimitMiddleware, json_limit=json_limit, multipart_limit=multipart_limit)
+app.add_middleware(OriginCheckMiddleware, allowed_origins=list(settings.allowed_origins))
+if settings.allowed_origins:  # same origin by default (H1)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(settings.allowed_origins),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestIdMiddleware)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 for module in (
     auth,

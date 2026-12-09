@@ -386,8 +386,7 @@ def test_commit_failure_removes_files(client, auth, db, tmp_path, monkeypatch):
         raise RuntimeError("commit gagal")
 
     monkeypatch.setattr(db, "commit", boom)
-    with pytest.raises(RuntimeError):
-        upload(client, auth, data)
+    assert upload(client, auth, data).status_code == 500  # the 500 catch answers instead of re-raising
     assert not list((tmp_path / "ortho").glob("*"))
 
 
