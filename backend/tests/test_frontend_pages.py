@@ -398,8 +398,7 @@ def test_app_pages_have_shell_slots(file):
 
 
 def test_segera_routes():
-    for path in ("/app/kelompok",):
-        assert APP_PAGES[path] == "segera.html", path
+    assert "segera.html" not in APP_PAGES.values()
 
 
 def test_segera_links_lama():
@@ -765,3 +764,21 @@ def test_riwayat_markup():
     assert heads == ["Tanggal", "Lahan", "Sumber", "Status", "Rusak", "Luas", "Aksi"]
     assert any(b["text"].strip() == "Muat lebih banyak" for b in p.find("button"))
     assert "/js/pages/analisis.js" in text
+
+
+def test_kelompok_markup():
+    assert APP_PAGES["/app/kelompok"] == "kelompok.html"
+    p = parse("app/kelompok.html")
+    text = (APP_ROOT / "kelompok.html").read_text(encoding="utf-8")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    form = by_id["create-group"]
+    assert form["tag"] == "form"
+    inputs = {t["attrs"].get("name"): t for t in p.find("input") if form in t["anc"]}
+    assert set(inputs) == {"name", "regency", "village"}
+    assert "required" in inputs["name"]["attrs"] and inputs["name"]["attrs"]["maxlength"] == "100"
+    labels = {t["attrs"].get("for"): t["text"].strip() for t in p.find("label")}
+    assert [labels[inputs[n]["attrs"]["id"]] for n in ("name", "regency", "village")] == ["Nama kelompok", "Kabupaten", "Desa"]
+    assert any(b["text"].strip() == "Buat Kelompok" for b in p.find("button") if form in b["anc"])
+    assert "groups" in by_id
+    assert "Lahan Anda dibagikan ke kelompok lewat Lahan &amp; Petak, tombol Ubah data." in text
+    assert "/js/pages/kelompok.js" in text

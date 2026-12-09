@@ -171,3 +171,12 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 .th-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-3); }
 #fallback .fld { display: grid; gap: var(--sp-2); margin: var(--sp-3) 0; justify-items: start; }
 #readout p, #stats p, #meta-body p { margin: 0 0 var(--sp-2); }
+
+/* Kelompok Tani */
+#groups { display: grid; gap: var(--sp-4); margin-bottom: var(--sp-4); }
+#groups h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-2); }
+#groups h3 { margin: var(--sp-4) 0 var(--sp-2); font-size: 1rem; }
+#groups h2:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
+#groups .zone-rows li { align-items: center; }
+.add-member { margin-top: var(--sp-3); }
+#groups .row-actions { margin-top: var(--sp-3); }

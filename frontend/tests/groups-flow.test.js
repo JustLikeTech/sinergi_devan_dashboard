@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { groupActions, isMember } from '../public/js/lib/groups-flow.js';
+
+const members = [{ user_id: 1, username: 'Budi', group_role: 'leader' }, { user_id: 2, username: 'siti', group_role: 'member' }];
+
+test('leader can add, remove anyone and leave', () => {
+  const a = groupActions({ my_role: 'leader', members }, 1);
+  assert.equal(a.canAdd, true);
+  assert.equal(a.canRemove(members[1]), true);
+  assert.equal(a.canRemove(members[0]), true);
+  assert.equal(a.canLeave, true);
+});
+
+test('member can only remove self', () => {
+  const a = groupActions({ my_role: 'member', members }, 2);
+  assert.equal(a.canAdd, false);
+  assert.equal(a.canRemove(members[0]), false);
+  assert.equal(a.canRemove(members[1]), true);
+  assert.equal(a.canLeave, true);
+});
+
+test('isMember compares usernames ignoring case and spaces', () => {
+  assert.equal(isMember({ members }, ' budi '), true);
+  assert.equal(isMember({ members }, 'andi'), false);
+});

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kelompok Tani · Sawahku</title>
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/shell.css">
+<link rel="stylesheet" href="/css/app.css">
+<script src="/js/boot.js"></script>
+<script type="module" src="/js/pages/kelompok.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Langsung ke konten utama</a>
+<div id="shell-nav"></div>
+<div class="app-col">
+<header id="shell-top"></header>
+<main id="main" tabindex="-1">
+<h1>Kelompok Tani</h1>
+<p class="help">Lahan Anda dibagikan ke kelompok lewat Lahan &amp; Petak, tombol Ubah data.</p>
+<p class="help" id="groups-live" role="status"></p>
+<div id="groups-state"></div>
+<div id="groups"></div>
+<section class="card" aria-labelledby="create-h">
+<h2 id="create-h">Buat kelompok baru</h2>
+<form id="create-group" novalidate>
+<div class="fld"><label class="f" for="cg-name">Nama kelompok</label><div class="inp"><input id="cg-name" name="name" type="text" maxlength="100" required autocomplete="off"></div><p class="help err" id="cg-name-error" hidden></p></div>
+<div class="fld"><label class="f" for="cg-regency">Kabupaten</label><div class="inp"><input id="cg-regency" name="regency" type="text" maxlength="100" autocomplete="off"></div><p class="help err" id="cg-regency-error" hidden></p></div>
+<div class="fld"><label class="f" for="cg-village">Desa</label><div class="inp"><input id="cg-village" name="village" type="text" maxlength="100" autocomplete="off"></div><p class="help err" id="cg-village-error" hidden></p></div>
+<div class="row-actions"><button type="submit" class="btn">Buat Kelompok</button></div>
+</form>
+</section>
+</main>
+</div>
+</body>
+</html>
