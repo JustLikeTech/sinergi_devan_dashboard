@@ -13,9 +13,9 @@ const loadTiles = () => (tilesPromise ??= api('/api/map-tiles').catch(() => null
 
 const tileLayer = (t) => L.tileLayer(t.url, { attribution: t.attribution, maxZoom: t.maxZoom });
 
-export async function createMap(el, { label }) {
+export async function createMap(el, { label } = {}) {
   el.setAttribute('role', 'region');
-  el.setAttribute('aria-label', label);
+  if (label) el.setAttribute('aria-label', label);
   const map = L.map(el, { zoomControl: false }).setView(JEMBER, 12);
   L.control.zoom({ zoomInTitle: 'Perbesar', zoomOutTitle: 'Perkecil' }).addTo(map);
   L.control.scale({ imperial: false }).addTo(map);
