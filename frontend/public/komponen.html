@@ -8,13 +8,8 @@
 <link rel="icon" href="/img/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/komponen.css">
 <script src="/js/boot.js"></script>
-<style>
-.demo { display: grid; gap: var(--sp-4); max-width: 40rem; margin: 0 auto; padding: var(--sp-4); }
-.demo section { display: grid; gap: var(--sp-3); }
-.row { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-.toast.static { position: static; transform: none; display: inline-block; }
-</style>
 </head>
 <body>
 <a class="skip" href="#main">Langsung ke konten utama</a>
@@ -84,11 +79,11 @@
 </div>
 </section>
 
-<section class="on-dark" aria-labelledby="k-gelap" style="background: var(--c-primary-deep); color: var(--c-on-dark); padding: var(--sp-4); border-radius: var(--r)"><h2 id="k-gelap">Permukaan gelap</h2>
-<p><a href="#k-gelap" style="color: var(--c-on-dark)">Tautan pada latar gelap</a> memakai cincin fokus kuning.</p></section>
+<section class="on-dark demo-dark" aria-labelledby="k-gelap"><h2 id="k-gelap">Permukaan gelap</h2>
+<p><a class="demo-dark-link" href="#k-gelap">Tautan pada latar gelap</a> memakai cincin fokus kuning.</p></section>
 
 <section aria-labelledby="k-dialog"><h2 id="k-dialog">Dialog</h2>
-<dialog class="modal" aria-labelledby="k-dlg-h" open style="position: static; margin: 0; width: auto; height: auto">
+<dialog class="modal demo-dialog" aria-labelledby="k-dlg-h" open>
 <h2 id="k-dlg-h">Pengaturan cookie</h2><p>Isi dialog.</p>
 <div class="row"><button type="button" class="btn">Simpan</button><button type="button" class="btn sec">Batal</button></div>
 </dialog>

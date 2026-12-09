@@ -1,0 +1,7 @@
+.demo { display: grid; gap: var(--sp-4); max-width: 40rem; margin: 0 auto; padding: var(--sp-4); }
+.demo section { display: grid; gap: var(--sp-3); }
+.row { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.toast.static { position: static; transform: none; display: inline-block; }
+.demo .demo-dark { background: var(--c-primary-deep); color: var(--c-on-dark); padding: var(--sp-4); border-radius: var(--r); }
+.demo-dark-link { color: var(--c-on-dark); }
+.modal.demo-dialog { position: static; margin: 0; width: auto; height: auto; }
