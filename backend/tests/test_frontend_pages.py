@@ -398,7 +398,7 @@ def test_app_pages_have_shell_slots(file):
 
 
 def test_segera_routes():
-    for path in ("/app/unggah", "/app/analisis", "/app/kelompok"):
+    for path in ("/app/analisis", "/app/kelompok"):
         assert APP_PAGES[path] == "segera.html", path
 
 
@@ -657,3 +657,50 @@ def test_app_layout_follows_available_width():
     assert re.search(r"@container \(min-width: 50rem\)\s*\{\s*\.map-split\s*\{", css)
     for media in re.findall(r"@media[^{]*\{((?:[^{}]|\{[^}]*\})*)\}", css):
         assert ".map-split" not in media and ".stats" not in media and "table.cards" not in media
+
+
+def test_unggah_markup():
+    assert APP_PAGES["/app/unggah"] == "unggah.html"
+    p = parse("app/unggah.html")
+    text = (APP_ROOT / "unggah.html").read_text(encoding="utf-8")
+    for term in ("Foto disimpan utuh tanpa kompresi.", "Bila sinyal putus, tekan Coba Lagi."):
+        assert term in text, term
+
+    def mode(t, cls):
+        return cls in (t["attrs"].get("class") or "").split() or any(cls in (a["attrs"].get("class") or "").split() for a in t["anc"])
+
+    steps = [t for t in p.find("ol") if mode(t, "only-amatir")]
+    assert len(steps) == 1
+    assert [li["text"].strip() for li in p.find("li") if li["anc"] and li["anc"][-1] is steps[0]] == ["Pilih lahan", "Pilih foto", "Lihat hasil"]
+    labels = {t["attrs"].get("for"): t["text"].strip() for t in p.find("label") if t["attrs"].get("for")}
+    assert labels["field_id"] == "Foto ini untuk lahan mana?"
+    field = next(t for t in p.find("select") if t["attrs"].get("id") == "field_id")
+    assert field["attrs"]["name"] == "field_id"
+    first = next(t for t in p.find("option") if field in t["anc"])
+    assert first["text"].strip() == "Cocokkan otomatis lewat GPS foto"
+    files = [t for t in p.find("input") if t["attrs"].get("type") == "file"]
+    assert len(files) == 1 and "multiple" in files[0]["attrs"]
+    assert files[0]["attrs"]["accept"] == ".jpg,.jpeg,.tif,.tiff,image/jpeg,image/tiff"
+    wrap = next(a for a in files[0]["anc"] if a["tag"] == "label")
+    assert wrap["text"].strip() == "Pilih foto JPEG atau GeoTIFF"
+    buttons = {t["text"].strip(): t for t in p.find("button")}
+    assert mode(buttons["Mulai Analisis"], "only-amatir") and mode(buttons["Mulai Pemrosesan"], "only-pro")
+    assert "Kembalikan bawaan" in buttons and mode(buttons["Kembalikan bawaan"], "only-pro")
+    by_id = {t["attrs"]["id"]: t for t in p.tags if "id" in t["attrs"]}
+    for i, name in (("model_version_id", "Model"), ("tile_size_px", "Ukuran tile inferensi"),
+                    ("skip_without_gps", "Lewati foto tanpa GPS"), ("save_geotiff", "Simpan NDVI sebagai GeoTIFF"),
+                    ("mosaic", "Gabungkan foto bertampalan (segera hadir)")):
+        assert i in by_id and mode(by_id[i], "only-pro"), i
+        assert any(t["text"].strip() == name for t in p.find("label")), name
+    assert by_id["model_version_id"]["tag"] == by_id["tile_size_px"]["tag"] == "select"
+    assert by_id["thresholds"]["tag"] == "div" and mode(by_id["thresholds"], "only-pro")
+    assert "disabled" in by_id["mosaic"]["attrs"] and by_id["mosaic"]["attrs"]["type"] == "checkbox"
+    radios = [t for t in p.find("input") if t["attrs"].get("name") == "ortho_kind"]
+    assert sorted(t["attrs"]["value"] for t in radios) == ["ndvi_real", "rgb"] and all(mode(t, "only-pro") for t in radios)
+    assert {"Foto RGB", "NDVI asli (multispektral)"} <= {t["text"].strip() for t in p.find("label")}
+    table = by_id["check-table"]
+    assert table["tag"] == "table" and "cards" in table["attrs"]["class"].split()
+    heads = [t["text"].strip() for t in p.find("th") if table in t["anc"]]
+    assert heads == ["File", "Format", "Ukuran", "Kamera", "Waktu ambil", "Lintang", "Bujur",
+                     "Ketinggian (m)", "Pitch gimbal", "GSD (cm/px)", "Status"]
+    assert "Tips foto" in text and "Perkiraan waktu proses" in text

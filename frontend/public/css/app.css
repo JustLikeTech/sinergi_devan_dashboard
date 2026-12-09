@@ -131,3 +131,35 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 .pick-form { display: grid; gap: var(--sp-2); }
 .pick-form [data-out] { display: grid; gap: var(--sp-2); }
 .pick-form [data-result]:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
+
+/* Unggah Foto Drone */
+.up-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+.up-main, .up-side { display: grid; gap: var(--sp-4); min-width: 0; align-content: start; }
+.drop { display: grid; gap: var(--sp-2); justify-items: center; padding: var(--sp-6) var(--sp-4); border: 2px dashed var(--c-control); border-radius: var(--r); background: var(--c-bg); text-align: center; cursor: pointer; }
+.drop.drag, .drop:focus-within { border-color: var(--c-primary); background: var(--c-primary-tint); }
+.drop-t { font-weight: 700; }
+.kind-pick { margin: var(--sp-3) 0 0; padding: 0; border: 0; }
+.kind-pick legend { padding: 0; font-weight: 600; }
+.uploads { display: grid; gap: var(--sp-3); margin: 0 0 var(--sp-3); padding: 0; list-style: none; }
+.up-card { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-surface); }
+.up-card[data-state=failed] { border-color: var(--c-danger); }
+.up-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); overflow-wrap: anywhere; }
+.up-head .help { margin: 0; }
+.up-card progress { width: 100%; height: 1rem; accent-color: var(--c-primary); }
+.up-status { margin: 0; }
+.up-status:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
+.up-card[data-state=failed] .up-status { color: var(--c-danger); font-weight: 600; }
+.row-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.stages { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: 0 0 var(--sp-4); padding: 0; list-style: none; counter-reset: stage; }
+.stages li { counter-increment: stage; color: var(--c-muted); }
+.stages li::before { content: counter(stage) ". "; }
+.stages li[data-state=done]::before { content: "\2713  "; }
+.stages li[data-state=current] { color: var(--c-ink); font-weight: 700; }
+#check-table td .badge + .badge { margin-left: var(--sp-1); }
+#check-table tr.flag td:first-child { border-left: 4px solid var(--c-warn); }
+#settings .fld, #thresholds { margin-bottom: var(--sp-3); }
+#settings h3 { margin-top: var(--sp-4); }
+.tips { margin: 0 0 var(--sp-3); padding-left: var(--sp-5); display: grid; gap: var(--sp-2); }
+@container (min-width: 50rem) {
+  .up-grid { grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); }
+}

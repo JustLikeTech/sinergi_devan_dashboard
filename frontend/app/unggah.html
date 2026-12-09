@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unggah Foto Drone · Sawahku</title>
+<link rel="icon" href="/img/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/shell.css">
+<link rel="stylesheet" href="/css/app.css">
+<script src="/js/boot.js"></script>
+<script type="module" src="/js/pages/unggah.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Langsung ke konten utama</a>
+<div id="shell-nav"></div>
+<div class="app-col">
+<header id="shell-top"></header>
+<main id="main" tabindex="-1">
+<h1>Unggah Foto Drone</h1>
+<ol class="steps only-amatir" id="steps" aria-label="Langkah unggah">
+<li>Pilih lahan</li>
+<li>Pilih foto</li>
+<li>Lihat hasil</li>
+</ol>
+<div id="up-state"></div>
+<div id="up-body" class="up-grid" hidden>
+<div class="up-main">
+<section class="card" aria-labelledby="pilih-h">
+<h2 id="pilih-h">Pilih lahan dan foto</h2>
+<div class="fld"><label class="f" for="field_id">Foto ini untuk lahan mana?</label><div class="inp"><select id="field_id" name="field_id" aria-describedby="field_id-help field_id-error"><option value="">Cocokkan otomatis lewat GPS foto</option></select></div><p class="help" id="field_id-help"></p><p class="help err" id="field_id-error" hidden></p></div>
+<label class="drop" id="drop"><span class="drop-t">Pilih foto JPEG atau GeoTIFF</span><input type="file" id="files" name="files" multiple accept=".jpg,.jpeg,.tif,.tiff,image/jpeg,image/tiff" aria-describedby="files-help files-error"></label>
+<p class="help" id="files-help">Seret foto ke kotak di atas atau ketuk untuk memilih. Sampai 50 foto JPEG (maksimal 30 MB per foto) atau satu GeoTIFF (maksimal 1 GB). Foto disimpan utuh tanpa kompresi. Bila sinyal putus, tekan Coba Lagi.</p>
+<p class="help err" id="files-error" hidden></p>
+<div id="file-errors" class="alert w" tabindex="-1" hidden></div>
+<fieldset class="only-pro kind-pick">
+<legend>Jenis GeoTIFF</legend>
+<label class="chk"><input type="radio" name="ortho_kind" value="rgb" checked> Foto RGB</label>
+<label class="chk"><input type="radio" name="ortho_kind" value="ndvi_real"> NDVI asli (multispektral)</label>
+</fieldset>
+</section>
+<section class="card" aria-labelledby="uploads-h">
+<h2 id="uploads-h" tabindex="-1">Foto yang dipilih</h2>
+<p class="help" id="uploads-empty">Belum ada foto yang dipilih.</p>
+<ul id="uploads" class="uploads"></ul>
+<p id="up-summary" class="help" role="status"></p>
+<p id="estimate" class="help" hidden>Perkiraan waktu proses: <span id="estimate-t"></span></p>
+<div id="start-msg" class="alert d" tabindex="-1" hidden></div>
+<div class="row-actions">
+<button type="button" class="btn only-amatir" id="start-amatir">Mulai Analisis</button>
+<button type="button" class="btn only-pro" id="start-pro" aria-describedby="start-hint">Mulai Pemrosesan</button>
+</div>
+<p class="help only-pro" id="start-hint">Tombol aktif setelah semua foto terunggah.</p>
+</section>
+<section class="card only-pro" id="check-sec" aria-labelledby="batch-h" hidden>
+<h2 id="batch-h">Batch <span id="batch-code"></span></h2>
+<ol class="stages" id="stages" aria-label="Tahap pemrosesan"></ol>
+<div class="table-wrap">
+<table class="cards data" id="check-table">
+<thead><tr><th scope="col">File</th><th scope="col">Format</th><th scope="col">Ukuran</th><th scope="col">Kamera</th><th scope="col">Waktu ambil</th><th scope="col">Lintang</th><th scope="col">Bujur</th><th scope="col">Ketinggian (m)</th><th scope="col">Pitch gimbal</th><th scope="col">GSD (cm/px)</th><th scope="col">Status</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+</div>
+<aside class="up-side">
+<section class="card only-amatir" aria-labelledby="tips-h">
+<h2 id="tips-h">Tips foto</h2>
+<ul class="tips">
+<li>Salin foto langsung dari kartu SD drone, jangan lewat WhatsApp (data lokasi bisa hilang).</li>
+<li>Arahkan kamera tegak lurus ke bawah.</li>
+<li>Usahakan satu foto mencakup seluruh petak.</li>
+</ul>
+<p class="help">Anda boleh menutup halaman setelah unggahan selesai; hasil tersimpan di Riwayat Analisis.</p>
+</section>
+<section class="card only-pro" id="settings" aria-labelledby="set-h">
+<h2 id="set-h">Pengaturan pemrosesan</h2>
+<div class="fld"><label class="f" for="model_version_id">Model</label><div class="inp"><select id="model_version_id" name="model_version_id" aria-describedby="model-notes"></select></div><p class="help" id="model-notes"></p></div>
+<div class="fld"><label class="f" for="tile_size_px">Ukuran tile inferensi</label><div class="inp"><select id="tile_size_px" name="tile_size_px"></select></div></div>
+<h3 id="th-h">Batas kelas NDVI</h3>
+<div id="thresholds" role="group" aria-labelledby="th-h"></div>
+<p class="help" id="th-note" hidden>Model ini memakai skema kelasnya sendiri; batas kelas dapat diubah setelah hasil keluar.</p>
+<button type="button" class="btn sec" id="th-reset">Kembalikan bawaan</button>
+<label class="chk"><input type="checkbox" id="skip_without_gps" name="skip_without_gps"> Lewati foto tanpa GPS</label>
+<label class="chk"><input type="checkbox" id="save_geotiff" name="save_geotiff"> Simpan NDVI sebagai GeoTIFF</label>
+<label class="chk"><input type="checkbox" role="switch" id="mosaic" name="mosaic" disabled> Gabungkan foto bertampalan (segera hadir)</label>
+<div id="settings-error" class="alert d" role="alert" hidden></div>
+</section>
+</aside>
+</div>
+</main>
+</div>
+</body>
+</html>
