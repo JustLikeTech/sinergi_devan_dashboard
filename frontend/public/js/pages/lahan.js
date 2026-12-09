@@ -8,6 +8,7 @@ import { downloadFile } from '../lib/download.js';
 import { renderPager } from '../components/pager.js';
 import { createMap, fieldPolygon } from '../components/map.js';
 import { lineChart } from '../components/chart.js';
+import { init as initEdit } from './lahan-edit.js';
 import {
   buildTree, cardModel, plotRow, PLOT_COLUMNS, fieldQuery, bulkSummary, importSummary, trendSeries,
 } from '../lib/fields-flow.js';
@@ -20,8 +21,8 @@ const DASHES = ['', '6 4', '2 3', '10 3 2 3', '1 5'];
 const DASH_NAMES = ['garis penuh', 'putus-putus', 'titik-titik', 'putus-titik', 'titik jarang'];
 const isPro = () => document.documentElement.dataset.mode === 'professional';
 
-// startAdd / startPetak are set by the editing module (M5b.6); until then the buttons do nothing.
-const ctx = { me: null, map: null, fields: new Map(), groups: [], reload, select, startAdd: null, startPetak: null };
+// startAdd, startPetak and onSelect are set by lahan-edit.js (M5b.6) in init().
+const ctx = { me: null, map: null, fields: new Map(), groups: [], reload, select, startAdd: null, startPetak: null, onSelect: null };
 let attention = new Set();
 let nodes = new Map(); // id -> tree node
 let roots = [];
@@ -82,6 +83,7 @@ function showDetail(id) {
 
 function select(id) {
   if (location.pathname !== `/app/lahan/${id}`) history.pushState({}, '', `/app/lahan/${id}`);
+  ctx.onSelect?.();
   showDetail(id);
 }
 
@@ -92,6 +94,7 @@ const pick = (id) => (e) => {
 };
 
 function fromPath() {
+  ctx.onSelect?.();
   const m = /^\/app\/lahan\/(\d+)$/.exec(location.pathname);
   if (m) showDetail(Number(m[1]));
 }
@@ -319,6 +322,7 @@ async function main() {
   $('peta').tabIndex = 0; // Leaflet already sets this; explicit so "Lihat di Peta" can always focus it
   $('add-lahan').addEventListener('click', () => ctx.startAdd?.());
   $('add-petak').addEventListener('click', () => ctx.startPetak?.());
+  initEdit(ctx);
   fillSelect($('f-phase'), Object.entries(PHASE_LABEL));
   $('f-q').addEventListener('input', (e) => {
     const value = e.currentTarget.value.trim();

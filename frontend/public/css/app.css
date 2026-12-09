@@ -92,3 +92,19 @@ table.data th, table.data td { padding: var(--sp-2); border-bottom: 1px solid va
 #plot-table td a { font-weight: 600; }
 #plot-table input[type=checkbox] { width: 1.5rem; height: 1.5rem; accent-color: var(--c-primary); }
 #bulk-skipped ul { margin: 0; padding-left: var(--sp-5); }
+
+/* Map drawing tools */
+.tool-group { display: contents; }
+#tools [hidden] { display: none; }
+.draw-bar { display: grid; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--c-line); border-radius: var(--r); background: var(--c-surface); }
+.draw-bar[hidden] { display: none; }
+.draw-bar p { margin: 0; font-weight: 600; }
+.add-panel h2 { margin: 0 0 var(--sp-3); font-size: var(--fs-2); }
+.steps { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin: 0 0 var(--sp-4); padding-left: var(--sp-5); color: var(--c-muted); }
+.steps li[aria-current=step] { color: var(--c-ink); font-weight: 700; }
+.add-panel [data-step][hidden], #add-text[hidden] { display: none; }
+.add-panel .row-actions { margin-top: var(--sp-3); }
+.map.drawing .leaflet-overlay-pane .leaflet-interactive { pointer-events: none; }
+.leaflet-marker-icon.vertex { width: 2.75rem; height: 2.75rem; margin: -1.375rem 0 0 -1.375rem; box-sizing: border-box; border: 3px solid var(--c-ink); border-radius: 50%; background: var(--c-surface); cursor: pointer; }
+.leaflet-marker-icon.vertex.sel { background: var(--c-warn); }
+.leaflet-marker-icon.vertex:focus-visible { outline: var(--focus-w, 3px) solid var(--c-focus); outline-offset: 2px; }
