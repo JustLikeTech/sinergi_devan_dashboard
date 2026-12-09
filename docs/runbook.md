@@ -4,7 +4,7 @@ One page for the person running Sawahku on the VM. Nothing here is run by the bu
 
 ## First deploy
 
-1. Clone the repo on the VM. Create `deploy/.env` and `backend/.env` from their `.example` files, fill every `CHANGE_ME`, then `chmod 600` both.
+1. Clone the repo on the VM. Create `deploy/.env` and `backend/.env` from their `.example` files, fill every `CHANGE_ME`, then `chmod 600` both. In `backend/.env` change the host in `DATABASE_URL` and `OWNER_DATABASE_URL` from `localhost` to `db`, the compose service name.
 2. `docker compose -f deploy/docker-compose.yml up -d db`. The first start runs `deploy/db-init.sh`, which creates the `sawahku_owner` and `sawahku_app` roles and the database.
 3. Create the schema: `docker compose -f deploy/docker-compose.yml run --rm app alembic upgrade head`.
 4. Copy the model checkpoints into `backend/checkpoints/` (they are not in git).
@@ -26,7 +26,7 @@ Run `bash deploy/deploy.sh` from the repo root. It pulls, makes a backup, builds
 
 ## Read logs
 
-`docker compose -f deploy/docker-compose.yml logs -f app worker`. Every response carries `X-Request-ID`; search the logs for it. Phone numbers, codes and coordinates are masked in logs.
+`docker compose -f deploy/docker-compose.yml logs -f app worker`. Every response carries `X-Request-ID`; search the logs for it. Only `token=` values in URLs are masked in logs (`backend/app/logmask.py`); treat logs as sensitive and do not share them.
 
 ## Restore a backup
 
@@ -56,7 +56,7 @@ Once a week copy the newest dump and the `storage/` volume to a second place (an
 
 ## Daily checks
 
-- No analysis stays `running` for more than 15 minutes (the worker marks stale ones failed on restart).
+- No analysis stays `running` for more than 15 minutes (the worker checks for stale ones periodically and marks them failed).
 - `/api/health` shows `"worker": "ok"`.
 - Point an uptime monitor at `/api/health`.
 
