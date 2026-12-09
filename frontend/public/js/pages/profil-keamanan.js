@@ -38,13 +38,12 @@ export function init(panel) {
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (save.getAttribute('aria-busy') === 'true') return;
+    if (isBusy(save)) return;
     clearFieldErrors(form);
     form.querySelector('[data-form-alert]').hidden = true;
     const { current_password, new_password, confirm_password } = form.elements;
     const mismatch = passwordMismatch(new_password.value, confirm_password.value);
     if (mismatch) { showFieldErrors(form, [{ field: 'confirm_password', detail: mismatch }]); return; }
-    if (isBusy(save)) return;
     setBusy(save, true);
     try {
       await api('/api/me/password', { method: 'POST', json: { current_password: current_password.value, new_password: new_password.value } });

@@ -230,9 +230,9 @@ async function reanalyze(e) {
   const btn = e.currentTarget;
   const ids = [...selected];
   if (ids.length < 1 || ids.length > 100) { hint('Pilih 1 sampai 100 petak.'); return; }
+  if (isBusy(btn)) return;
   const box = $('bulk-skipped');
   box.hidden = true;
-  if (isBusy(btn)) return;
   setBusy(btn, true);
   try {
     const res = bulkSummary(await api('/api/fields/bulk/reanalyze', { method: 'POST', json: { field_ids: ids } }));

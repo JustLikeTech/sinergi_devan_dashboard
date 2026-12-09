@@ -274,7 +274,7 @@ async function uploadRow(row) {
     if (row.removed) return false;
     row.state = 'failed';
     row.detail = apiErrorText(err);
-    S.note = `Gagal mengunggah ${row.file.name}: ${row.detail}`;
+    S.note = failNote(S.rows);
     if (err.status === 401) { updateRow(row); return true; } // the shell is already redirecting: stop the loop
   }
   updateRow(row);
