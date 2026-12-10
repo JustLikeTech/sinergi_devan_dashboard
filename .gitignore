@@ -62,3 +62,6 @@ deploy/.env
 
 # ---- Ruff ----
 .ruff_cache/
+
+# pytest-cov data
+.coverage
