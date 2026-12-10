@@ -152,11 +152,15 @@ export const initials = (name) =>
 export function updateProfileUi(profile) {
   const av = document.getElementById('shell-avatar');
   if (!av) return;
+  const name = profile.nickname || profile.full_name || '';
+  // name from content (WCAG 2.5.3): an aria-label would not contain the visible initials
+  av.removeAttribute('aria-label');
   av.replaceChildren(
     profile.avatar_url
       ? h('img', { src: profile.avatar_url, alt: '', width: 44, height: 44 })
       : h('span', { class: 'av-ini', 'aria-hidden': 'true' }, initials(profile.full_name)),
-    h('span', { class: 'av-name' }, profile.nickname || profile.full_name || ''));
+    h('span', { class: 'av-name' }, name),
+    h('span', { class: 'visually-hidden' }, name ? ', Profil & Pengaturan' : 'Profil & Pengaturan'));
 }
 
 function buildTop(active, items, withMode) {
