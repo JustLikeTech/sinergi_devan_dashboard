@@ -54,7 +54,7 @@ html.hc .btn:disabled, html.hc .btn[aria-disabled=true] { background: var(--c-bg
 .seg input:disabled + span { color: var(--c-muted); cursor: not-allowed; }
 .seg input:checked:disabled + span { background: var(--c-muted); color: var(--c-surface); }
 
-.switch { appearance: none; position: relative; width: 3.25rem; height: 2rem; margin: 0; border: 2px solid var(--c-control); border-radius: 1rem; background: var(--c-surface); cursor: pointer; transition: background var(--dur); }
+.switch { appearance: none; position: relative; flex-shrink: 0; width: 3.25rem; height: 2rem; margin: 0; border: 2px solid var(--c-control); border-radius: 1rem; background: var(--c-surface); cursor: pointer; transition: background var(--dur); }
 .switch::after { content: ""; position: absolute; top: 50%; left: .25rem; width: 1.25rem; height: 1.25rem; margin-top: -.625rem; border-radius: 50%; background: var(--c-control); transition: transform var(--dur); }
 .switch:checked { background: var(--c-primary); border-color: var(--c-primary); }
 .switch:checked::after { background: var(--c-surface); transform: translateX(1.25rem); }
