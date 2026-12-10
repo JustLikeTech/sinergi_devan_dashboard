@@ -7,6 +7,7 @@
 .lead { font-size: var(--fs-2); color: var(--c-muted); }
 .meta { color: var(--c-muted); }
 .pub-foot .meta { font-size: var(--fs-xs); color: var(--c-on-dark); }
+.on-dark .meta { color: var(--c-on-dark); }
 
 /* Header */
 .pub-head { background: var(--c-surface); border-bottom: 1px solid var(--c-line); }
